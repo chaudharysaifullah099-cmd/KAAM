@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'Welcome Screens/GetStartedScreen.dart';
 import 'Welcome Screens/splashscreen.dart';
 
 void main() {
@@ -15,9 +16,8 @@ class KaamApp extends StatelessWidget {
       title: 'Kaam',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(fontFamily: 'Poppins'),
-      home: const SplashScreen(
-        next: Scaffold(body: Center(child: Text('Next screen'))),
-      ),
-    );
+      home: const SplashScreen(next: GetStartedScreen()),
+      );
+
   }
 }
