@@ -1,0 +1,124 @@
+import 'package:flutter/material.dart';
+
+import '../Authentication Screen/CreateAccountScreen.dart';
+import '../Authentication Screen/ResetPasswordScreen.dart';
+import '../Widgets/Widget.dart';
+
+class LoginScreen extends StatefulWidget {
+  const LoginScreen({super.key});
+
+  @override
+  State<LoginScreen> createState() => _LoginScreenState();
+}
+
+class _LoginScreenState extends State<LoginScreen> {
+  final emailController = TextEditingController();
+  final passwordController = TextEditingController();
+
+  String? emailError;
+  String? passwordError;
+
+  void login() {
+    final email = emailController.text.trim();
+    final password = passwordController.text.trim();
+    final emailRegex = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
+
+    setState(() {
+      if (email.isEmpty) {
+        emailError = 'Email is required';
+      } else if (!emailRegex.hasMatch(email)) {
+        emailError = 'Enter a valid email';
+      } else {
+        emailError = null;
+      }
+      passwordError = password.isEmpty ? 'Password is required' : null;
+    });
+
+    if (emailError != null || passwordError != null) return;
+
+    // Firebase login will go here
+  }
+
+  @override
+  void dispose() {
+    emailController.dispose();
+    passwordController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.white,
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const KaamLogo(size: 40),
+              const SizedBox(height: 24),
+              const Text(
+                'Welcome Back',
+                style: TextStyle(
+                    fontSize: 24, fontWeight: FontWeight.w700, color: kDark),
+              ),
+              const SizedBox(height: 4),
+              const Text(
+                'Log in to continue to KAAM.',
+                style: TextStyle(fontSize: 13, color: kGrey),
+              ),
+              const SizedBox(height: 24),
+              AppTextField(
+                label: 'Email',
+                hint: 'you@example.com',
+                icon: Icons.mail_outline,
+                controller: emailController,
+                keyboardType: TextInputType.emailAddress,
+                errorText: emailError,
+                onChanged: (_) => setState(() => emailError = null),
+              ),
+              const SizedBox(height: 16),
+              AppTextField(
+                label: 'Password',
+                hint: 'Enter your password',
+                isPassword: true,
+                controller: passwordController,
+                errorText: passwordError,
+                onChanged: (_) => setState(() => passwordError = null),
+              ),
+              const SizedBox(height: 10),
+              Align(
+                alignment: Alignment.centerRight,
+                child: GestureDetector(
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                        builder: (_) => const ResetPasswordScreen()),
+                  ),
+                  child: const Text(
+                    'Forgot Password?',
+                    style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: kGreen),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 20),
+              PrimaryButton(text: 'Log In', onPressed: login),
+            ],
+          ),
+        ),
+      ),
+      bottomNavigationBar: BottomLink(
+        text: 'New to KAAM?',
+        link: 'Create Account',
+        onTap: () => Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(builder: (_) => const CreateAccountScreen()),
+        ),
+      ),
+    );
+  }
+}
