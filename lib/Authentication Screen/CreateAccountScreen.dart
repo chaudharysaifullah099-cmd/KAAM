@@ -1,18 +1,81 @@
 import 'package:flutter/material.dart';
 import '../Authentication Screen/loginScreen.dart';
 import '../Widgets/Widget.dart';
+import '../Profile Screens/SetupProfileScreen.dart';
 class CreateAccountScreen extends StatefulWidget {
   const CreateAccountScreen({super.key});
+
   @override
   State<CreateAccountScreen> createState() => _CreateAccountScreenState();
 }
+
 class _CreateAccountScreenState extends State<CreateAccountScreen> {
   final nameController = TextEditingController();
   final emailController = TextEditingController();
   final passwordController = TextEditingController();
   final confirmController = TextEditingController();
+
   String role = 'client';
   bool agreed = true;
+
+  String? nameError;
+  String? emailError;
+  String? passwordError;
+  String? confirmError;
+  bool termsError = false;
+
+  void createAccount() {
+    final name = nameController.text.trim();
+    final email = emailController.text.trim();
+    final password = passwordController.text;
+    final confirm = confirmController.text;
+    final emailRegex = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
+
+    setState(() {
+      nameError = name.isEmpty ? 'Full name is required' : null;
+
+      if (email.isEmpty) {
+        emailError = 'Email is required';
+      } else if (!emailRegex.hasMatch(email)) {
+        emailError = 'Enter a valid email';
+      } else {
+        emailError = null;
+      }
+
+      if (password.isEmpty) {
+        passwordError = 'Password is required';
+      } else if (password.length < 6) {
+        passwordError = 'Password must be at least 6 characters';
+      } else {
+        passwordError = null;
+      }
+
+      if (confirm.isEmpty) {
+        confirmError = 'Please repeat your password';
+      } else if (confirm != password) {
+        confirmError = 'Passwords do not match';
+      } else {
+        confirmError = null;
+      }
+
+      termsError = !agreed;
+    });
+
+    if (nameError != null ||
+        emailError != null ||
+        passwordError != null ||
+        confirmError != null ||
+        termsError) {
+      return;
+    }
+
+    // Firebase sign up will go here
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => SetupProfileScreen(role: role)),
+    );
+  }
+
   @override
   void dispose() {
     nameController.dispose();
@@ -61,87 +124,98 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
       backgroundColor: Colors.white,
       body: SafeArea(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Create Your Account',
-                style: TextStyle(
-                    fontSize: 24, fontWeight: FontWeight.w700, color: kDark),
-              ),
-              const SizedBox(height: 20),
-              AppTextField(
-                label: 'Full Name',
-                hint: 'Ayesha Khan',
-                controller: nameController,
-              ),
-              const SizedBox(height: 14),
-              AppTextField(
-                label: 'Email Address',
-                hint: 'you@example.com',
-                controller: emailController,
-                keyboardType: TextInputType.emailAddress,
-              ),
-              const SizedBox(height: 14),
-              AppTextField(
-                label: 'Password',
-                hint: 'Create a password',
-                isPassword: true,
-                controller: passwordController,
-              ),
-              const SizedBox(height: 14),
-              AppTextField(
-                label: 'Confirm Password',
-                hint: 'Repeat password',
-                isPassword: true,
-                controller: confirmController,
-              ),
-              const SizedBox(height: 16),
-              const Text(
-                'I want to join as',
-                style: TextStyle(
-                    fontSize: 12, fontWeight: FontWeight.w500, color: kDark),
-              ),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  roleCard('client', 'Client', 'Post tasks'),
-                  const SizedBox(width: 12),
-                  roleCard('worker', 'Worker', 'Find work'),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  SizedBox(
-                    width: 24,
-                    height: 24,
-                    child: Checkbox(
-                      value: agreed,
-                      activeColor: kGreen,
-                      onChanged: (v) => setState(() => agreed = v ?? false),
+          child: ResponsiveWrapper(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Create Your Account',
+                  style: TextStyle(
+                      fontSize: 24, fontWeight: FontWeight.w700, color: kDark),
+                ),
+                const SizedBox(height: 20),
+                AppTextField(
+                  label: 'Full Name',
+                  hint: 'Ayesha Khan',
+                  controller: nameController,
+                  errorText: nameError,
+                  onChanged: (_) => setState(() => nameError = null),
+                ),
+                const SizedBox(height: 14),
+                AppTextField(
+                  label: 'Email Address',
+                  hint: 'you@example.com',
+                  controller: emailController,
+                  keyboardType: TextInputType.emailAddress,
+                  errorText: emailError,
+                  onChanged: (_) => setState(() => emailError = null),
+                ),
+                const SizedBox(height: 14),
+                AppTextField(
+                  label: 'Password',
+                  hint: 'Create a password',
+                  isPassword: true,
+                  controller: passwordController,
+                  errorText: passwordError,
+                  onChanged: (_) => setState(() => passwordError = null),
+                ),
+                const SizedBox(height: 14),
+                AppTextField(
+                  label: 'Confirm Password',
+                  hint: 'Repeat password',
+                  isPassword: true,
+                  controller: confirmController,
+                  errorText: confirmError,
+                  onChanged: (_) => setState(() => confirmError = null),
+                ),
+                const SizedBox(height: 16),
+                const Text(
+                  'I want to join as',
+                  style: TextStyle(
+                      fontSize: 12, fontWeight: FontWeight.w500, color: kDark),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    roleCard('client', 'Client', 'Post tasks'),
+                    const SizedBox(width: 12),
+                    roleCard('worker', 'Worker', 'Find work'),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    SizedBox(
+                      width: 24,
+                      height: 24,
+                      child: Checkbox(
+                        value: agreed,
+                        activeColor: kGreen,
+                        onChanged: (v) => setState(() {
+                          agreed = v ?? false;
+                          termsError = false;
+                        }),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    const Text(
+                      'I agree to the Terms and Conditions',
+                      style: TextStyle(fontSize: 12, color: kDark),
+                    ),
+                  ],
+                ),
+                if (termsError)
+                  const Padding(
+                    padding: EdgeInsets.only(top: 6),
+                    child: Text(
+                      'Please agree to the Terms and Conditions',
+                      style: TextStyle(fontSize: 11, color: Color(0xFFD64545)),
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  const Text(
-                    'I agree to the Terms and Conditions',
-                    style: TextStyle(fontSize: 12, color: kDark),
-                  ),
-                ],
-              ),
-              // const SizedBox(height: 20),
-              // PrimaryButton(
-              //   text: 'Create Account',
-              //   onPressed: agreed
-              //       ? () => Navigator.push(
-              //     context,
-              //     MaterialPageRoute(
-              //         // builder: (_) => const SetupProfileScreen()),
-              //   )
-              //       : null,
-              // ),
-            ],
+                const SizedBox(height: 20),
+                PrimaryButton(text: 'Create Account', onPressed: createAccount),
+              ],
+            ),
           ),
         ),
       ),
