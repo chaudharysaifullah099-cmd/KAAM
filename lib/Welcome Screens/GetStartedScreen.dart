@@ -1,14 +1,9 @@
 import 'package:flutter/material.dart';
-
 import '../Authentication Screen/CreateAccountScreen.dart';
 import '../Authentication Screen/loginScreen.dart';
-
 import '../Widgets/Widget.dart';
-
-
 class GetStartedScreen extends StatelessWidget {
   const GetStartedScreen({super.key});
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(

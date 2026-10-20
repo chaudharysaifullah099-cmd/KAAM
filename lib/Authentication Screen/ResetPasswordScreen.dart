@@ -1,32 +1,24 @@
 import 'package:flutter/material.dart';
-
 import '../Widgets/Widget.dart';
-
 class ResetPasswordScreen extends StatefulWidget {
   const ResetPasswordScreen({super.key});
-
   @override
   State<ResetPasswordScreen> createState() => _ResetPasswordScreenState();
 }
-
 class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
   final emailController = TextEditingController();
-
   // '' = nothing, 'success' = link sent, 'error' = no account
   String status = '';
-
   @override
   void dispose() {
     emailController.dispose();
     super.dispose();
   }
-
   void sendResetLink() {
     // Temporary check. Firebase will replace this later.
     final ok = emailController.text.contains('@');
     setState(() => status = ok ? 'success' : 'error');
   }
-
   Widget banner(bool success) {
     final color = success ? kGreen : const Color(0xFFD64545);
     final bg = success ? kLightGreen : const Color(0xFFFDECEC);

@@ -220,3 +220,33 @@ class BottomLink extends StatelessWidget {
     );
   }
 }
+
+class ResponsiveWrapper extends StatelessWidget {
+  final Widget child;
+  final double maxWidth;
+  final double minHeight;
+
+  const ResponsiveWrapper({
+    super.key,
+    required this.child,
+    this.maxWidth = 450,
+    this.minHeight = 0,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final width = MediaQuery.of(context).size.width;
+    final padding = width < 360 ? 16.0 : 24.0;
+
+    return Align(
+      alignment: Alignment.topCenter,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: maxWidth, minHeight: minHeight),
+        child: Padding(
+          padding: EdgeInsets.all(padding),
+          child: child,
+        ),
+      ),
+    );
+  }
+}

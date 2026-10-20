@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import '../Authentication Screen/CreateAccountScreen.dart';
 import '../Authentication Screen/ResetPasswordScreen.dart';
 import '../Widgets/Widget.dart';
-
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
 
