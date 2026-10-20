@@ -1,23 +1,18 @@
 import 'package:flutter/material.dart';
 import '../Authentication Screen/loginScreen.dart';
 import '../Widgets/Widget.dart';
-
 class CreateAccountScreen extends StatefulWidget {
   const CreateAccountScreen({super.key});
-
   @override
   State<CreateAccountScreen> createState() => _CreateAccountScreenState();
 }
-
 class _CreateAccountScreenState extends State<CreateAccountScreen> {
   final nameController = TextEditingController();
   final emailController = TextEditingController();
   final passwordController = TextEditingController();
   final confirmController = TextEditingController();
-
   String role = 'client';
   bool agreed = true;
-
   @override
   void dispose() {
     nameController.dispose();
