@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import '../Widgets/Widget.dart';
+import '../widgets/widgets.dart';
 class ResetPasswordScreen extends StatefulWidget {
   const ResetPasswordScreen({super.key});
   @override

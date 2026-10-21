@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
-import 'Welcome Screens/GetStartedScreen.dart';
-import 'Welcome Screens/splashscreen.dart';
+import 'welcome_screens/get_started_screen.dart';
+import 'welcome_screens/splash_screen.dart';
 void main() {
   runApp(const KaamApp());
 }

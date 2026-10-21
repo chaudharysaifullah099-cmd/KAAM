@@ -125,6 +125,99 @@ class _AppTextFieldState extends State<AppTextField> {
   }
 }
 
+class SelectChip extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const SelectChip({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        decoration: BoxDecoration(
+          color: selected ? kLightGreen : Colors.white,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: selected ? kGreen : kBorder),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w500,
+            color: selected ? kGreen : kDark,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// Used wherever a list of fixed options needs an "Other" escape hatch.
+Future<String?> showOtherInputDialog(
+  BuildContext context, {
+  required String title,
+  required String hint,
+  String confirmText = 'Add',
+}) {
+  final controller = TextEditingController();
+
+  return showDialog<String>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      backgroundColor: Colors.white,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      title: Text(
+        title,
+        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: kDark),
+      ),
+      content: TextField(
+        controller: controller,
+        autofocus: true,
+        style: const TextStyle(fontSize: 13, color: kDark),
+        decoration: InputDecoration(
+          hintText: hint,
+          hintStyle: const TextStyle(fontSize: 13, color: kGrey),
+          isDense: true,
+          contentPadding:
+              const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(10),
+            borderSide: const BorderSide(color: kBorder),
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(10),
+            borderSide: const BorderSide(color: kGreen),
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(ctx),
+          child: const Text('Cancel',
+              style: TextStyle(fontSize: 12, color: kGrey)),
+        ),
+        TextButton(
+          onPressed: () => Navigator.pop(ctx, controller.text.trim()),
+          child: Text(
+            confirmText,
+            style: const TextStyle(
+                fontSize: 12, fontWeight: FontWeight.w700, color: kGreen),
+          ),
+        ),
+      ],
+    ),
+  ).whenComplete(controller.dispose);
+}
+
 class PrimaryButton extends StatelessWidget {
   final String text;
   final VoidCallback? onPressed;
@@ -247,6 +340,116 @@ class ResponsiveWrapper extends StatelessWidget {
           child: child,
         ),
       ),
+    );
+  }
+}
+
+class SmallButton extends StatelessWidget {
+  final String text;
+  final bool filled;
+  final VoidCallback? onPressed;
+
+  const SmallButton({
+    super.key,
+    required this.text,
+    this.filled = false,
+    this.onPressed,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final shape =
+    RoundedRectangleBorder(borderRadius: BorderRadius.circular(8));
+    const padding = EdgeInsets.symmetric(horizontal: 14);
+    const textStyle = TextStyle(fontSize: 12, fontWeight: FontWeight.w600);
+
+    return SizedBox(
+      height: 34,
+      child: filled
+          ? ElevatedButton(
+        onPressed: onPressed,
+        style: ElevatedButton.styleFrom(
+          backgroundColor: kGreen,
+          foregroundColor: Colors.white,
+          elevation: 0,
+          padding: padding,
+          shape: shape,
+        ),
+        child: Text(text, style: textStyle),
+      )
+          : OutlinedButton(
+        onPressed: onPressed,
+        style: OutlinedButton.styleFrom(
+          foregroundColor: kGreen,
+          side: const BorderSide(color: kGreen),
+          padding: padding,
+          shape: shape,
+        ),
+        child: Text(text, style: textStyle),
+      ),
+    );
+  }
+}
+
+class StatusBadge extends StatelessWidget {
+  // 'Open', 'In Progress' or 'Completed'
+  final String status;
+
+  const StatusBadge({super.key, required this.status});
+
+  @override
+  Widget build(BuildContext context) {
+    Color bg = kLightGreen;
+    Color fg = kGreen;
+
+    if (status == 'In Progress') {
+      bg = const Color(0xFFFFF1DC);
+      fg = const Color(0xFFC77700);
+    } else if (status == 'Completed') {
+      bg = const Color(0xFFEEF1F4);
+      fg = const Color(0xFF5B6B78);
+    }
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Text(
+        status,
+        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: fg),
+      ),
+    );
+  }
+}
+
+class SectionHeader extends StatelessWidget {
+  final String title;
+  final VoidCallback? onSeeAll;
+
+  const SectionHeader({super.key, required this.title, this.onSeeAll});
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Text(
+          title,
+          style: const TextStyle(
+              fontSize: 16, fontWeight: FontWeight.w700, color: kDark),
+        ),
+        if (onSeeAll != null)
+          GestureDetector(
+            onTap: onSeeAll,
+            child: const Text(
+              'See all',
+              style: TextStyle(
+                  fontSize: 12, fontWeight: FontWeight.w600, color: kGreen),
+            ),
+          ),
+      ],
     );
   }
 }
