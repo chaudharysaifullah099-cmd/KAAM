@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
-import '../Authentication Screen/loginScreen.dart';
-import '../Widgets/Widget.dart';
-import '../Profile Screens/SetupProfileScreen.dart';
+import '../auth/session.dart';
+import '../authentication_screen/login_screen.dart';
+import '../widgets/widgets.dart';
+import '../profile_screens/setup_profile_screen.dart';
 class CreateAccountScreen extends StatefulWidget {
   const CreateAccountScreen({super.key});
 
@@ -70,7 +71,9 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
     }
 
     // Firebase sign up will go here
-    Navigator.push(
+    UserSession.signUp(name: name, email: email, role: role);
+
+    Navigator.pushReplacement(
       context,
       MaterialPageRoute(builder: (_) => SetupProfileScreen(role: role)),
     );

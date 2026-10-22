@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
-import '../Widgets/widget.dart';
+import '../auth/app_router.dart';
+import '../auth/session.dart';
+import '../widgets/widgets.dart';
 
 class SetupProfileScreen extends StatefulWidget {
   // 'client' or 'worker'
@@ -40,6 +42,28 @@ class _SetupProfileScreenState extends State<SetupProfileScreen> {
     if (nameError != null || cityError != null || skillsError) return;
 
     // Firebase save will go here
+    _saveAndGo();
+  }
+
+  void _saveAndGo() {
+    UserSession.saveProfile(
+      name: nameController.text.trim(),
+      city: cityController.text.trim(),
+      bio: bioController.text.trim(),
+      skills: widget.role == 'worker' ? selectedSkills : null,
+      workPreference: workPreference,
+      role: widget.role,
+    );
+    _goHome();
+  }
+
+  void _goHome() {
+    // "Skip for Now" still has to land on the right home for this role.
+    UserSession.saveProfile(role: widget.role);
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(builder: (_) => homeScreenForRole(widget.role)),
+    );
   }
 
   @override
@@ -211,9 +235,7 @@ class _SetupProfileScreenState extends State<SetupProfileScreen> {
                 const SizedBox(height: 12),
                 Center(
                   child: GestureDetector(
-                    onTap: () {
-                      // Skip will go to the home screen later
-                    },
+                    onTap: _goHome,
                     child: const Text(
                       'Skip for Now',
                       style: TextStyle(fontSize: 12, color: kGrey),

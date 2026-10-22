@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 
-import '../Authentication Screen/CreateAccountScreen.dart';
-import '../Authentication Screen/ResetPasswordScreen.dart';
-import '../Widgets/Widget.dart';
+import '../auth/app_router.dart';
+import '../auth/session.dart';
+import '../authentication_screen/create_account_screen.dart';
+import '../authentication_screen/reset_password_screen.dart';
+import '../widgets/widgets.dart';
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
 
@@ -36,6 +38,12 @@ class _LoginScreenState extends State<LoginScreen> {
     if (emailError != null || passwordError != null) return;
 
     // Firebase login will go here
+    UserSession.signIn(email: email);
+
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(builder: (_) => homeScreenForRole(UserSession.role)),
+    );
   }
 
   @override
