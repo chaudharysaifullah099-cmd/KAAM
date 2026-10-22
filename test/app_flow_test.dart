@@ -7,6 +7,7 @@ import 'package:kaam/authentication_screen/create_account_screen.dart';
 import 'package:kaam/authentication_screen/login_screen.dart';
 import 'package:kaam/client_screens/client_home_screen.dart';
 import 'package:kaam/client_screens/post_task_sheet.dart';
+import 'package:kaam/client_screens/sample_data.dart';
 import 'package:kaam/main.dart';
 import 'package:kaam/profile_screens/setup_profile_screen.dart';
 import 'package:kaam/worker_screens/worker_home_screen.dart';
@@ -32,11 +33,17 @@ void usePhoneSize(WidgetTester tester) {
 
 void main() {
   setUpAll(loadRealFonts);
-  setUp(UserSession.clear);
+  setUp(() {
+    UserSession.clear();
+    // The client tasks are shared, so reset them for every test.
+    myTasks
+      ..clear()
+      ..addAll(sampleTasks);
+  });
 
   testWidgets('app starts on the splash and lands on the welcome screen', (
-    tester,
-  ) async {
+      tester,
+      ) async {
     usePhoneSize(tester);
     await tester.pumpWidget(const KaamApp());
     await tester.pump(const Duration(seconds: 2));
@@ -120,37 +127,55 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(ClientHomeScreen), findsOneWidget);
 
+    // Post a Task is its own screen now (it used to be a bottom sheet).
     await tester.tap(find.text('+ Post a Task'));
     await tester.pumpAndSettle();
-    expect(find.byType(PostTaskSheet), findsOneWidget);
+    expect(find.byType(PostTaskScreen), findsOneWidget);
 
-    final sheetFields = find.descendant(
-      of: find.byType(PostTaskSheet),
+    final fields = find.descendant(
+      of: find.byType(PostTaskScreen),
       matching: find.byType(TextField),
     );
-    await tester.enterText(sheetFields.at(0), 'Paint my fence');
-    await tester.tap(find.widgetWithText(SelectChip, 'Design'));
+    // Fields in order: title, description, budget.
+    await tester.enterText(fields.at(0), 'Paint my fence');
+    await tester.tap(find.descendant(
+      of: find.byType(PostTaskScreen),
+      matching: find.widgetWithText(SelectChip, 'Design'),
+    ));
+    await tester.pumpAndSettle();
+    await tester.enterText(fields.at(1), 'Paint the front fence white');
+    await tester.enterText(fields.at(2), '2500');
+
+    // Pick a deadline with the date picker.
+    await tester.ensureVisible(find.text('Select a date'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Select a date'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('Post Task'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Post Task'));
     await tester.pumpAndSettle();
 
-    expect(find.byType(PostTaskSheet), findsNothing);
+    expect(find.byType(PostTaskScreen), findsNothing);
     expect(find.text('Paint my fence'), findsOneWidget);
   });
 
-  testWidgets('the post task sheet blocks a task with no title or category', (
-    tester,
-  ) async {
+  testWidgets('the post task screen blocks a task with no title or category', (
+      tester,
+      ) async {
     usePhoneSize(tester);
-    await tester.pumpWidget(
-      const MaterialApp(home: Scaffold(body: PostTaskSheet())),
-    );
+    await tester.pumpWidget(const MaterialApp(home: PostTaskScreen()));
     await tester.pumpAndSettle();
 
+    await tester.ensureVisible(find.text('Post Task'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Post Task'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Tell us what the task is'), findsOneWidget);
-    expect(find.text('Pick a category'), findsOneWidget);
+    expect(find.text('Task title is required'), findsOneWidget);
+    expect(find.text('Select a category'), findsOneWidget);
   });
 }

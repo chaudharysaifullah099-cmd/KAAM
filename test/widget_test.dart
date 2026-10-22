@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kaam/authentication_screen/login_screen.dart';
 import 'package:kaam/client_screens/client_home_screen.dart';
 import 'package:kaam/welcome_screens/get_started_screen.dart';
+import 'package:kaam/widgets/widgets.dart';
 
 void main() {
   testWidgets('LoginScreen shows errors for empty fields', (tester) async {
@@ -58,10 +59,23 @@ void main() {
     expect(find.text('Ali Ahmed'), findsOneWidget);
   });
 
-  testWidgets('ClientHomeScreen hides See all when there is no handler',
+  testWidgets('SectionHeader hides See all when there is no handler',
+      (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: SectionHeader(title: 'Recent Tasks'),
+        ),
+      ),
+    );
+
+    expect(find.text('See all'), findsNothing);
+  });
+
+  testWidgets('ClientHomeScreen shows See all for sections that have a handler',
       (tester) async {
     await tester.pumpWidget(const MaterialApp(home: ClientHomeScreen()));
 
-    expect(find.text('See all'), findsNothing);
+    expect(find.text('See all'), findsNWidgets(2));
   });
 }

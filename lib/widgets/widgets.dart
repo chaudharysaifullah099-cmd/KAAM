@@ -42,6 +42,7 @@ class AppTextField extends StatefulWidget {
   final TextInputType? keyboardType;
   final String? errorText;
   final ValueChanged<String>? onChanged;
+  final int maxLines;
 
   const AppTextField({
     super.key,
@@ -53,6 +54,7 @@ class AppTextField extends StatefulWidget {
     this.keyboardType,
     this.errorText,
     this.onChanged,
+    this.maxLines = 1,
   });
 
   @override
@@ -90,6 +92,7 @@ class _AppTextFieldState extends State<AppTextField> {
         TextField(
           controller: widget.controller,
           obscureText: widget.isPassword && hidden,
+          maxLines: widget.isPassword ? 1 : widget.maxLines,
           keyboardType: widget.keyboardType,
           onChanged: widget.onChanged,
           style: const TextStyle(fontSize: 13, color: kDark),
@@ -123,99 +126,6 @@ class _AppTextFieldState extends State<AppTextField> {
       ],
     );
   }
-}
-
-class SelectChip extends StatelessWidget {
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  const SelectChip({
-    super.key,
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        decoration: BoxDecoration(
-          color: selected ? kLightGreen : Colors.white,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: selected ? kGreen : kBorder),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 11,
-            fontWeight: FontWeight.w500,
-            color: selected ? kGreen : kDark,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-// Used wherever a list of fixed options needs an "Other" escape hatch.
-Future<String?> showOtherInputDialog(
-  BuildContext context, {
-  required String title,
-  required String hint,
-  String confirmText = 'Add',
-}) {
-  final controller = TextEditingController();
-
-  return showDialog<String>(
-    context: context,
-    builder: (ctx) => AlertDialog(
-      backgroundColor: Colors.white,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-      title: Text(
-        title,
-        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: kDark),
-      ),
-      content: TextField(
-        controller: controller,
-        autofocus: true,
-        style: const TextStyle(fontSize: 13, color: kDark),
-        decoration: InputDecoration(
-          hintText: hint,
-          hintStyle: const TextStyle(fontSize: 13, color: kGrey),
-          isDense: true,
-          contentPadding:
-              const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(10),
-            borderSide: const BorderSide(color: kBorder),
-          ),
-          focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(10),
-            borderSide: const BorderSide(color: kGreen),
-          ),
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(ctx),
-          child: const Text('Cancel',
-              style: TextStyle(fontSize: 12, color: kGrey)),
-        ),
-        TextButton(
-          onPressed: () => Navigator.pop(ctx, controller.text.trim()),
-          child: Text(
-            confirmText,
-            style: const TextStyle(
-                fontSize: 12, fontWeight: FontWeight.w700, color: kGreen),
-          ),
-        ),
-      ],
-    ),
-  ).whenComplete(controller.dispose);
 }
 
 class PrimaryButton extends StatelessWidget {
@@ -450,6 +360,161 @@ class SectionHeader extends StatelessWidget {
             ),
           ),
       ],
+    );
+  }
+}
+
+AppBar kaamAppBar(
+    String title, {
+      List<Widget>? actions,
+      Widget? titleWidget,
+    }) {
+  return AppBar(
+    backgroundColor: Colors.white,
+    foregroundColor: kDark,
+    elevation: 0,
+    scrolledUnderElevation: 0,
+    centerTitle: false,
+    titleSpacing: 0,
+    title: titleWidget ??
+        Text(
+          title,
+          style: const TextStyle(
+              fontSize: 16, fontWeight: FontWeight.w700, color: kDark),
+        ),
+    actions: actions,
+  );
+}
+
+class SearchBox extends StatelessWidget {
+  final String hint;
+  final TextEditingController? controller;
+  final ValueChanged<String>? onChanged;
+  final ValueChanged<String>? onSubmitted;
+
+  const SearchBox({
+    super.key,
+    this.hint = 'What task do you need help with?',
+    this.controller,
+    this.onChanged,
+    this.onSubmitted,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return TextField(
+      controller: controller,
+      onChanged: onChanged,
+      onSubmitted: onSubmitted,
+      textInputAction: TextInputAction.search,
+      style: const TextStyle(fontSize: 13, color: kDark),
+      decoration: InputDecoration(
+        hintText: hint,
+        hintStyle: const TextStyle(fontSize: 13, color: kGrey),
+        prefixIcon: const Icon(Icons.search, size: 20, color: kGrey),
+        isDense: true,
+        contentPadding: const EdgeInsets.symmetric(vertical: 14),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: const BorderSide(color: kBorder),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: const BorderSide(color: kGreen),
+        ),
+      ),
+    );
+  }
+}
+
+class SelectChip extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const SelectChip({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+        decoration: BoxDecoration(
+          color: selected ? kLightGreen : Colors.white,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: selected ? kGreen : kBorder),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w500,
+            color: selected ? kGreen : kDark,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class MenuTile extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+  final Widget? trailing;
+  final bool danger;
+
+  const MenuTile({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.trailing,
+    this.danger = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final color = danger ? const Color(0xFFD64545) : kGreen;
+    final bg = danger ? const Color(0xFFFDECEC) : kLightGreen;
+
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(10),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Row(
+          children: [
+            Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(
+                color: bg,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(icon, size: 18, color: color),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                label,
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w500,
+                  color: danger ? color : kDark,
+                ),
+              ),
+            ),
+            trailing ?? const Icon(Icons.chevron_right, size: 20, color: kGrey),
+          ],
+        ),
+      ),
     );
   }
 }

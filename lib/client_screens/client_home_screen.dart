@@ -2,7 +2,16 @@ import 'package:flutter/material.dart';
 
 import '../auth/session.dart';
 import '../widgets/widgets.dart';
+import 'client_drawer.dart';
+import 'client_Profile_screen.dart';
+import 'logout.dart';
+import 'my_task_screen.dart';
+import 'notification_screen.dart';
 import 'post_task_sheet.dart';
+import 'sample_data.dart';
+import 'task_card.dart';
+import 'worker_card.dart';
+import 'worker_list_screen.dart';
 
 class ClientHomeScreen extends StatefulWidget {
   const ClientHomeScreen({super.key});
@@ -18,46 +27,9 @@ class _ClientHomeScreenState extends State<ClientHomeScreen> {
 
   static const categories = ['Design', 'IT Support', 'Writing', 'Tutoring'];
 
-  static const sampleTasks = [
-    {
-      'title': 'Restaurant Menu Design',
-      'status': 'Open',
-      'info': 'Rs. 4,000 · 4 offers',
-      'action': 'View Offers',
-    },
-    {
-      'title': 'Laptop Software Installation',
-      'status': 'In Progress',
-      'info': 'Rs. 1,500',
-      'action': 'Open Chat',
-    },
-    {
-      'title': 'Assignment Formatting',
-      'status': 'Completed',
-      'info': 'Rs. 800',
-      'action': 'Leave Review',
-    },
-  ];
+  final scaffoldKey = GlobalKey<ScaffoldState>();
 
-  late final List<Map<String, String>> tasks =
-      List<Map<String, String>>.from(sampleTasks);
-
-  static const workers = [
-    {
-      'initials': 'AA',
-      'name': 'Ali Ahmed',
-      'role': 'Graphic Designer',
-      'score': '92',
-      'tasks': '48',
-    },
-    {
-      'initials': 'SM',
-      'name': 'Sara Malik',
-      'role': 'IT Support',
-      'score': '89',
-      'tasks': '31',
-    },
-  ];
+  List<Map<String, String>> get tasks => myTasks;
 
   String get greetingName =>
       UserSession.name.isEmpty ? userName : UserSession.firstName;
@@ -65,15 +37,17 @@ class _ClientHomeScreenState extends State<ClientHomeScreen> {
   String get avatarInitials =>
       UserSession.name.isEmpty ? userInitials : UserSession.initials;
 
-  Future<void> openPostTaskSheet() async {
-    final result = await showModalBottomSheet<Map<String, String>>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (_) => const PostTaskSheet(),
+  int countOf(String status) =>
+      tasks.where((t) => t['status'] == status).length;
+
+  void open(Widget screen) {
+    Navigator.push(context, MaterialPageRoute(builder: (_) => screen));
+  }
+
+  Future<void> openPostTask() async {
+    final result = await Navigator.push<Map<String, String>>(
+      context,
+      MaterialPageRoute(builder: (_) => const PostTaskScreen()),
     );
 
     if (!mounted || result == null) return;
@@ -98,220 +72,95 @@ class _ClientHomeScreenState extends State<ClientHomeScreen> {
     );
   }
 
-  void showPlaceholder(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
-  }
-
   Widget topBar() {
     return Row(
       children: [
-        const KaamLogo(size: 36),
-        const Spacer(),
-        Stack(
-          children: [
-            Container(
-              width: 36,
-              height: 36,
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: kBorder),
-              ),
-              child: const Icon(Icons.notifications_none,
-                  size: 18, color: kDark),
+        GestureDetector(
+          onTap: () => scaffoldKey.currentState?.openDrawer(),
+          child: Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: kBorder),
             ),
-            Positioned(
-              right: 8,
-              top: 8,
-              child: Container(
-                width: 7,
-                height: 7,
-                decoration: const BoxDecoration(
-                  color: Color(0xFFD64545),
-                  shape: BoxShape.circle,
-                ),
-              ),
-            ),
-          ],
+            child: const Icon(Icons.menu, size: 20, color: kDark),
+          ),
         ),
         const SizedBox(width: 10),
-        CircleAvatar(
-          radius: 18,
-          backgroundColor: kDark,
-          child: Text(
-            avatarInitials,
-            style: const TextStyle(
-                fontSize: 12, fontWeight: FontWeight.w700, color: Colors.white),
+        const KaamLogo(size: 36),
+        const Spacer(),
+        GestureDetector(
+          onTap: () => open(const NotificationsScreen()),
+          child: Stack(
+            children: [
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: kBorder),
+                ),
+                child: const Icon(Icons.notifications_none,
+                    size: 18, color: kDark),
+              ),
+              Positioned(
+                right: 8,
+                top: 8,
+                child: Container(
+                  width: 7,
+                  height: 7,
+                  decoration: const BoxDecoration(
+                    color: Color(0xFFD64545),
+                    shape: BoxShape.circle,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(width: 10),
+        GestureDetector(
+          onTap: () => open(const ClientProfileScreen()),
+          child: CircleAvatar(
+            radius: 18,
+            backgroundColor: kDark,
+            child: Text(
+              avatarInitials,
+              style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: Colors.white),
+            ),
           ),
         ),
       ],
     );
   }
 
-  Widget searchField() {
-    return TextField(
-      style: const TextStyle(fontSize: 13, color: kDark),
-      decoration: InputDecoration(
-        hintText: 'What task do you need help with?',
-        hintStyle: const TextStyle(fontSize: 13, color: kGrey),
-        prefixIcon: const Icon(Icons.search, size: 20, color: kGrey),
-        isDense: true,
-        contentPadding: const EdgeInsets.symmetric(vertical: 14),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: kBorder),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: kGreen),
-        ),
-      ),
-    );
-  }
-
-  Widget categoryChip(String label) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: kBorder),
-      ),
-      child: Text(label, style: const TextStyle(fontSize: 12, color: kDark)),
-    );
-  }
-
-  Widget statCard(String value, String label) {
+  Widget statCard(String value, String label, String filter) {
     return Expanded(
-      child: Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: kBorder),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              value,
-              style: const TextStyle(
-                  fontSize: 20, fontWeight: FontWeight.w700, color: kDark),
-            ),
-            const SizedBox(height: 2),
-            Text(label, style: const TextStyle(fontSize: 11, color: kGrey)),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget taskCard(Map<String, String> task) {
-    final status = task['status']!;
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: kBorder),
-      ),
-      child: Column(
-        children: [
-          Row(
+      child: GestureDetector(
+        onTap: () => open(MyTasksScreen(initialFilter: filter)),
+        child: Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: kBorder),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Expanded(
-                child: Text(
-                  task['title']!,
-                  style: const TextStyle(
-                      fontSize: 14, fontWeight: FontWeight.w600, color: kDark),
-                ),
+              Text(
+                value,
+                style: const TextStyle(
+                    fontSize: 20, fontWeight: FontWeight.w700, color: kDark),
               ),
-              const SizedBox(width: 8),
-              StatusBadge(status: status),
+              const SizedBox(height: 2),
+              Text(label, style: const TextStyle(fontSize: 11, color: kGrey)),
             ],
           ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  task['info']!,
-                  style: const TextStyle(fontSize: 12, color: kGrey),
-                ),
-              ),
-              const SizedBox(width: 8),
-              SmallButton(
-                text: task['action']!,
-                filled: status == 'Open',
-                onPressed: () =>
-                    showPlaceholder('${task['action']} for "${task['title']}"'),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget workerCard(Map<String, String> worker) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: kBorder),
-      ),
-      child: Row(
-        children: [
-          CircleAvatar(
-            radius: 24,
-            backgroundColor: kGreen,
-            child: Text(
-              worker['initials']!,
-              style: const TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w700,
-                  color: Colors.white),
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  worker['name']!,
-                  style: const TextStyle(
-                      fontSize: 14, fontWeight: FontWeight.w600, color: kDark),
-                ),
-                Text(
-                  worker['role']!,
-                  style: const TextStyle(fontSize: 12, color: kGrey),
-                ),
-                const SizedBox(height: 2),
-                Text.rich(
-                  TextSpan(
-                    children: [
-                      TextSpan(
-                        text: 'KAAM Score ${worker['score']}',
-                        style: const TextStyle(
-                            fontWeight: FontWeight.w700, color: kGreen),
-                      ),
-                      TextSpan(
-                        text: ' · ${worker['tasks']} tasks done',
-                        style: const TextStyle(color: kGrey),
-                      ),
-                    ],
-                  ),
-                  style: const TextStyle(fontSize: 11),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-          SmallButton(
-            text: 'View Profile',
-            onPressed: () =>
-                showPlaceholder('Profile of ${worker['name']} coming soon'),
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -319,7 +168,12 @@ class _ClientHomeScreenState extends State<ClientHomeScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      key: scaffoldKey,
       backgroundColor: Colors.white,
+      drawer: ClientDrawer(
+        onPostTask: openPostTask,
+        onLogout: () => confirmLogout(context),
+      ),
       body: SafeArea(
         child: SingleChildScrollView(
           child: ResponsiveWrapper(
@@ -339,17 +193,30 @@ class _ClientHomeScreenState extends State<ClientHomeScreen> {
                   style: TextStyle(fontSize: 13, color: kGrey),
                 ),
                 const SizedBox(height: 16),
-                searchField(),
+                SearchBox(
+                  onSubmitted: (text) {
+                    final q = text.trim();
+                    if (q.isEmpty) return;
+                    open(WorkersListScreen(title: 'Search results', query: q));
+                  },
+                ),
                 const SizedBox(height: 12),
                 Wrap(
                   spacing: 8,
                   runSpacing: 8,
-                  children: categories.map(categoryChip).toList(),
+                  children: categories.map((c) {
+                    return SelectChip(
+                      label: c,
+                      selected: false,
+                      onTap: () =>
+                          open(WorkersListScreen(title: c, category: c)),
+                    );
+                  }).toList(),
                 ),
                 const SizedBox(height: 20),
                 PrimaryButton(
                   text: '+ Post a Task',
-                  onPressed: openPostTaskSheet,
+                  onPressed: openPostTask,
                 ),
                 const SizedBox(height: 8),
                 const Center(
@@ -361,21 +228,30 @@ class _ClientHomeScreenState extends State<ClientHomeScreen> {
                 const SizedBox(height: 16),
                 Row(
                   children: [
-                    statCard('3', 'Open Tasks'),
+                    statCard('${countOf('Open')}', 'Open Tasks', 'Open'),
                     const SizedBox(width: 10),
-                    statCard('2', 'Active Tasks'),
+                    statCard(
+                        '${countOf('In Progress')}', 'Active Tasks', 'In Progress'),
                     const SizedBox(width: 10),
-                    statCard('12', 'Completed'),
+                    statCard(
+                        '${countOf('Completed')}', 'Completed', 'Completed'),
                   ],
                 ),
                 const SizedBox(height: 24),
-                const SectionHeader(title: 'Recent Tasks'),
+                SectionHeader(
+                  title: 'Recent Tasks',
+                  onSeeAll: () => open(const MyTasksScreen()),
+                ),
                 const SizedBox(height: 12),
-                ...tasks.map(taskCard),
+                ...tasks.take(3).map((t) => TaskCard(task: t)),
                 const SizedBox(height: 12),
-                const SectionHeader(title: 'Recommended Workers'),
+                SectionHeader(
+                  title: 'Recommended Workers',
+                  onSeeAll: () => open(
+                      const WorkersListScreen(title: 'Recommended Workers')),
+                ),
                 const SizedBox(height: 12),
-                ...workers.map(workerCard),
+                ...sampleWorkers.take(2).map((w) => WorkerCard(worker: w)),
               ],
             ),
           ),
