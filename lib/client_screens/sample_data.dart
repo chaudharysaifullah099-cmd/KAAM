@@ -1,0 +1,150 @@
+import '../auth/session.dart';
+
+// Sample data used until Firebase is connected.
+
+String get currentName =>
+    UserSession.name.isEmpty ? 'Abdullah' : UserSession.name;
+
+String get currentInitials =>
+    UserSession.name.isEmpty ? 'AB' : UserSession.initials;
+
+String initialsOf(String name) {
+  final parts =
+  name.trim().split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();
+  if (parts.isEmpty) return '?';
+  if (parts.length == 1) return parts.first[0].toUpperCase();
+  return (parts.first[0] + parts.last[0]).toUpperCase();
+}
+
+String formatAmount(int value) {
+  return value.toString().replaceAllMapped(
+    RegExp(r'\B(?=(\d{3})+(?!\d))'),
+        (m) => ',',
+  );
+}
+
+const sampleWorkers = <Map<String, String>>[
+  {
+    'initials': 'AA',
+    'name': 'Ali Ahmed',
+    'role': 'Graphic Designer',
+    'category': 'Design',
+    'score': '92',
+    'tasks': '48',
+    'city': 'Lahore',
+    'bio':
+    'Graphic designer with 4 years of experience in logos, menus and social media posts.',
+    'skills': 'Logo Design, Menu Design, Posters',
+  },
+  {
+    'initials': 'SM',
+    'name': 'Sara Malik',
+    'role': 'IT Support',
+    'category': 'IT Support',
+    'score': '89',
+    'tasks': '31',
+    'city': 'Sahiwal',
+    'bio':
+    'Helps with software installation, laptop setup and everyday troubleshooting.',
+    'skills': 'Windows, Software Setup, Troubleshooting',
+  },
+  {
+    'initials': 'HR',
+    'name': 'Hamza Raza',
+    'role': 'Content Writer',
+    'category': 'Writing',
+    'score': '86',
+    'tasks': '27',
+    'city': 'Lahore',
+    'bio':
+    'Writes blog posts, product descriptions and assignment reports in English and Urdu.',
+    'skills': 'Blog Posts, Proofreading, Urdu Writing',
+  },
+  {
+    'initials': 'NF',
+    'name': 'Noor Fatima',
+    'role': 'Math Tutor',
+    'category': 'Tutoring',
+    'score': '90',
+    'tasks': '40',
+    'city': 'Multan',
+    'bio':
+    'Tutor for matric and intermediate students. Clear explanations and regular practice.',
+    'skills': 'Math, Physics, Exam Prep',
+  },
+  {
+    'initials': 'BK',
+    'name': 'Bilal Khan',
+    'role': 'UI Designer',
+    'category': 'Design',
+    'score': '84',
+    'tasks': '22',
+    'city': 'Faisalabad',
+    'bio': 'Designs clean app screens and landing pages.',
+    'skills': 'UI Design, Figma, Landing Pages',
+  },
+  {
+    'initials': 'AS',
+    'name': 'Ayesha Siddiqui',
+    'role': 'Web Developer',
+    'category': 'IT Support',
+    'score': '88',
+    'tasks': '35',
+    'city': 'Islamabad',
+    'bio': 'Builds and fixes small websites for local businesses.',
+    'skills': 'Web Design, Bug Fixing, WordPress',
+  },
+];
+
+const sampleTasks = <Map<String, String>>[
+  {
+    'title': 'Restaurant Menu Design',
+    'status': 'Open',
+    'info': 'Rs. 4,000 · 4 offers',
+    'action': 'View Offers',
+  },
+  {
+    'title': 'Laptop Software Installation',
+    'status': 'In Progress',
+    'info': 'Rs. 1,500',
+    'action': 'Open Chat',
+    'worker': 'Sara Malik',
+  },
+  {
+    'title': 'Assignment Formatting',
+    'status': 'Completed',
+    'info': 'Rs. 800',
+    'action': 'Leave Review',
+    'worker': 'Hamza Raza',
+  },
+  {
+    'title': 'Math Tutoring Sessions',
+    'status': 'Open',
+    'info': 'Rs. 2,500 · 2 offers',
+    'action': 'View Offers',
+  },
+  {
+    'title': 'Poster for College Event',
+    'status': 'Open',
+    'info': 'Rs. 1,200 · 3 offers',
+    'action': 'View Offers',
+  },
+  {
+    'title': 'Website Bug Fixes',
+    'status': 'In Progress',
+    'info': 'Rs. 3,000',
+    'action': 'Open Chat',
+    'worker': 'Ayesha Siddiqui',
+  },
+  {
+    'title': 'Logo Redesign',
+    'status': 'Completed',
+    'info': 'Rs. 2,000',
+    'action': 'Leave Review',
+    'worker': 'Ali Ahmed',
+  },
+];
+
+// The client's tasks. Shared by all screens until Firebase is connected.
+final List<Map<String, String>> myTasks =
+List<Map<String, String>>.from(sampleTasks);

@@ -1,0 +1,106 @@
+// Holds the signed in user so every screen shows the same name / role.
+// Firebase will replace this later, the screens already read from here.
+class UserSession {
+  UserSession._();
+
+  static String name = '';
+  static String email = '';
+  static String role = 'client';
+  static String city = '';
+  static String bio = '';
+  static String workPreference = 'Both';
+  static final Set<String> skills = {};
+
+  static bool get isWorker => role == 'worker';
+  static bool get isClient => role == 'client';
+
+  static String get firstName {
+    for (final part in name.trim().split(RegExp(r'\s+'))) {
+      if (part.isNotEmpty) return part;
+    }
+    return 'there';
+  }
+
+  static String get initials {
+    final parts =
+        name.trim().split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();
+    if (parts.isEmpty) return 'K';
+    if (parts.length == 1) return parts.first.substring(0, 1).toUpperCase();
+    return (parts[0].substring(0, 1) + parts[1].substring(0, 1)).toUpperCase();
+  }
+
+  static void signIn({
+    required String email,
+    String? name,
+    String? role,
+  }) {
+    final mail = email.trim();
+    final sameUser = mail.isNotEmpty && mail == UserSession.email;
+
+    UserSession.email = mail;
+
+    if (name != null && name.trim().isNotEmpty) {
+      UserSession.name = name.trim();
+    } else if (!sameUser || UserSession.name.trim().isEmpty) {
+      UserSession.name = nameFromEmail(mail);
+    }
+
+    if (role != null) {
+      UserSession.role = role;
+    } else if (!sameUser) {
+      UserSession.role = 'client';
+    }
+  }
+
+  static void signUp({
+    required String name,
+    required String email,
+    required String role,
+  }) {
+    UserSession.name = name.trim();
+    UserSession.email = email.trim();
+    UserSession.role = role;
+  }
+
+  static void saveProfile({
+    String? name,
+    String? city,
+    String? bio,
+    Set<String>? skills,
+    String? workPreference,
+    String? role,
+  }) {
+    if (name != null && name.trim().isNotEmpty) {
+      UserSession.name = name.trim();
+    }
+    if (city != null) UserSession.city = city.trim();
+    if (bio != null) UserSession.bio = bio.trim();
+    if (skills != null) {
+      UserSession.skills
+        ..clear()
+        ..addAll(skills);
+    }
+    if (workPreference != null) UserSession.workPreference = workPreference;
+    if (role != null) UserSession.role = role;
+  }
+
+  static void clear() {
+    UserSession.name = '';
+    UserSession.email = '';
+    UserSession.role = 'client';
+    UserSession.city = '';
+    UserSession.bio = '';
+    UserSession.workPreference = 'Both';
+    UserSession.skills.clear();
+  }
+
+  static String nameFromEmail(String email) {
+    final local = email.split('@').first;
+    final parts = local
+        .split(RegExp(r'[._\-+0-9]+'))
+        .where((p) => p.isNotEmpty)
+        .toList();
+    if (parts.isEmpty) return 'User';
+    return parts.map((p) => p.substring(0, 1).toUpperCase() + p.substring(1)).join(' ');
+  }
+}
