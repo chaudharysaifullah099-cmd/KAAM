@@ -42,13 +42,9 @@ class _SetupProfileScreenState extends State<SetupProfileScreen> {
     if (nameError != null || cityError != null || skillsError) return;
 
     // Firebase save will go here
-    _saveAndGo();
-  }
-
-  void _saveAndGo() {
     UserSession.saveProfile(
-      name: nameController.text.trim(),
-      city: cityController.text.trim(),
+      name: name,
+      city: city,
       bio: bioController.text.trim(),
       skills: widget.role == 'worker' ? selectedSkills : null,
       workPreference: workPreference,
@@ -57,12 +53,19 @@ class _SetupProfileScreenState extends State<SetupProfileScreen> {
     _goHome();
   }
 
-  void _goHome() {
+  void skip() {
     // "Skip for Now" still has to land on the right home for this role.
     UserSession.saveProfile(role: widget.role);
-    Navigator.pushReplacement(
+    _goHome();
+  }
+
+  void _goHome() {
+    // Clears the whole back stack (welcome, login, create account), so Back
+    // from the home screen can never return to those screens.
+    Navigator.pushAndRemoveUntil(
       context,
       MaterialPageRoute(builder: (_) => homeScreenForRole(widget.role)),
+          (route) => false,
     );
   }
 
@@ -235,7 +238,7 @@ class _SetupProfileScreenState extends State<SetupProfileScreen> {
                 const SizedBox(height: 12),
                 Center(
                   child: GestureDetector(
-                    onTap: _goHome,
+                    onTap: skip,
                     child: const Text(
                       'Skip for Now',
                       style: TextStyle(fontSize: 12, color: kGrey),
