@@ -3,6 +3,7 @@ import '../auth/session.dart';
 import '../authentication_screen/login_screen.dart';
 import '../widgets/widgets.dart';
 import '../profile_screens/setup_profile_screen.dart';
+
 class CreateAccountScreen extends StatefulWidget {
   const CreateAccountScreen({super.key});
 
@@ -160,7 +161,17 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
                   isPassword: true,
                   controller: passwordController,
                   errorText: passwordError,
-                  onChanged: (_) => setState(() => passwordError = null),
+                  // Also re-checks the match, so the "do not match" message
+                  // goes away when this field is the one that was fixed.
+                  onChanged: (_) => setState(() {
+                    passwordError = null;
+                    if (confirmController.text.isNotEmpty) {
+                      confirmError =
+                      confirmController.text == passwordController.text
+                          ? null
+                          : 'Passwords do not match';
+                    }
+                  }),
                 ),
                 const SizedBox(height: 14),
                 AppTextField(
@@ -169,7 +180,14 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
                   isPassword: true,
                   controller: confirmController,
                   errorText: confirmError,
-                  onChanged: (_) => setState(() => confirmError = null),
+                  // Shows the mismatch while typing and clears it as soon as
+                  // both passwords are the same.
+                  onChanged: (value) => setState(() {
+                    confirmError =
+                    value.isEmpty || value == passwordController.text
+                        ? null
+                        : 'Passwords do not match';
+                  }),
                 ),
                 const SizedBox(height: 16),
                 const Text(
