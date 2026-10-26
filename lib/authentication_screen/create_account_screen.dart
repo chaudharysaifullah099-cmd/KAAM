@@ -143,6 +143,7 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
                   hint: 'Ayesha Khan',
                   controller: nameController,
                   errorText: nameError,
+                  onlyAlphabets: true,
                   onChanged: (_) => setState(() => nameError = null),
                 ),
                 const SizedBox(height: 14),
@@ -161,6 +162,7 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
                   isPassword: true,
                   controller: passwordController,
                   errorText: passwordError,
+                  alphanumeric: true,
                   // Also re-checks the match, so the "do not match" message
                   // goes away when this field is the one that was fixed.
                   onChanged: (_) => setState(() {
@@ -180,6 +182,7 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
                   isPassword: true,
                   controller: confirmController,
                   errorText: confirmError,
+                  alphanumeric: true,
                   // Shows the mismatch while typing and clears it as soon as
                   // both passwords are the same.
                   onChanged: (value) => setState(() {

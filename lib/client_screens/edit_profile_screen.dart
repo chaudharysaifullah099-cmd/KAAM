@@ -59,6 +59,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                   hint: 'Ayesha Khan',
                   controller: nameController,
                   errorText: nameError,
+                  onlyAlphabets: true,
                   onChanged: (_) => setState(() => nameError = null),
                 ),
                 const SizedBox(height: 14),
