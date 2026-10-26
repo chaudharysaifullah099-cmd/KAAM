@@ -152,6 +152,7 @@ class _SetupProfileScreenState extends State<SetupProfileScreen> {
                   hint: 'Ayesha Khan',
                   controller: nameController,
                   errorText: nameError,
+                  onlyAlphabets: true,
                   onChanged: (_) => setState(() => nameError = null),
                 ),
                 const SizedBox(height: 14),

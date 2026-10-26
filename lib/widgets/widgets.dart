@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 const kGreen = Color(0xFF0A9F6E);
 const kLightGreen = Color(0xFFE8F6EF);
@@ -43,6 +44,9 @@ class AppTextField extends StatefulWidget {
   final String? errorText;
   final ValueChanged<String>? onChanged;
   final int maxLines;
+  final List<TextInputFormatter>? inputFormatters;
+  final bool onlyAlphabets;
+  final bool alphanumeric;
 
   const AppTextField({
     super.key,
@@ -55,6 +59,9 @@ class AppTextField extends StatefulWidget {
     this.errorText,
     this.onChanged,
     this.maxLines = 1,
+    this.inputFormatters,
+    this.onlyAlphabets = false,
+    this.alphanumeric = false,
   });
 
   @override
@@ -80,6 +87,20 @@ class _AppTextFieldState extends State<AppTextField> {
       suffix = Icon(widget.icon, size: 18, color: kGrey);
     }
 
+    List<TextInputFormatter> formatters = widget.inputFormatters ?? [];
+    if (widget.onlyAlphabets && !widget.isPassword) {
+      formatters = [
+        FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z\s]')),
+        ...formatters,
+      ];
+    }
+    if (widget.alphanumeric && widget.isPassword) {
+      formatters = [
+        FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z0-9]')),
+        ...formatters,
+      ];
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -95,6 +116,7 @@ class _AppTextFieldState extends State<AppTextField> {
           maxLines: widget.isPassword ? 1 : widget.maxLines,
           keyboardType: widget.keyboardType,
           onChanged: widget.onChanged,
+          inputFormatters: formatters.isEmpty ? null : formatters,
           style: const TextStyle(fontSize: 13, color: kDark),
           decoration: InputDecoration(
             hintText: widget.hint,

@@ -86,14 +86,15 @@ class _LoginScreenState extends State<LoginScreen> {
                 onChanged: (_) => setState(() => emailError = null),
               ),
               const SizedBox(height: 16),
-              AppTextField(
-                label: 'Password',
-                hint: 'Enter your password',
-                isPassword: true,
-                controller: passwordController,
-                errorText: passwordError,
-                onChanged: (_) => setState(() => passwordError = null),
-              ),
+                AppTextField(
+                  label: 'Password',
+                  hint: 'Enter your password',
+                  isPassword: true,
+                  controller: passwordController,
+                  errorText: passwordError,
+                  alphanumeric: true,
+                  onChanged: (_) => setState(() => passwordError = null),
+                ),
               const SizedBox(height: 10),
               Align(
                 alignment: Alignment.centerRight,
