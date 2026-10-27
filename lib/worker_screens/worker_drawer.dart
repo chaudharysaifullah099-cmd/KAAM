@@ -4,6 +4,7 @@ import '../widgets/widgets.dart';
 import 'browse_task_screen.dart';
 import 'earning_screen.dart';
 import 'my_job_screen.dart';
+import 'worker_home_screen.dart';
 import 'worker_profile_screen.dart';
 import 'worker_notification_screen.dart';
 import 'worker_sample_data.dart';
@@ -95,8 +96,13 @@ class WorkerDrawer extends StatelessWidget {
               child: ListView(
                 padding: const EdgeInsets.all(12),
                 children: [
-                  item(context, Icons.home_outlined, 'Home', (nav) {},
-                      selected: true),
+                  item(context, Icons.home_outlined, 'Home', (nav) {
+                    nav.pop();
+                    nav.pushAndRemoveUntil(
+                      MaterialPageRoute(builder: (_) => const WorkerHomeScreen()),
+                      (route) => false,
+                    );
+                  }, selected: true),
                   item(context, Icons.search, 'Browse Tasks',
                           (nav) => go(nav, const BrowseTasksScreen())),
                   item(context, Icons.work_outline, 'My Jobs',

@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../widgets/widgets.dart';
-import 'client_Profile_screen.dart';
+import 'client_home_screen.dart';
+import 'client_profile_screen.dart';
 import 'my_task_screen.dart';
 import 'notification_screen.dart';
 import 'sample_data.dart';
@@ -94,8 +95,13 @@ class ClientDrawer extends StatelessWidget {
               child: ListView(
                 padding: const EdgeInsets.all(12),
                 children: [
-                  item(context, Icons.home_outlined, 'Home', (nav) {},
-                      selected: true),
+                  item(context, Icons.home_outlined, 'Home', (nav) {
+                    nav.pop();
+                    nav.pushAndRemoveUntil(
+                      MaterialPageRoute(builder: (_) => const ClientHomeScreen()),
+                      (route) => false,
+                    );
+                  }, selected: true),
                   item(
                     context,
                     Icons.work_outline,
