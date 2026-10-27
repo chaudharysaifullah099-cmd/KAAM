@@ -224,11 +224,12 @@ class BottomLink extends StatelessWidget {
     return SafeArea(
       child: Padding(
         padding: const EdgeInsets.only(top: 8, bottom: 20),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
+        child: Wrap(
+          alignment: WrapAlignment.center,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 4,
           children: [
             Text(text, style: const TextStyle(fontSize: 12, color: kGrey)),
-            const SizedBox(width: 4),
             GestureDetector(
               onTap: onTap,
               child: Text(

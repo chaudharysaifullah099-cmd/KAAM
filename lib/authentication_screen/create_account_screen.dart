@@ -163,16 +163,10 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
                   controller: passwordController,
                   errorText: passwordError,
                   alphanumeric: true,
-                  // Also re-checks the match, so the "do not match" message
-                  // goes away when this field is the one that was fixed.
+                  // Clear the previous validation so the fields stay editable.
                   onChanged: (_) => setState(() {
                     passwordError = null;
-                    if (confirmController.text.isNotEmpty) {
-                      confirmError =
-                      confirmController.text == passwordController.text
-                          ? null
-                          : 'Passwords do not match';
-                    }
+                    confirmError = null;
                   }),
                 ),
                 const SizedBox(height: 14),
@@ -222,9 +216,11 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
                       ),
                     ),
                     const SizedBox(width: 8),
-                    const Text(
-                      'I agree to the Terms and Conditions',
-                      style: TextStyle(fontSize: 12, color: kDark),
+                    const Expanded(
+                      child: Text(
+                        'I agree to the Terms and Conditions',
+                        style: TextStyle(fontSize: 12, color: kDark),
+                      ),
                     ),
                   ],
                 ),

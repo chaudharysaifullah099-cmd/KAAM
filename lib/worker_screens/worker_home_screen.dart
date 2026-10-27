@@ -1,7 +1,17 @@
 import 'package:flutter/material.dart';
 
-import '../auth/session.dart';
+import '../client_screens/logout.dart';
 import '../widgets/widgets.dart';
+import 'browse_task_screen.dart';
+import 'earning_screen.dart';
+import 'kaam_score_card.dart';
+import 'my_job_screen.dart';
+import 'verification_screen.dart';
+import 'worker_drawer.dart';
+import 'worker_profile_screen.dart';
+import 'worker_notification_screen.dart';
+import 'worker_sample_data.dart';
+import 'worker_task_card.dart';
 
 class WorkerHomeScreen extends StatefulWidget {
   const WorkerHomeScreen({super.key});
@@ -11,296 +21,107 @@ class WorkerHomeScreen extends StatefulWidget {
 }
 
 class _WorkerHomeScreenState extends State<WorkerHomeScreen> {
-  bool available = true;
+  final scaffoldKey = GlobalKey<ScaffoldState>();
 
-  static const jobs = [
-    {
-      'title': 'Restaurant Menu Design',
-      'meta': 'Design · 2 km away',
-      'pay': 'Rs. 4,000',
-    },
-    {
-      'title': 'Laptop Software Installation',
-      'meta': 'IT Support · Remote',
-      'pay': 'Rs. 1,500',
-    },
-    {
-      'title': 'Assignment Formatting',
-      'meta': 'Writing · 5 km away',
-      'pay': 'Rs. 800',
-    },
-  ];
+  static const categories = ['Design', 'IT Support', 'Writing', 'Tutoring'];
+  static const modes = ['Nearby', 'Remote'];
 
-  static const myWork = [
-    {
-      'title': 'Shop Display Banner',
-      'status': 'In Progress',
-      'info': 'Rs. 3,000 · due in 2 days',
-      'action': 'Open Chat',
-    },
-    {
-      'title': 'Math Homework Help',
-      'status': 'Open',
-      'info': 'Rs. 1,200 · 3 offers',
-      'action': 'View Offers',
-    },
-  ];
+  int countOf(String status) =>
+      myJobs.where((j) => j['status'] == status).length;
+
+  void open(Widget screen) {
+    Navigator.push(context, MaterialPageRoute(builder: (_) => screen));
+  }
 
   Widget topBar() {
     return Row(
       children: [
-        const KaamLogo(size: 36),
-        const Spacer(),
-        Stack(
-          children: [
-            Container(
-              width: 36,
-              height: 36,
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: kBorder),
-              ),
-              child: const Icon(Icons.notifications_none,
-                  size: 18, color: kDark),
+        GestureDetector(
+          onTap: () => scaffoldKey.currentState?.openDrawer(),
+          child: Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: kBorder),
             ),
-            Positioned(
-              right: 8,
-              top: 8,
-              child: Container(
-                width: 7,
-                height: 7,
-                decoration: const BoxDecoration(
-                  color: Color(0xFFD64545),
-                  shape: BoxShape.circle,
-                ),
-              ),
-            ),
-          ],
+            child: const Icon(Icons.menu, size: 20, color: kDark),
+          ),
         ),
         const SizedBox(width: 10),
-        CircleAvatar(
-          radius: 18,
-          backgroundColor: kDark,
-          child: Text(
-            UserSession.initials,
-            style: const TextStyle(
-                fontSize: 12, fontWeight: FontWeight.w700, color: Colors.white),
+        const KaamLogo(size: 36),
+        const Spacer(),
+        GestureDetector(
+          onTap: () => open(const WorkerNotificationsScreen()),
+          child: Stack(
+            children: [
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: kBorder),
+                ),
+                child: const Icon(Icons.notifications_none,
+                    size: 18, color: kDark),
+              ),
+              Positioned(
+                right: 8,
+                top: 8,
+                child: Container(
+                  width: 7,
+                  height: 7,
+                  decoration: const BoxDecoration(
+                    color: Color(0xFFD64545),
+                    shape: BoxShape.circle,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(width: 10),
+        GestureDetector(
+          onTap: () => open(const WorkerMyProfileScreen()),
+          child: CircleAvatar(
+            radius: 18,
+            backgroundColor: kGreen,
+            child: Text(
+              workerInitials,
+              style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: Colors.white),
+            ),
           ),
         ),
       ],
     );
   }
 
-  Widget statCard(String value, String label) {
+  Widget statCard(String value, String label, String filter) {
     return Expanded(
-      child: Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: kBorder),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              value,
-              style: const TextStyle(
-                  fontSize: 18, fontWeight: FontWeight.w700, color: kDark),
-            ),
-            const SizedBox(height: 2),
-            Text(label, style: const TextStyle(fontSize: 11, color: kGrey)),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget jobCard(Map<String, String> job) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: kBorder),
-      ),
-      child: Column(
-        children: [
-          Row(
+      child: GestureDetector(
+        onTap: () => open(MyJobsScreen(initialFilter: filter)),
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: kBorder),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Expanded(
-                child: Text(
-                  job['title']!,
-                  style: const TextStyle(
-                      fontSize: 14, fontWeight: FontWeight.w600, color: kDark),
-                ),
-              ),
-              const SizedBox(width: 8),
               Text(
-                job['pay']!,
+                value,
                 style: const TextStyle(
-                    fontSize: 13, fontWeight: FontWeight.w700, color: kGreen),
+                    fontSize: 22, fontWeight: FontWeight.w700, color: kDark),
               ),
+              const SizedBox(height: 2),
+              Text(label, style: const TextStyle(fontSize: 11, color: kGrey)),
             ],
           ),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  job['meta']!,
-                  style: const TextStyle(fontSize: 12, color: kGrey),
-                ),
-              ),
-              const SizedBox(width: 8),
-              SmallButton(
-                text: 'Send Offer',
-                filled: true,
-                onPressed: () {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('Offer sent for this job'),
-                    ),
-                  );
-                },
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget workCard(Map<String, String> task) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: kBorder),
-      ),
-      child: Column(
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  task['title']!,
-                  style: const TextStyle(
-                      fontSize: 14, fontWeight: FontWeight.w600, color: kDark),
-                ),
-              ),
-              const SizedBox(width: 8),
-              StatusBadge(status: task['status']!),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  task['info']!,
-                  style: const TextStyle(fontSize: 12, color: kGrey),
-                ),
-              ),
-              const SizedBox(width: 8),
-              SmallButton(
-                text: task['action']!,
-                filled: task['status'] == 'Open',
-                onPressed: () {
-                  // Opens chat / offers later
-                },
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget profileCard() {
-    final skills = UserSession.skills.isEmpty
-        ? const <String>{'Design', 'Writing'}
-        : UserSession.skills;
-
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: kBorder),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              CircleAvatar(
-                radius: 26,
-                backgroundColor: kGreen,
-                child: Text(
-                  UserSession.initials,
-                  style: const TextStyle(
-                      fontSize: 15, fontWeight: FontWeight.w700, color: Colors.white),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      UserSession.name.isEmpty ? 'Your name' : UserSession.name,
-                      style: const TextStyle(
-                          fontSize: 14, fontWeight: FontWeight.w600, color: kDark),
-                    ),
-                    Text(
-                      [
-                        if (UserSession.city.isNotEmpty) UserSession.city,
-                        UserSession.workPreference,
-                      ].join(' · '),
-                      style: const TextStyle(fontSize: 12, color: kGrey),
-                    ),
-                    const SizedBox(height: 2),
-                    const Text.rich(
-                      TextSpan(
-                        children: [
-                          TextSpan(
-                            text: 'KAAM Score 78',
-                            style: TextStyle(fontWeight: FontWeight.w700, color: kGreen),
-                          ),
-                          TextSpan(
-                            text: ' · 12 tasks done',
-                            style: TextStyle(color: kGrey),
-                          ),
-                        ],
-                      ),
-                      style: TextStyle(fontSize: 11),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          if (UserSession.bio.isNotEmpty) ...[
-            const SizedBox(height: 10),
-            Text(
-              UserSession.bio,
-              style: const TextStyle(fontSize: 12, color: kGrey, height: 1.4),
-            ),
-          ],
-          const SizedBox(height: 12),
-          const Text(
-            'My Skills',
-            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: kDark),
-          ),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: skills
-                .map((s) => SelectChip(label: s, selected: true, onTap: () {}))
-                .toList(),
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -308,7 +129,9 @@ class _WorkerHomeScreenState extends State<WorkerHomeScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      key: scaffoldKey,
       backgroundColor: Colors.white,
+      drawer: WorkerDrawer(onLogout: () => confirmLogout(context)),
       body: SafeArea(
         child: SingleChildScrollView(
           child: ResponsiveWrapper(
@@ -318,64 +141,112 @@ class _WorkerHomeScreenState extends State<WorkerHomeScreen> {
                 topBar(),
                 const SizedBox(height: 20),
                 Text(
-                  'Hello, ${UserSession.firstName} 👋',
+                  'Hi, $workerFirstName 👋',
                   style: const TextStyle(
                       fontSize: 22, fontWeight: FontWeight.w700, color: kDark),
                 ),
                 const SizedBox(height: 2),
                 const Text(
-                  'Ready to pick up some work today?',
+                  'Ready to earn with your skills?',
                   style: TextStyle(fontSize: 13, color: kGrey),
                 ),
                 const SizedBox(height: 16),
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: kBorder),
-                  ),
-                  child: Row(
-                    children: [
-                      const Icon(Icons.bolt_outlined, size: 18, color: kGreen),
-                      const SizedBox(width: 8),
-                      const Expanded(
-                        child: Text(
-                          'Available for work',
-                          style: TextStyle(
-                              fontSize: 13, fontWeight: FontWeight.w500, color: kDark),
-                        ),
-                      ),
-                      Switch(
-                        value: available,
-                        activeThumbColor: kGreen,
-                        onChanged: (v) => setState(() => available = v),
-                      ),
-                    ],
-                  ),
+                KaamScoreCard(
+                  onVerifiedTap: () => open(const VerificationScreen()),
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 12),
                 Row(
                   children: [
-                    statCard('3', 'Active Jobs'),
+                    statCard('${countOf('Completed')}', 'Completed Tasks',
+                        'Completed'),
                     const SizedBox(width: 10),
-                    statCard('12', 'Completed'),
-                    const SizedBox(width: 10),
-                    statCard('24.5k', 'Earned'),
+                    statCard(
+                        '${countOf('In Progress')}', 'Active Tasks', 'In Progress'),
                   ],
                 ),
+                const SizedBox(height: 12),
+                GestureDetector(
+                  onTap: () => open(const EarningsScreen()),
+                  child: Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: kBorder),
+                    ),
+                    child: const Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Earnings History',
+                            style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: kDark),
+                          ),
+                        ),
+                        Text(
+                          'View details',
+                          style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: kGreen),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
                 const SizedBox(height: 24),
-                const SectionHeader(title: 'Available Jobs'),
+                const Text(
+                  'Find Work',
+                  style: TextStyle(
+                      fontSize: 16, fontWeight: FontWeight.w700, color: kDark),
+                ),
                 const SizedBox(height: 12),
-                ...jobs.map(jobCard),
+                SearchBox(
+                  hint: 'Search tasks by skill or keyword',
+                  onSubmitted: (text) {
+                    final q = text.trim();
+                    if (q.isEmpty) return;
+                    open(BrowseTasksScreen(query: q));
+                  },
+                ),
                 const SizedBox(height: 12),
-                const SectionHeader(title: 'My Work'),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: categories.map((c) {
+                    return SelectChip(
+                      label: c,
+                      selected: false,
+                      onTap: () => open(BrowseTasksScreen(category: c)),
+                    );
+                  }).toList(),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: modes.map((m) {
+                    return SelectChip(
+                      label: m,
+                      selected: false,
+                      onTap: () => open(BrowseTasksScreen(mode: m)),
+                    );
+                  }).toList(),
+                ),
+                const SizedBox(height: 24),
+                SectionHeader(
+                  title: 'Recommended Tasks',
+                  onSeeAll: () => open(const BrowseTasksScreen()),
+                ),
                 const SizedBox(height: 12),
-                ...myWork.map(workCard),
-                const SizedBox(height: 12),
-                const SectionHeader(title: 'My Profile'),
-                const SizedBox(height: 12),
-                profileCard(),
+                ...sampleOpenTasks.take(3).map((t) => WorkerTaskCard(task: t)),
+                const SizedBox(height: 4),
+                PrimaryButton(
+                  text: 'Browse All Tasks',
+                  onPressed: () => open(const BrowseTasksScreen()),
+                ),
               ],
             ),
           ),
