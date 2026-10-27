@@ -162,11 +162,16 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
                   isPassword: true,
                   controller: passwordController,
                   errorText: passwordError,
-                  alphanumeric: true,
                   // Clear the previous validation so the fields stay editable.
                   onChanged: (_) => setState(() {
                     passwordError = null;
-                    confirmError = null;
+                    if (confirmController.text.isNotEmpty) {
+                      confirmError = confirmController.text == passwordController.text
+                          ? null
+                          : 'Passwords do not match';
+                    } else {
+                      confirmError = null;
+                    }
                   }),
                 ),
                 const SizedBox(height: 14),
@@ -176,14 +181,13 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
                   isPassword: true,
                   controller: confirmController,
                   errorText: confirmError,
-                  alphanumeric: true,
                   // Shows the mismatch while typing and clears it as soon as
                   // both passwords are the same.
                   onChanged: (value) => setState(() {
                     confirmError =
-                    value.isEmpty || value == passwordController.text
-                        ? null
-                        : 'Passwords do not match';
+                        value.isEmpty || value == passwordController.text
+                            ? null
+                            : 'Passwords do not match';
                   }),
                 ),
                 const SizedBox(height: 16),

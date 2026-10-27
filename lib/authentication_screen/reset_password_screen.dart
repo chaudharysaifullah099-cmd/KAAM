@@ -15,8 +15,9 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
     super.dispose();
   }
   void sendResetLink() {
-    // Temporary check. Firebase will replace this later.
-    final ok = emailController.text.contains('@');
+    final email = emailController.text.trim();
+    final emailRegex = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
+    final ok = emailRegex.hasMatch(email);
     setState(() => status = ok ? 'success' : 'error');
   }
   Widget banner(bool success) {

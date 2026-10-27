@@ -59,7 +59,20 @@ class _TaskOffersScreenState extends State<TaskOffersScreen> {
     if (ok != true || !mounted) return;
 
     // Firebase update will go here
-    setState(() => acceptedIndex = index);
+    setState(() {
+      acceptedIndex = index;
+        for (var i = 0; i < myTasks.length; i++) {
+          if (myTasks[i]['title'] == widget.taskTitle) {
+            final updated = Map<String, String>.from(myTasks[i]);
+            updated['status'] = 'In Progress';
+            updated['info'] = 'Rs. ${prices[index]} · Hired: ${worker['name']}';
+            updated['action'] = 'Open Chat';
+            updated['worker'] = worker['name'] ?? '';
+            myTasks[i] = updated;
+            break;
+          }
+        }
+    });
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text('Offer from ${worker['name']} accepted')),
     );
@@ -138,10 +151,13 @@ class _TaskOffersScreenState extends State<TaskOffersScreen> {
               ),
               const SizedBox(width: 8),
               SmallButton(
-                text: accepted ? 'Accepted' : 'Accept',
-                filled: true,
-                onPressed:
-                acceptedIndex == null ? () => accept(index) : null,
+                text: accepted
+                    ? 'Accepted'
+                    : acceptedIndex != null
+                        ? 'Not available'
+                        : 'Accept',
+                filled: accepted,
+                onPressed: acceptedIndex == null ? () => accept(index) : null,
               ),
             ],
           ),

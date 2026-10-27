@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../auth/session.dart';
 import '../widgets/widgets.dart';
 import 'client_drawer.dart';
-import 'client_Profile_screen.dart';
+import 'client_profile_screen.dart';
 import 'logout.dart';
 import 'my_task_screen.dart';
 import 'notification_screen.dart';

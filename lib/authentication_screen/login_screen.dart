@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
 
-import '../auth/app_router.dart';
 import '../auth/session.dart';
 import '../authentication_screen/create_account_screen.dart';
 import '../authentication_screen/reset_password_screen.dart';
 import '../widgets/widgets.dart';
+import '../profile_screens/setup_profile_screen.dart';
+
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
 
@@ -16,6 +17,7 @@ class _LoginScreenState extends State<LoginScreen> {
   final emailController = TextEditingController();
   final passwordController = TextEditingController();
 
+  String role = 'client';
   String? emailError;
   String? passwordError;
 
@@ -38,11 +40,45 @@ class _LoginScreenState extends State<LoginScreen> {
     if (emailError != null || passwordError != null) return;
 
     // Firebase login will go here
-    UserSession.signIn(email: email);
+    UserSession.signIn(email: email, role: role);
 
     Navigator.pushReplacement(
       context,
-      MaterialPageRoute(builder: (_) => homeScreenForRole(UserSession.role)),
+      MaterialPageRoute(
+          builder: (_) => SetupProfileScreen(role: UserSession.role)),
+    );
+  }
+
+  Widget roleCard(String value, String title, String subtitle) {
+    final selected = role == value;
+    return Expanded(
+      child: GestureDetector(
+        onTap: () => setState(() => role = value),
+        child: Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: selected ? kLightGreen : Colors.white,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: selected ? kGreen : kBorder,
+              width: selected ? 1.5 : 1,
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                style: const TextStyle(
+                    fontSize: 13, fontWeight: FontWeight.w600, color: kDark),
+              ),
+              const SizedBox(height: 2),
+              Text(subtitle,
+                  style: const TextStyle(fontSize: 11, color: kGrey)),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
@@ -86,15 +122,28 @@ class _LoginScreenState extends State<LoginScreen> {
                 onChanged: (_) => setState(() => emailError = null),
               ),
               const SizedBox(height: 16),
-                AppTextField(
-                  label: 'Password',
-                  hint: 'Enter your password',
-                  isPassword: true,
-                  controller: passwordController,
-                  errorText: passwordError,
-                  alphanumeric: true,
-                  onChanged: (_) => setState(() => passwordError = null),
-                ),
+              AppTextField(
+                label: 'Password',
+                hint: 'Enter your password',
+                isPassword: true,
+                controller: passwordController,
+                errorText: passwordError,
+                onChanged: (_) => setState(() => passwordError = null),
+              ),
+              const SizedBox(height: 16),
+              const Text(
+                'I want to log in as',
+                style: TextStyle(
+                    fontSize: 12, fontWeight: FontWeight.w500, color: kDark),
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  roleCard('client', 'Client', 'Post tasks'),
+                  const SizedBox(width: 12),
+                  roleCard('worker', 'Worker', 'Find work'),
+                ],
+              ),
               const SizedBox(height: 10),
               Align(
                 alignment: Alignment.centerRight,
