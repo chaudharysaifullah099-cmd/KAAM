@@ -6,7 +6,7 @@ import 'package:kaam/auth/session.dart';
 import 'package:kaam/authentication_screen/create_account_screen.dart';
 import 'package:kaam/authentication_screen/login_screen.dart';
 import 'package:kaam/client_screens/client_home_screen.dart';
-import 'package:kaam/client_screens/post_task_sheet.dart';
+import 'package:kaam/client_screens/post_task_screen.dart';
 import 'package:kaam/client_screens/sample_data.dart';
 import 'package:kaam/main.dart';
 import 'package:kaam/profile_screens/setup_profile_screen.dart';
@@ -81,9 +81,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(WorkerHomeScreen), findsOneWidget);
-    expect(find.textContaining('Hello, Ali'), findsOneWidget);
-    expect(find.text('Ali Ahmed'), findsOneWidget);
-    expect(find.text('Sahiwal · Both'), findsOneWidget);
+    expect(find.textContaining('Hi, Ali'), findsOneWidget);
+    expect(find.text('Your KAAM Score'), findsOneWidget);
     expect(UserSession.skills, contains('Design'));
   });
 
