@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
-import '../auth/app_router.dart';
 import '../auth/session.dart';
+import '../authentication_screen/login_screen.dart';
 import '../widgets/widgets.dart';
 
 class SetupProfileScreen extends StatefulWidget {
@@ -54,18 +54,15 @@ class _SetupProfileScreenState extends State<SetupProfileScreen> {
   }
 
   void skip() {
-    // "Skip for Now" still has to land on the right home for this role.
     UserSession.saveProfile(role: widget.role);
     _goHome();
   }
 
   void _goHome() {
-    // Clears the whole back stack (welcome, login, create account), so Back
-    // from the home screen can never return to those screens.
     Navigator.pushAndRemoveUntil(
       context,
-      MaterialPageRoute(builder: (_) => homeScreenForRole(widget.role)),
-          (route) => false,
+      MaterialPageRoute(builder: (_) => const LoginScreen()),
+      (route) => false,
     );
   }
 

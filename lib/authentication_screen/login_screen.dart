@@ -3,8 +3,8 @@ import 'package:flutter/material.dart';
 import '../auth/session.dart';
 import '../authentication_screen/create_account_screen.dart';
 import '../authentication_screen/reset_password_screen.dart';
+import '../authentication_screen/select_role_screen.dart';
 import '../widgets/widgets.dart';
-import '../profile_screens/setup_profile_screen.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -17,14 +17,16 @@ class _LoginScreenState extends State<LoginScreen> {
   final emailController = TextEditingController();
   final passwordController = TextEditingController();
 
-  String role = 'client';
   String? emailError;
   String? passwordError;
 
   void login() {
     final email = emailController.text.trim();
-    final password = passwordController.text.trim();
+    // The password is not trimmed: spaces can be part of a password, and
+    // Create Account does not trim it either.
+    final password = passwordController.text;
     final emailRegex = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
+    final alphanumericRegex = RegExp(r'^(?=.*[A-Za-z])(?=.*[0-9])[A-Za-z0-9]+$');
 
     setState(() {
       if (email.isEmpty) {
@@ -34,53 +36,32 @@ class _LoginScreenState extends State<LoginScreen> {
       } else {
         emailError = null;
       }
-      passwordError = password.isEmpty ? 'Password is required' : null;
+
+      if (password.isEmpty) {
+        passwordError = 'Password is required';
+      } else if (!alphanumericRegex.hasMatch(password)) {
+        passwordError = 'Password must be alphanumeric';
+      } else {
+        passwordError = null;
+      }
     });
 
     if (emailError != null || passwordError != null) return;
 
-    // Firebase login will go here
-    UserSession.signIn(email: email, role: role);
+    // Firebase login will go here.
+    // Wrong password or unknown email will come back from Firebase and can be
+    // shown with: setState(() => passwordError = 'Incorrect password');
+    UserSession.signIn(email: email);
 
-    Navigator.pushReplacement(
+    // After login, choose role on a separate screen
+    Navigator.pushAndRemoveUntil(
       context,
-      MaterialPageRoute(
-          builder: (_) => SetupProfileScreen(role: UserSession.role)),
+      MaterialPageRoute(builder: (_) => const SelectRoleScreen()),
+      (route) => false,
     );
   }
 
-  Widget roleCard(String value, String title, String subtitle) {
-    final selected = role == value;
-    return Expanded(
-      child: GestureDetector(
-        onTap: () => setState(() => role = value),
-        child: Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: selected ? kLightGreen : Colors.white,
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(
-              color: selected ? kGreen : kBorder,
-              width: selected ? 1.5 : 1,
-            ),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                title,
-                style: const TextStyle(
-                    fontSize: 13, fontWeight: FontWeight.w600, color: kDark),
-              ),
-              const SizedBox(height: 2),
-              Text(subtitle,
-                  style: const TextStyle(fontSize: 11, color: kGrey)),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
+
 
   @override
   void dispose() {
@@ -95,76 +76,63 @@ class _LoginScreenState extends State<LoginScreen> {
       backgroundColor: Colors.white,
       body: SafeArea(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const KaamLogo(size: 40),
-              const SizedBox(height: 24),
-              const Text(
-                'Welcome Back',
-                style: TextStyle(
-                    fontSize: 24, fontWeight: FontWeight.w700, color: kDark),
-              ),
-              const SizedBox(height: 4),
-              const Text(
-                'Log in to continue to KAAM.',
-                style: TextStyle(fontSize: 13, color: kGrey),
-              ),
-              const SizedBox(height: 24),
-              AppTextField(
-                label: 'Email',
-                hint: 'you@example.com',
-                icon: Icons.mail_outline,
-                controller: emailController,
-                keyboardType: TextInputType.emailAddress,
-                errorText: emailError,
-                onChanged: (_) => setState(() => emailError = null),
-              ),
-              const SizedBox(height: 16),
-              AppTextField(
-                label: 'Password',
-                hint: 'Enter your password',
-                isPassword: true,
-                controller: passwordController,
-                errorText: passwordError,
-                onChanged: (_) => setState(() => passwordError = null),
-              ),
-              const SizedBox(height: 16),
-              const Text(
-                'I want to log in as',
-                style: TextStyle(
-                    fontSize: 12, fontWeight: FontWeight.w500, color: kDark),
-              ),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  roleCard('client', 'Client', 'Post tasks'),
-                  const SizedBox(width: 12),
-                  roleCard('worker', 'Worker', 'Find work'),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Align(
-                alignment: Alignment.centerRight,
-                child: GestureDetector(
-                  onTap: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                        builder: (_) => const ResetPasswordScreen()),
-                  ),
-                  child: const Text(
-                    'Forgot Password?',
-                    style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: kGreen),
+          child: ResponsiveWrapper(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const KaamLogo(size: 40),
+                const SizedBox(height: 24),
+                const Text(
+                  'Welcome Back',
+                  style: TextStyle(
+                      fontSize: 24, fontWeight: FontWeight.w700, color: kDark),
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  'Log in to continue to KAAM.',
+                  style: TextStyle(fontSize: 13, color: kGrey),
+                ),
+                const SizedBox(height: 24),
+                AppTextField(
+                  label: 'Email',
+                  hint: 'you@example.com',
+                  icon: Icons.mail_outline,
+                  controller: emailController,
+                  keyboardType: TextInputType.emailAddress,
+                  errorText: emailError,
+                  onChanged: (_) => setState(() => emailError = null),
+                ),
+                const SizedBox(height: 16),
+                AppTextField(
+                  label: 'Password',
+                  hint: 'Enter your password',
+                  isPassword: true,
+                  controller: passwordController,
+                  errorText: passwordError,
+                  onChanged: (_) => setState(() => passwordError = null),
+                ),
+                const SizedBox(height: 10),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: GestureDetector(
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                          builder: (_) => const ResetPasswordScreen()),
+                    ),
+                    child: const Text(
+                      'Forgot Password?',
+                      style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: kGreen),
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(height: 20),
-              PrimaryButton(text: 'Log In', onPressed: login),
-            ],
+                const SizedBox(height: 20),
+                PrimaryButton(text: 'Log In', onPressed: login),
+              ],
+            ),
           ),
         ),
       ),
