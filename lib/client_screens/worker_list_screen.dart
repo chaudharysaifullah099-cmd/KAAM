@@ -22,13 +22,22 @@ class WorkersListScreen extends StatefulWidget {
 
 class _WorkersListScreenState extends State<WorkersListScreen> {
   late final TextEditingController searchController =
-  TextEditingController(text: widget.query ?? '');
+      TextEditingController(text: widget.query ?? '');
   late String query = widget.query ?? '';
 
   @override
   void dispose() {
     searchController.dispose();
     super.dispose();
+  }
+
+  @override
+  void didUpdateWidget(covariant WorkersListScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.query != widget.query) {
+      query = widget.query ?? '';
+      searchController.text = query;
+    }
   }
 
   List<Map<String, String>> get workers {
