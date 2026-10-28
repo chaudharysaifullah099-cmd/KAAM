@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
+import '../auth/session.dart';
 import '../widgets/widgets.dart';
+import '../worker_screens/worker_home_screen.dart';
 import 'client_home_screen.dart';
 import 'client_profile_screen.dart';
 import 'my_task_screen.dart';
@@ -138,6 +140,19 @@ class ClientDrawer extends StatelessWidget {
                       MaterialPageRoute(
                           builder: (_) => const SettingsScreen()),
                     ),
+                  ),
+                  item(
+                    context,
+                    Icons.swap_horiz,
+                    'Switch to Worker',
+                    (nav) {
+                      UserSession.role = 'worker';
+                      nav.pushAndRemoveUntil(
+                        MaterialPageRoute(
+                            builder: (_) => const WorkerHomeScreen()),
+                        (route) => false,
+                      );
+                    },
                   ),
                   const Divider(height: 24),
                   item(context, Icons.logout, 'Log out', (nav) => onLogout(),
