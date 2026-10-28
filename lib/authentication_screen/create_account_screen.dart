@@ -17,7 +17,6 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
   final passwordController = TextEditingController();
   final confirmController = TextEditingController();
 
-  String role = 'client';
   bool agreed = true;
 
   String? nameError;
@@ -32,6 +31,7 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
     final password = passwordController.text;
     final confirm = confirmController.text;
     final emailRegex = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
+    final alphanumericRegex = RegExp(r'^(?=.*[A-Za-z])(?=.*[0-9])[A-Za-z0-9]+$');
 
     setState(() {
       nameError = name.isEmpty ? 'Full name is required' : null;
@@ -46,8 +46,8 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
 
       if (password.isEmpty) {
         passwordError = 'Password is required';
-      } else if (password.length < 6) {
-        passwordError = 'Password must be at least 6 characters';
+      } else if (!alphanumericRegex.hasMatch(password)) {
+        passwordError = 'Password must be alphanumeric';
       } else {
         passwordError = null;
       }
@@ -72,11 +72,11 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
     }
 
     // Firebase sign up will go here
-    UserSession.signUp(name: name, email: email, role: role);
+    UserSession.signUp(name: name, email: email, role: 'client');
 
     Navigator.pushReplacement(
       context,
-      MaterialPageRoute(builder: (_) => SetupProfileScreen(role: role)),
+      MaterialPageRoute(builder: (_) => const SetupProfileScreen(role: 'client')),
     );
   }
 
@@ -89,38 +89,7 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
     super.dispose();
   }
 
-  Widget roleCard(String value, String title, String subtitle) {
-    final selected = role == value;
-    return Expanded(
-      child: GestureDetector(
-        onTap: () => setState(() => role = value),
-        child: Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: selected ? kLightGreen : Colors.white,
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(
-              color: selected ? kGreen : kBorder,
-              width: selected ? 1.5 : 1,
-            ),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                title,
-                style: const TextStyle(
-                    fontSize: 13, fontWeight: FontWeight.w600, color: kDark),
-              ),
-              const SizedBox(height: 2),
-              Text(subtitle,
-                  style: const TextStyle(fontSize: 11, color: kGrey)),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
+
 
   @override
   Widget build(BuildContext context) {
@@ -189,20 +158,6 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
                             ? null
                             : 'Passwords do not match';
                   }),
-                ),
-                const SizedBox(height: 16),
-                const Text(
-                  'I want to join as',
-                  style: TextStyle(
-                      fontSize: 12, fontWeight: FontWeight.w500, color: kDark),
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    roleCard('client', 'Client', 'Post tasks'),
-                    const SizedBox(width: 12),
-                    roleCard('worker', 'Worker', 'Find work'),
-                  ],
                 ),
                 const SizedBox(height: 12),
                 Row(

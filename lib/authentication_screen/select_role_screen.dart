@@ -1,0 +1,98 @@
+import 'package:flutter/material.dart';
+
+import '../auth/app_router.dart';
+import '../auth/session.dart';
+import '../widgets/widgets.dart';
+
+class SelectRoleScreen extends StatefulWidget {
+  const SelectRoleScreen({super.key});
+
+  @override
+  State<SelectRoleScreen> createState() => _SelectRoleScreenState();
+}
+
+class _SelectRoleScreenState extends State<SelectRoleScreen> {
+  String role = 'client';
+
+  Widget roleCard(String value, String title, String subtitle) {
+    final selected = role == value;
+    return Expanded(
+      child: GestureDetector(
+        onTap: () => setState(() => role = value),
+        child: Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: selected ? kLightGreen : Colors.white,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: selected ? kGreen : kBorder,
+              width: selected ? 1.5 : 1,
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                style: const TextStyle(
+                    fontSize: 13, fontWeight: FontWeight.w600, color: kDark),
+              ),
+              const SizedBox(height: 2),
+              Text(subtitle,
+                  style: const TextStyle(fontSize: 11, color: kGrey)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void continueToHome() {
+    UserSession.saveProfile(role: role);
+    Navigator.pushAndRemoveUntil(
+      context,
+      MaterialPageRoute(builder: (_) => homeScreenForRole(UserSession.role)),
+      (route) => false,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.white,
+      body: SafeArea(
+        child: SingleChildScrollView(
+          child: ResponsiveWrapper(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const KaamLogo(size: 40),
+                const SizedBox(height: 24),
+                const Text(
+                  'Continue as',
+                  style: TextStyle(
+                      fontSize: 24, fontWeight: FontWeight.w700, color: kDark),
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  'Choose how you want to use KAAM',
+                  style: TextStyle(fontSize: 13, color: kGrey),
+                ),
+                const SizedBox(height: 24),
+                Row(
+                  children: [
+                    roleCard('client', 'Client', 'Post tasks'),
+                    const SizedBox(width: 12),
+                    roleCard('worker', 'Worker', 'Find work'),
+                  ],
+                ),
+                const SizedBox(height: 24),
+                PrimaryButton(text: 'Continue', onPressed: continueToHome),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
