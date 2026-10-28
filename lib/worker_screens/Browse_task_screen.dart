@@ -22,7 +22,7 @@ class BrowseTasksScreen extends StatefulWidget {
 
 class _BrowseTasksScreenState extends State<BrowseTasksScreen> {
   late final TextEditingController searchController =
-  TextEditingController(text: widget.query ?? '');
+      TextEditingController(text: widget.query ?? '');
 
   late String? category = widget.category;
   late String? mode = widget.mode;
@@ -31,6 +31,21 @@ class _BrowseTasksScreenState extends State<BrowseTasksScreen> {
   void dispose() {
     searchController.dispose();
     super.dispose();
+  }
+
+  @override
+  void didUpdateWidget(covariant BrowseTasksScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.query != widget.query) {
+      searchController.text = widget.query ?? '';
+      setState(() {});
+    }
+    if (oldWidget.category != widget.category) {
+      category = widget.category;
+    }
+    if (oldWidget.mode != widget.mode) {
+      mode = widget.mode;
+    }
   }
 
   List<Map<String, String>> get visibleTasks {

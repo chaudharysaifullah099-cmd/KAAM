@@ -409,7 +409,7 @@ AppBar kaamAppBar(
   );
 }
 
-class SearchBox extends StatelessWidget {
+class SearchBox extends StatefulWidget {
   final String hint;
   final TextEditingController? controller;
   final ValueChanged<String>? onChanged;
@@ -424,15 +424,42 @@ class SearchBox extends StatelessWidget {
   });
 
   @override
+  State<SearchBox> createState() => _SearchBoxState();
+}
+
+class _SearchBoxState extends State<SearchBox> {
+  TextEditingController? _internalController;
+  bool _ownsController = false;
+
+  TextEditingController get _effectiveController {
+    if (widget.controller != null) {
+      return widget.controller!;
+    }
+    if (_internalController == null) {
+      _internalController = TextEditingController();
+      _ownsController = true;
+    }
+    return _internalController!;
+  }
+
+  @override
+  void dispose() {
+    if (_ownsController) {
+      _internalController?.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     return TextField(
-      controller: controller,
-      onChanged: onChanged,
-      onSubmitted: onSubmitted,
+      controller: _effectiveController,
+      onChanged: widget.onChanged,
+      onSubmitted: widget.onSubmitted,
       textInputAction: TextInputAction.search,
       style: const TextStyle(fontSize: 13, color: kDark),
       decoration: InputDecoration(
-        hintText: hint,
+        hintText: widget.hint,
         hintStyle: const TextStyle(fontSize: 13, color: kGrey),
         prefixIcon: const Icon(Icons.search, size: 20, color: kGrey),
         isDense: true,
@@ -448,6 +475,45 @@ class SearchBox extends StatelessWidget {
       ),
     );
   }
+}
+
+void showAppToast(BuildContext context, String message) {
+  if (!context.mounted) return;
+  ScaffoldMessenger.of(context).hideCurrentSnackBar();
+  ScaffoldMessenger.of(context).showSnackBar(
+    SnackBar(
+      content: Text(message, style: const TextStyle(fontSize: 13)),
+      behavior: SnackBarBehavior.floating,
+      backgroundColor: kDark,
+      duration: const Duration(seconds: 2),
+    ),
+  );
+}
+
+Future<void> showAppAlert(
+  BuildContext context, {
+  required String title,
+  required String message,
+  String confirmText = 'OK',
+  VoidCallback? onConfirm,
+}) async {
+  if (!context.mounted) return;
+  await showDialog(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      title: Text(title),
+      content: Text(message),
+      actions: [
+        TextButton(
+          onPressed: () {
+            Navigator.pop(dialogContext);
+            onConfirm?.call();
+          },
+          child: Text(confirmText),
+        ),
+      ],
+    ),
+  );
 }
 
 class SelectChip extends StatelessWidget {

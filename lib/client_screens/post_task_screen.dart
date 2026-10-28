@@ -104,6 +104,10 @@ class _PostTaskScreenState extends State<PostTaskScreen> {
     if (hasError) return;
 
     // Firebase save will go here
+    if (context.mounted) {
+      showAppToast(context, 'Task posted successfully');
+    }
+    if (!context.mounted) return;
     Navigator.pop(context, <String, String>{
       'title': title,
       'category': category!,
