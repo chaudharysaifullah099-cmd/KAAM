@@ -1,3 +1,4 @@
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -28,17 +29,26 @@ void main() {
     expect(find.text('Enter a valid email'), findsOneWidget);
   });
 
-  testWidgets('LoginScreen navigates to the client home on valid input',
-      (tester) async {
-    await tester.pumpWidget(const MaterialApp(home: LoginScreen()));
+  testWidgets(
+    'LoginScreen navigates to the client home on valid input',
+        (tester) async {
+      await tester.pumpWidget(const MaterialApp(home: LoginScreen()));
 
-    await tester.enterText(find.byType(TextField).first, 'user@example.com');
-    await tester.enterText(find.byType(TextField).last, 'secret123');
-    await tester.tap(find.text('Log In'));
-    await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byType(TextField).first,
+        'user@example.com',
+      );
+      await tester.enterText(
+        find.byType(TextField).last,
+        'secret123',
+      );
 
-    expect(find.byType(ClientHomeScreen), findsOneWidget);
-  });
+      await tester.tap(find.text('Log In'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ClientHomeScreen), findsOneWidget);
+    },
+  );
 
   testWidgets('GetStartedScreen opens the login screen', (tester) async {
     await tester.pumpWidget(const MaterialApp(home: GetStartedScreen()));
@@ -60,22 +70,24 @@ void main() {
   });
 
   testWidgets('SectionHeader hides See all when there is no handler',
-      (tester) async {
-    await tester.pumpWidget(
-      const MaterialApp(
-        home: Scaffold(
-          body: SectionHeader(title: 'Recent Tasks'),
-        ),
-      ),
-    );
+          (tester) async {
+        await tester.pumpWidget(
+          const MaterialApp(
+            home: Scaffold(
+              body: SectionHeader(title: 'Recent Tasks'),
+            ),
+          ),
+        );
 
-    expect(find.text('See all'), findsNothing);
-  });
+        expect(find.text('See all'), findsNothing);
+      });
 
-  testWidgets('ClientHomeScreen shows See all for sections that have a handler',
-      (tester) async {
-    await tester.pumpWidget(const MaterialApp(home: ClientHomeScreen()));
+  testWidgets(
+    'ClientHomeScreen shows See all for sections that have a handler',
+        (tester) async {
+      await tester.pumpWidget(const MaterialApp(home: ClientHomeScreen()));
 
-    expect(find.text('See all'), findsNWidgets(2));
-  });
+      expect(find.text('See all'), findsNWidgets(2));
+    },
+  );
 }
