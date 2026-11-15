@@ -32,8 +32,9 @@ class EarningsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    KaamThemeScope.watch(context);
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: kSurface,
       appBar: kaamAppBar('Earnings'),
       body: SafeArea(
         child: SingleChildScrollView(
@@ -73,7 +74,7 @@ class EarningsScreen extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 20),
-                const Text(
+                Text(
                   'History',
                   style: TextStyle(
                       fontSize: 16, fontWeight: FontWeight.w700, color: kDark),
@@ -95,7 +96,7 @@ class EarningsScreen extends StatelessWidget {
                             children: [
                               Text(
                                 e['title']!,
-                                style: const TextStyle(
+                                style: TextStyle(
                                     fontSize: 13,
                                     fontWeight: FontWeight.w600,
                                     color: kDark),
@@ -103,7 +104,7 @@ class EarningsScreen extends StatelessWidget {
                               const SizedBox(height: 2),
                               Text(
                                 e['date']!,
-                                style: const TextStyle(
+                                style: TextStyle(
                                     fontSize: 11, color: kGrey),
                               ),
                             ],
@@ -115,7 +116,7 @@ class EarningsScreen extends StatelessWidget {
                           children: [
                             Text(
                               'Rs. ${e['amount']}',
-                              style: const TextStyle(
+                              style: TextStyle(
                                   fontSize: 13,
                                   fontWeight: FontWeight.w700,
                                   color: kDark),

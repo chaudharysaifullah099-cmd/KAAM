@@ -34,6 +34,7 @@ class TaskCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    KaamThemeScope.watch(context);
     final status = task['status']!;
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
@@ -49,7 +50,7 @@ class TaskCard extends StatelessWidget {
               Expanded(
                 child: Text(
                   task['title']!,
-                  style: const TextStyle(
+                  style: TextStyle(
                       fontSize: 14, fontWeight: FontWeight.w600, color: kDark),
                 ),
               ),
@@ -63,7 +64,7 @@ class TaskCard extends StatelessWidget {
               Expanded(
                 child: Text(
                   task['info']!,
-                  style: const TextStyle(fontSize: 12, color: kGrey),
+                  style: TextStyle(fontSize: 12, color: kGrey),
                 ),
               ),
               const SizedBox(width: 8),

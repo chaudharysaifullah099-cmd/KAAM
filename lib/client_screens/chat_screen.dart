@@ -77,10 +77,11 @@ class _ChatScreenState extends State<ChatScreen> {
 
   @override
   Widget build(BuildContext context) {
+    KaamThemeScope.watch(context);
     final maxBubble = math.min(MediaQuery.of(context).size.width * 0.75, 420.0);
 
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: kSurface,
       appBar: kaamAppBar(
         widget.name,
         titleWidget: Row(
@@ -103,7 +104,7 @@ class _ChatScreenState extends State<ChatScreen> {
                 children: [
                   Text(
                     widget.name,
-                    style: const TextStyle(
+                    style: TextStyle(
                         fontSize: 14,
                         fontWeight: FontWeight.w700,
                         color: kDark),
@@ -113,7 +114,7 @@ class _ChatScreenState extends State<ChatScreen> {
                       widget.subtitle,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 11, color: kGrey),
+                      style: TextStyle(fontSize: 11, color: kGrey),
                     ),
                 ],
               ),
@@ -137,7 +138,7 @@ class _ChatScreenState extends State<ChatScreen> {
                 ),
                 Container(
                   padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
-                  decoration: const BoxDecoration(
+                  decoration: BoxDecoration(
                     border: Border(top: BorderSide(color: kBorder)),
                   ),
                   child: Row(
@@ -146,17 +147,17 @@ class _ChatScreenState extends State<ChatScreen> {
                         child: TextField(
                           controller: controller,
                           onSubmitted: (_) => send(),
-                          style: const TextStyle(fontSize: 13, color: kDark),
+                          style: TextStyle(fontSize: 13, color: kDark),
                           decoration: InputDecoration(
                             hintText: 'Type a message',
                             hintStyle:
-                            const TextStyle(fontSize: 13, color: kGrey),
+                            TextStyle(fontSize: 13, color: kGrey),
                             isDense: true,
                             contentPadding: const EdgeInsets.symmetric(
                                 horizontal: 14, vertical: 12),
                             enabledBorder: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(24),
-                              borderSide: const BorderSide(color: kBorder),
+                              borderSide: BorderSide(color: kBorder),
                             ),
                             focusedBorder: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(24),

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../client_screens/logout.dart';
+import '../theme/theme_controller.dart';
 import '../widgets/widgets.dart';
 import 'worker_edit_profile_screen.dart';
 
@@ -40,7 +41,7 @@ class _WorkerSettingsScreenState extends State<WorkerSettingsScreen> {
       padding: const EdgeInsets.only(top: 16, bottom: 6),
       child: Text(
         text,
-        style: const TextStyle(
+        style: TextStyle(
             fontSize: 12, fontWeight: FontWeight.w700, color: kGrey),
       ),
     );
@@ -48,8 +49,9 @@ class _WorkerSettingsScreenState extends State<WorkerSettingsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    KaamThemeScope.watch(context);
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: kSurface,
       appBar: kaamAppBar('Settings'),
       body: SafeArea(
         child: SingleChildScrollView(
@@ -70,24 +72,38 @@ class _WorkerSettingsScreenState extends State<WorkerSettingsScreen> {
                 heading('NOTIFICATIONS'),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('Push notifications',
+                  title: Text('Push notifications',
                       style: TextStyle(fontSize: 14, color: kDark)),
                   value: pushNotifications,
                   onChanged: (v) => setState(() => pushNotifications = v),
                 ),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('Nearby task alerts',
+                  title: Text('Nearby task alerts',
                       style: TextStyle(fontSize: 14, color: kDark)),
                   value: nearbyAlerts,
                   onChanged: (v) => setState(() => nearbyAlerts = v),
                 ),
                 heading('PREFERENCES'),
+                AnimatedBuilder(
+                  animation: ThemeController.instance,
+                  builder: (context, _) => SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    secondary: const Icon(Icons.dark_mode_outlined,
+                        size: 20, color: kGreen),
+                    title: Text('Dark mode',
+                        style: TextStyle(fontSize: 14, color: kDark)),
+                    subtitle: Text('Use a dark colour theme',
+                        style: TextStyle(fontSize: 11, color: kGrey)),
+                    value: ThemeController.instance.isDark,
+                    onChanged: (v) => ThemeController.instance.setDark(v),
+                  ),
+                ),
                 MenuTile(
                   icon: Icons.language,
                   label: 'Language',
                   trailing: Text(language,
-                      style: const TextStyle(fontSize: 12, color: kGrey)),
+                      style: TextStyle(fontSize: 12, color: kGrey)),
                   onTap: chooseLanguage,
                 ),
                 heading('ABOUT'),

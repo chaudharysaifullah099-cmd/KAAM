@@ -45,7 +45,7 @@ class _WorkerHomeScreenState extends State<WorkerHomeScreen> {
               borderRadius: BorderRadius.circular(10),
               border: Border.all(color: kBorder),
             ),
-            child: const Icon(Icons.menu, size: 20, color: kDark),
+            child: Icon(Icons.menu, size: 20, color: kDark),
           ),
         ),
         const SizedBox(width: 10),
@@ -62,7 +62,7 @@ class _WorkerHomeScreenState extends State<WorkerHomeScreen> {
                   borderRadius: BorderRadius.circular(10),
                   border: Border.all(color: kBorder),
                 ),
-                child: const Icon(Icons.notifications_none,
+                child: Icon(Icons.notifications_none,
                     size: 18, color: kDark),
               ),
               Positioned(
@@ -114,11 +114,11 @@ class _WorkerHomeScreenState extends State<WorkerHomeScreen> {
             children: [
               Text(
                 value,
-                style: const TextStyle(
+                style: TextStyle(
                     fontSize: 22, fontWeight: FontWeight.w700, color: kDark),
               ),
               const SizedBox(height: 2),
-              Text(label, style: const TextStyle(fontSize: 11, color: kGrey)),
+              Text(label, style: TextStyle(fontSize: 11, color: kGrey)),
             ],
           ),
         ),
@@ -128,9 +128,10 @@ class _WorkerHomeScreenState extends State<WorkerHomeScreen> {
 
   @override
   Widget build(BuildContext context) {
+    KaamThemeScope.watch(context);
     return Scaffold(
       key: scaffoldKey,
-      backgroundColor: Colors.white,
+      backgroundColor: kSurface,
       drawer: WorkerDrawer(onLogout: () => confirmLogout(context)),
       body: SafeArea(
         child: SingleChildScrollView(
@@ -142,11 +143,11 @@ class _WorkerHomeScreenState extends State<WorkerHomeScreen> {
                 const SizedBox(height: 20),
                 Text(
                   'Hi, $workerFirstName 👋',
-                  style: const TextStyle(
+                  style: TextStyle(
                       fontSize: 22, fontWeight: FontWeight.w700, color: kDark),
                 ),
                 const SizedBox(height: 2),
-                const Text(
+                Text(
                   'Ready to earn with your skills?',
                   style: TextStyle(fontSize: 13, color: kGrey),
                 ),
@@ -174,7 +175,7 @@ class _WorkerHomeScreenState extends State<WorkerHomeScreen> {
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(color: kBorder),
                     ),
-                    child: const Row(
+                    child: Row(
                       children: [
                         Expanded(
                           child: Text(
@@ -185,7 +186,7 @@ class _WorkerHomeScreenState extends State<WorkerHomeScreen> {
                                 color: kDark),
                           ),
                         ),
-                        Text(
+                        const Text(
                           'View details',
                           style: TextStyle(
                               fontSize: 12,
@@ -197,7 +198,7 @@ class _WorkerHomeScreenState extends State<WorkerHomeScreen> {
                   ),
                 ),
                 const SizedBox(height: 24),
-                const Text(
+                Text(
                   'Find Work',
                   style: TextStyle(
                       fontSize: 16, fontWeight: FontWeight.w700, color: kDark),

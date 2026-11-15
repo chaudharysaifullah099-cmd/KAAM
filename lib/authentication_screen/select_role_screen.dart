@@ -22,7 +22,7 @@ class _SelectRoleScreenState extends State<SelectRoleScreen> {
         child: Container(
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
-            color: selected ? kLightGreen : Colors.white,
+            color: selected ? kLightGreen : kCard,
             borderRadius: BorderRadius.circular(10),
             border: Border.all(
               color: selected ? kGreen : kBorder,
@@ -34,12 +34,12 @@ class _SelectRoleScreenState extends State<SelectRoleScreen> {
             children: [
               Text(
                 title,
-                style: const TextStyle(
+                style: TextStyle(
                     fontSize: 13, fontWeight: FontWeight.w600, color: kDark),
               ),
               const SizedBox(height: 2),
               Text(subtitle,
-                  style: const TextStyle(fontSize: 11, color: kGrey)),
+                  style: TextStyle(fontSize: 11, color: kGrey)),
             ],
           ),
         ),
@@ -58,8 +58,9 @@ class _SelectRoleScreenState extends State<SelectRoleScreen> {
 
   @override
   Widget build(BuildContext context) {
+    KaamThemeScope.watch(context);
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: kSurface,
       body: SafeArea(
         child: SingleChildScrollView(
           child: ResponsiveWrapper(
@@ -68,13 +69,13 @@ class _SelectRoleScreenState extends State<SelectRoleScreen> {
               children: [
                 const KaamLogo(size: 40),
                 const SizedBox(height: 24),
-                const Text(
+                Text(
                   'Continue as',
                   style: TextStyle(
                       fontSize: 24, fontWeight: FontWeight.w700, color: kDark),
                 ),
                 const SizedBox(height: 4),
-                const Text(
+                Text(
                   'Choose how you want to use KAAM',
                   style: TextStyle(fontSize: 13, color: kGrey),
                 ),

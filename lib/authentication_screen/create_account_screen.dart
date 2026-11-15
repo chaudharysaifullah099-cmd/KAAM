@@ -93,15 +93,16 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
 
   @override
   Widget build(BuildContext context) {
+    KaamThemeScope.watch(context);
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: kSurface,
       body: SafeArea(
         child: SingleChildScrollView(
           child: ResponsiveWrapper(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
+                Text(
                   'Create Your Account',
                   style: TextStyle(
                       fontSize: 24, fontWeight: FontWeight.w700, color: kDark),
@@ -175,7 +176,7 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
                       ),
                     ),
                     const SizedBox(width: 8),
-                    const Expanded(
+                    Expanded(
                       child: Text(
                         'I agree to the Terms and Conditions',
                         style: TextStyle(fontSize: 12, color: kDark),

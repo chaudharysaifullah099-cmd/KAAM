@@ -17,6 +17,7 @@ class CategoryBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    KaamThemeScope.watch(context);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       decoration: BoxDecoration(
@@ -39,6 +40,7 @@ class WorkerTaskCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    KaamThemeScope.watch(context);
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(14),
@@ -57,7 +59,7 @@ class WorkerTaskCard extends StatelessWidget {
                 child: Text(
                   task['due']!,
                   textAlign: TextAlign.end,
-                  style: const TextStyle(fontSize: 11, color: kGrey),
+                  style: TextStyle(fontSize: 11, color: kGrey),
                 ),
               ),
             ],
@@ -65,7 +67,7 @@ class WorkerTaskCard extends StatelessWidget {
           const SizedBox(height: 10),
           Text(
             task['title']!,
-            style: const TextStyle(
+            style: TextStyle(
                 fontSize: 15, fontWeight: FontWeight.w600, color: kDark),
           ),
           const SizedBox(height: 10),
@@ -77,12 +79,12 @@ class WorkerTaskCard extends StatelessWidget {
                     children: [
                       TextSpan(
                         text: 'Rs. ${task['price']}',
-                        style: const TextStyle(
+                        style: TextStyle(
                             fontWeight: FontWeight.w700, color: kDark),
                       ),
                       TextSpan(
                         text: ' · ${task['where']}',
-                        style: const TextStyle(color: kGrey),
+                        style: TextStyle(color: kGrey),
                       ),
                     ],
                   ),

@@ -122,7 +122,7 @@ class _PostTaskScreenState extends State<PostTaskScreen> {
   Widget label(String text) {
     return Text(
       text,
-      style: const TextStyle(
+      style: TextStyle(
           fontSize: 12, fontWeight: FontWeight.w500, color: kDark),
     );
   }
@@ -140,8 +140,9 @@ class _PostTaskScreenState extends State<PostTaskScreen> {
 
   @override
   Widget build(BuildContext context) {
+    KaamThemeScope.watch(context);
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: kSurface,
       appBar: kaamAppBar('Post a Task'),
       body: SafeArea(
         child: SingleChildScrollView(
@@ -249,7 +250,7 @@ class _PostTaskScreenState extends State<PostTaskScreen> {
                             ),
                           ),
                         ),
-                        const Icon(Icons.calendar_today_outlined,
+                        Icon(Icons.calendar_today_outlined,
                             size: 18, color: kGrey),
                       ],
                     ),

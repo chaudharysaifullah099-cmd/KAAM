@@ -58,7 +58,7 @@ class WorkerProfileScreen extends StatelessWidget {
                   fontSize: 20, fontWeight: FontWeight.w700, color: kGreen),
             ),
             const SizedBox(height: 2),
-            Text(label, style: const TextStyle(fontSize: 11, color: kGrey)),
+            Text(label, style: TextStyle(fontSize: 11, color: kGrey)),
           ],
         ),
       ),
@@ -68,13 +68,14 @@ class WorkerProfileScreen extends StatelessWidget {
   Widget heading(String text) {
     return Text(
       text,
-      style: const TextStyle(
+      style: TextStyle(
           fontSize: 14, fontWeight: FontWeight.w700, color: kDark),
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    KaamThemeScope.watch(context);
     final skills = (worker['skills'] ?? '')
         .split(',')
         .map((s) => s.trim())
@@ -82,7 +83,7 @@ class WorkerProfileScreen extends StatelessWidget {
         .toList();
 
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: kSurface,
       appBar: kaamAppBar('Worker Profile'),
       body: SafeArea(
         child: SingleChildScrollView(
@@ -107,7 +108,7 @@ class WorkerProfileScreen extends StatelessWidget {
                 Center(
                   child: Text(
                     worker['name']!,
-                    style: const TextStyle(
+                    style: TextStyle(
                         fontSize: 20,
                         fontWeight: FontWeight.w700,
                         color: kDark),
@@ -117,7 +118,7 @@ class WorkerProfileScreen extends StatelessWidget {
                 Center(
                   child: Text(
                     '${worker['role']} · ${worker['city']}',
-                    style: const TextStyle(fontSize: 13, color: kGrey),
+                    style: TextStyle(fontSize: 13, color: kGrey),
                   ),
                 ),
                 const SizedBox(height: 16),
@@ -134,7 +135,7 @@ class WorkerProfileScreen extends StatelessWidget {
                 Text(
                   worker['bio'] ?? '',
                   style:
-                  const TextStyle(fontSize: 13, color: kGrey, height: 1.5),
+                  TextStyle(fontSize: 13, color: kGrey, height: 1.5),
                 ),
                 const SizedBox(height: 16),
                 heading('Skills'),
@@ -177,7 +178,7 @@ class WorkerProfileScreen extends StatelessWidget {
                       children: [
                         Text(
                           r['name']!,
-                          style: const TextStyle(
+                          style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w600,
                               color: kDark),
@@ -185,7 +186,7 @@ class WorkerProfileScreen extends StatelessWidget {
                         const SizedBox(height: 4),
                         Text(
                           r['text']!,
-                          style: const TextStyle(fontSize: 12, color: kGrey),
+                          style: TextStyle(fontSize: 12, color: kGrey),
                         ),
                       ],
                     ),

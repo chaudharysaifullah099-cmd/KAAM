@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../theme/theme_controller.dart';
 import '../widgets/widgets.dart';
 import 'edit_profile_screen.dart';
 import 'logout.dart';
@@ -40,7 +41,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       padding: const EdgeInsets.only(top: 16, bottom: 6),
       child: Text(
         text,
-        style: const TextStyle(
+        style: TextStyle(
             fontSize: 12, fontWeight: FontWeight.w700, color: kGrey),
       ),
     );
@@ -48,8 +49,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    KaamThemeScope.watch(context);
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: kSurface,
       appBar: kaamAppBar('Settings'),
       body: SafeArea(
         child: SingleChildScrollView(
@@ -70,24 +72,38 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 heading('NOTIFICATIONS'),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('Push notifications',
+                  title: Text('Push notifications',
                       style: TextStyle(fontSize: 14, color: kDark)),
                   value: pushNotifications,
                   onChanged: (v) => setState(() => pushNotifications = v),
                 ),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('Email updates',
+                  title: Text('Email updates',
                       style: TextStyle(fontSize: 14, color: kDark)),
                   value: emailUpdates,
                   onChanged: (v) => setState(() => emailUpdates = v),
                 ),
                 heading('PREFERENCES'),
+                AnimatedBuilder(
+                  animation: ThemeController.instance,
+                  builder: (context, _) => SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    secondary: const Icon(Icons.dark_mode_outlined,
+                        size: 20, color: kGreen),
+                    title: Text('Dark mode',
+                        style: TextStyle(fontSize: 14, color: kDark)),
+                    subtitle: Text('Use a dark colour theme',
+                        style: TextStyle(fontSize: 11, color: kGrey)),
+                    value: ThemeController.instance.isDark,
+                    onChanged: (v) => ThemeController.instance.setDark(v),
+                  ),
+                ),
                 MenuTile(
                   icon: Icons.language,
                   label: 'Language',
                   trailing: Text(language,
-                      style: const TextStyle(fontSize: 12, color: kGrey)),
+                      style: TextStyle(fontSize: 12, color: kGrey)),
                   onTap: chooseLanguage,
                 ),
                 heading('ABOUT'),

@@ -127,7 +127,7 @@ class _MyJobsScreenState extends State<MyJobsScreen> {
               Expanded(
                 child: Text(
                   job['title']!,
-                  style: const TextStyle(
+                  style: TextStyle(
                       fontSize: 14, fontWeight: FontWeight.w600, color: kDark),
                 ),
               ),
@@ -138,7 +138,7 @@ class _MyJobsScreenState extends State<MyJobsScreen> {
           const SizedBox(height: 6),
           Text(
             'Rs. ${job['price']} · ${job['client']}',
-            style: const TextStyle(fontSize: 12, color: kGrey),
+            style: TextStyle(fontSize: 12, color: kGrey),
           ),
           const SizedBox(height: 10),
           SizedBox(
@@ -157,10 +157,11 @@ class _MyJobsScreenState extends State<MyJobsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    KaamThemeScope.watch(context);
     final jobs = visibleJobs;
 
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: kSurface,
       appBar: kaamAppBar('My Jobs'),
       body: SafeArea(
         child: SingleChildScrollView(
@@ -181,8 +182,8 @@ class _MyJobsScreenState extends State<MyJobsScreen> {
                 ),
                 const SizedBox(height: 16),
                 if (jobs.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.only(top: 40),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 40),
                     child: Center(
                       child: Text(
                         'No jobs here yet',

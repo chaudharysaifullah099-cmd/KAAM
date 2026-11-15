@@ -38,7 +38,7 @@ class KaamScoreCard extends StatelessWidget {
             child: LinearProgressIndicator(
               value: value / 100,
               minHeight: 5,
-              backgroundColor: Colors.white24,
+                      backgroundColor: Colors.white24,
               valueColor: const AlwaysStoppedAnimation<Color>(accent),
             ),
           ),
@@ -72,7 +72,7 @@ class KaamScoreCard extends StatelessWidget {
                     CircularProgressIndicator(
                       value: score / 100,
                       strokeWidth: 6,
-                      backgroundColor: Colors.white24,
+              backgroundColor: Colors.white24,
                       valueColor: const AlwaysStoppedAnimation<Color>(accent),
                     ),
                     Center(

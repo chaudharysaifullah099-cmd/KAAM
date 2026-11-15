@@ -55,21 +55,22 @@ class ClientDrawer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    KaamThemeScope.watch(context);
     return Drawer(
-      backgroundColor: Colors.white,
+      backgroundColor: kSurface,
       child: SafeArea(
         child: Column(
           children: [
             Container(
               width: double.infinity,
               padding: const EdgeInsets.all(20),
-              decoration: const BoxDecoration(color: kLightGreen),
+              decoration: BoxDecoration(color: kLightGreen),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   CircleAvatar(
                     radius: 28,
-                    backgroundColor: kDark,
+                    backgroundColor: kNavy,
                     child: Text(
                       currentInitials,
                       style: const TextStyle(
@@ -81,12 +82,12 @@ class ClientDrawer extends StatelessWidget {
                   const SizedBox(height: 12),
                   Text(
                     currentName,
-                    style: const TextStyle(
+                    style: TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w700,
                         color: kDark),
                   ),
-                  const Text(
+                  Text(
                     'Client',
                     style: TextStyle(fontSize: 12, color: kGrey),
                   ),

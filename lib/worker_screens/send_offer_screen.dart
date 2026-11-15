@@ -62,8 +62,9 @@ class _SendOfferScreenState extends State<SendOfferScreen> {
 
   @override
   Widget build(BuildContext context) {
+    KaamThemeScope.watch(context);
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: kSurface,
       appBar: kaamAppBar('Send Offer'),
       body: SafeArea(
         child: SingleChildScrollView(
@@ -83,7 +84,7 @@ class _SendOfferScreenState extends State<SendOfferScreen> {
                     children: [
                       Text(
                         widget.task['title']!,
-                        style: const TextStyle(
+                        style: TextStyle(
                             fontSize: 14,
                             fontWeight: FontWeight.w600,
                             color: kDark),
@@ -91,7 +92,7 @@ class _SendOfferScreenState extends State<SendOfferScreen> {
                       const SizedBox(height: 2),
                       Text(
                         'Client budget: Rs. ${widget.task['price']}',
-                        style: const TextStyle(fontSize: 12, color: kGrey),
+                        style: TextStyle(fontSize: 12, color: kGrey),
                       ),
                     ],
                   ),

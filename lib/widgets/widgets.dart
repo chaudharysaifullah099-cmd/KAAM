@@ -1,11 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-const kGreen = Color(0xFF0A9F6E);
-const kLightGreen = Color(0xFFE8F6EF);
-const kDark = Color(0xFF10202B);
-const kGrey = Color(0xFF6B7A86);
-const kBorder = Color(0xFFE2E8EE);
+import '../theme/app_theme.dart';
+
+export '../theme/app_theme.dart';
 
 class KaamLogo extends StatelessWidget {
   final double size;
@@ -14,6 +12,7 @@ class KaamLogo extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    KaamThemeScope.watch(context);
     return Container(
       width: size,
       height: size,
@@ -73,6 +72,7 @@ class _AppTextFieldState extends State<AppTextField> {
 
   @override
   Widget build(BuildContext context) {
+    KaamThemeScope.watch(context);
     Widget? suffix;
     if (widget.isPassword) {
       suffix = IconButton(
@@ -106,7 +106,7 @@ class _AppTextFieldState extends State<AppTextField> {
       children: [
         Text(
           widget.label,
-          style: const TextStyle(
+          style: TextStyle(
               fontSize: 12, fontWeight: FontWeight.w500, color: kDark),
         ),
         const SizedBox(height: 6),
@@ -117,10 +117,10 @@ class _AppTextFieldState extends State<AppTextField> {
           keyboardType: widget.keyboardType,
           onChanged: widget.onChanged,
           inputFormatters: formatters.isEmpty ? null : formatters,
-          style: const TextStyle(fontSize: 13, color: kDark),
+          style: TextStyle(fontSize: 13, color: kDark),
           decoration: InputDecoration(
             hintText: widget.hint,
-            hintStyle: const TextStyle(fontSize: 13, color: kGrey),
+            hintStyle: TextStyle(fontSize: 13, color: kGrey),
             suffixIcon: suffix,
             errorText: widget.errorText,
             errorStyle: const TextStyle(fontSize: 11, color: Color(0xFFD64545)),
@@ -129,7 +129,7 @@ class _AppTextFieldState extends State<AppTextField> {
             const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
             enabledBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(10),
-              borderSide: const BorderSide(color: kBorder),
+              borderSide: BorderSide(color: kBorder),
             ),
             focusedBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(10),
@@ -158,6 +158,7 @@ class PrimaryButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    KaamThemeScope.watch(context);
     return SizedBox(
       width: double.infinity,
       height: 48,
@@ -187,6 +188,7 @@ class OutlineGreenButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    KaamThemeScope.watch(context);
     return SizedBox(
       width: double.infinity,
       height: 48,
@@ -221,6 +223,7 @@ class BottomLink extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    KaamThemeScope.watch(context);
     return SafeArea(
       child: Padding(
         padding: const EdgeInsets.only(top: 8, bottom: 20),
@@ -229,7 +232,7 @@ class BottomLink extends StatelessWidget {
           crossAxisAlignment: WrapCrossAlignment.center,
           spacing: 4,
           children: [
-            Text(text, style: const TextStyle(fontSize: 12, color: kGrey)),
+            Text(text, style: TextStyle(fontSize: 12, color: kGrey)),
             GestureDetector(
               onTap: onTap,
               child: Text(
@@ -261,6 +264,7 @@ class ResponsiveWrapper extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    KaamThemeScope.watch(context);
     final width = MediaQuery.of(context).size.width;
     final padding = width < 360 ? 16.0 : 24.0;
 
@@ -291,6 +295,7 @@ class SmallButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    KaamThemeScope.watch(context);
     final shape =
     RoundedRectangleBorder(borderRadius: BorderRadius.circular(8));
     const padding = EdgeInsets.symmetric(horizontal: 14);
@@ -332,6 +337,7 @@ class StatusBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    KaamThemeScope.watch(context);
     Color bg = kLightGreen;
     Color fg = kGreen;
 
@@ -365,12 +371,13 @@ class SectionHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    KaamThemeScope.watch(context);
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
         Text(
           title,
-          style: const TextStyle(
+          style: TextStyle(
               fontSize: 16, fontWeight: FontWeight.w700, color: kDark),
         ),
         if (onSeeAll != null)
@@ -393,7 +400,7 @@ AppBar kaamAppBar(
       Widget? titleWidget,
     }) {
   return AppBar(
-    backgroundColor: Colors.white,
+    backgroundColor: kSurface,
     foregroundColor: kDark,
     elevation: 0,
     scrolledUnderElevation: 0,
@@ -402,7 +409,7 @@ AppBar kaamAppBar(
     title: titleWidget ??
         Text(
           title,
-          style: const TextStyle(
+          style: TextStyle(
               fontSize: 16, fontWeight: FontWeight.w700, color: kDark),
         ),
     actions: actions,
@@ -452,21 +459,22 @@ class _SearchBoxState extends State<SearchBox> {
 
   @override
   Widget build(BuildContext context) {
+    KaamThemeScope.watch(context);
     return TextField(
       controller: _effectiveController,
       onChanged: widget.onChanged,
       onSubmitted: widget.onSubmitted,
       textInputAction: TextInputAction.search,
-      style: const TextStyle(fontSize: 13, color: kDark),
+      style: TextStyle(fontSize: 13, color: kDark),
       decoration: InputDecoration(
         hintText: widget.hint,
-        hintStyle: const TextStyle(fontSize: 13, color: kGrey),
-        prefixIcon: const Icon(Icons.search, size: 20, color: kGrey),
+        hintStyle: TextStyle(fontSize: 13, color: kGrey),
+        prefixIcon: Icon(Icons.search, size: 20, color: kGrey),
         isDense: true,
         contentPadding: const EdgeInsets.symmetric(vertical: 14),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: kBorder),
+          borderSide: BorderSide(color: kBorder),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
@@ -482,9 +490,9 @@ void showAppToast(BuildContext context, String message) {
   ScaffoldMessenger.of(context).hideCurrentSnackBar();
   ScaffoldMessenger.of(context).showSnackBar(
     SnackBar(
-      content: Text(message, style: const TextStyle(fontSize: 13)),
+      content: Text(message, style: TextStyle(fontSize: 13, color: kDark)),
       behavior: SnackBarBehavior.floating,
-      backgroundColor: kDark,
+      backgroundColor: kCard,
       duration: const Duration(seconds: 2),
     ),
   );
@@ -530,12 +538,13 @@ class SelectChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    KaamThemeScope.watch(context);
     return GestureDetector(
       onTap: onTap,
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
         decoration: BoxDecoration(
-          color: selected ? kLightGreen : Colors.white,
+          color: selected ? kLightGreen : kCard,
           borderRadius: BorderRadius.circular(20),
           border: Border.all(color: selected ? kGreen : kBorder),
         ),
@@ -570,6 +579,7 @@ class MenuTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    KaamThemeScope.watch(context);
     final color = danger ? const Color(0xFFD64545) : kGreen;
     final bg = danger ? const Color(0xFFFDECEC) : kLightGreen;
 
@@ -600,7 +610,7 @@ class MenuTile extends StatelessWidget {
                 ),
               ),
             ),
-            trailing ?? const Icon(Icons.chevron_right, size: 20, color: kGrey),
+            trailing ?? Icon(Icons.chevron_right, size: 20, color: kGrey),
           ],
         ),
       ),
