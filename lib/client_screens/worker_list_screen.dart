@@ -55,10 +55,11 @@ class _WorkersListScreenState extends State<WorkersListScreen> {
 
   @override
   Widget build(BuildContext context) {
+    KaamThemeScope.watch(context);
     final list = workers;
 
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: kSurface,
       appBar: kaamAppBar(widget.title),
       body: SafeArea(
         child: SingleChildScrollView(
@@ -73,8 +74,8 @@ class _WorkersListScreenState extends State<WorkersListScreen> {
                 ),
                 const SizedBox(height: 16),
                 if (list.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.only(top: 40),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 40),
                     child: Center(
                       child: Text(
                         'No workers found',

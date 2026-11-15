@@ -53,7 +53,7 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
           Expanded(
             child: Text(
               text,
-              style: const TextStyle(fontSize: 13, color: kDark),
+              style: TextStyle(fontSize: 13, color: kDark),
             ),
           ),
         ],
@@ -63,11 +63,12 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    KaamThemeScope.watch(context);
     final km = task['km'] ?? '';
     final where = km.isEmpty ? task['where']! : '${task['where']} · $km km away';
 
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: kSurface,
       appBar: kaamAppBar('Task Details'),
       body: SafeArea(
         child: SingleChildScrollView(
@@ -83,7 +84,7 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
                       child: Text(
                         task['due']!,
                         textAlign: TextAlign.end,
-                        style: const TextStyle(fontSize: 12, color: kGrey),
+                        style: TextStyle(fontSize: 12, color: kGrey),
                       ),
                     ),
                   ],
@@ -91,7 +92,7 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
                 const SizedBox(height: 12),
                 Text(
                   task['title']!,
-                  style: const TextStyle(
+                  style: TextStyle(
                       fontSize: 20, fontWeight: FontWeight.w700, color: kDark),
                 ),
                 const SizedBox(height: 6),
@@ -105,7 +106,7 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
                 infoRow(Icons.schedule, task['posted'] ?? ''),
                 infoRow(Icons.person_outline, task['client'] ?? 'Client'),
                 const SizedBox(height: 8),
-                const Text(
+                Text(
                   'Description',
                   style: TextStyle(
                       fontSize: 14, fontWeight: FontWeight.w700, color: kDark),
@@ -114,7 +115,7 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
                 Text(
                   task['description'] ?? '',
                   style:
-                  const TextStyle(fontSize: 13, color: kGrey, height: 1.5),
+                  TextStyle(fontSize: 13, color: kGrey, height: 1.5),
                 ),
                 const SizedBox(height: 24),
                 PrimaryButton(

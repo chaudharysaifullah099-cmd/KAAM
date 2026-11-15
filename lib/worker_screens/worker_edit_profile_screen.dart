@@ -71,11 +71,12 @@ class _WorkerEditProfileScreenState extends State<WorkerEditProfileScreen> {
 
   @override
   Widget build(BuildContext context) {
+    KaamThemeScope.watch(context);
     // Skills that are in the profile but not in the list above.
     final skillOptions = {...allSkills, ...selectedSkills}.toList();
 
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: kSurface,
       appBar: kaamAppBar('Edit Profile'),
       body: SafeArea(
         child: SingleChildScrollView(
@@ -106,7 +107,7 @@ class _WorkerEditProfileScreenState extends State<WorkerEditProfileScreen> {
                   maxLines: 3,
                 ),
                 const SizedBox(height: 16),
-                const Text(
+                Text(
                   'Skills',
                   style: TextStyle(
                       fontSize: 12, fontWeight: FontWeight.w500, color: kDark),
@@ -135,7 +136,7 @@ class _WorkerEditProfileScreenState extends State<WorkerEditProfileScreen> {
                     ),
                   ),
                 const SizedBox(height: 16),
-                const Text(
+                Text(
                   'Work preference',
                   style: TextStyle(
                       fontSize: 12, fontWeight: FontWeight.w500, color: kDark),

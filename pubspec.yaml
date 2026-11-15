@@ -12,12 +12,18 @@ dependencies:
     sdk: flutter
 
   cupertino_icons: ^1.0.8
+  shared_preferences: ^2.5.6
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
 
   flutter_lints: ^6.0.0
+
+dependency_overrides:
+  # 2.6.x pulls objectives_c native assets which fail to build on Windows
+  # when the Flutter SDK path contains spaces.
+  shared_preferences_foundation: 2.5.7
 
 flutter:
   uses-material-design: true

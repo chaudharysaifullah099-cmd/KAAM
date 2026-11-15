@@ -36,11 +36,11 @@ class WorkerMyProfileScreen extends StatelessWidget {
           children: [
             Text(
               value,
-              style: const TextStyle(
+              style: TextStyle(
                   fontSize: 20, fontWeight: FontWeight.w700, color: kDark),
             ),
             const SizedBox(height: 2),
-            Text(label, style: const TextStyle(fontSize: 11, color: kGrey)),
+            Text(label, style: TextStyle(fontSize: 11, color: kGrey)),
           ],
         ),
       ),
@@ -50,18 +50,19 @@ class WorkerMyProfileScreen extends StatelessWidget {
   Widget heading(String text) {
     return Text(
       text,
-      style: const TextStyle(
+      style: TextStyle(
           fontSize: 14, fontWeight: FontWeight.w700, color: kDark),
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    KaamThemeScope.watch(context);
     final completed = myJobs.where((j) => j['status'] == 'Completed').length;
     final active = myJobs.where((j) => j['status'] == 'In Progress').length;
 
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: kSurface,
       appBar: kaamAppBar('Profile'),
       body: SafeArea(
         child: SingleChildScrollView(
@@ -86,14 +87,14 @@ class WorkerMyProfileScreen extends StatelessWidget {
                 Center(
                   child: Text(
                     workerName,
-                    style: const TextStyle(
+                    style: TextStyle(
                         fontSize: 20,
                         fontWeight: FontWeight.w700,
                         color: kDark),
                   ),
                 ),
                 const SizedBox(height: 2),
-                const Center(
+                Center(
                   child: Text(
                     'Worker',
                     style: TextStyle(fontSize: 13, color: kGrey),
@@ -152,7 +153,7 @@ class WorkerMyProfileScreen extends StatelessWidget {
                       children: [
                         Text(
                           r['name']!,
-                          style: const TextStyle(
+                          style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w600,
                               color: kDark),
@@ -160,7 +161,7 @@ class WorkerMyProfileScreen extends StatelessWidget {
                         const SizedBox(height: 4),
                         Text(
                           r['text']!,
-                          style: const TextStyle(fontSize: 12, color: kGrey),
+                          style: TextStyle(fontSize: 12, color: kGrey),
                         ),
                       ],
                     ),

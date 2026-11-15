@@ -17,8 +17,9 @@ class ClientProfileScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    KaamThemeScope.watch(context);
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: kSurface,
       appBar: kaamAppBar('Profile'),
       body: SafeArea(
         child: SingleChildScrollView(
@@ -27,7 +28,7 @@ class ClientProfileScreen extends StatelessWidget {
               children: [
                 CircleAvatar(
                   radius: 40,
-                  backgroundColor: kDark,
+                  backgroundColor: kNavy,
                   child: Text(
                     currentInitials,
                     style: const TextStyle(
@@ -39,11 +40,11 @@ class ClientProfileScreen extends StatelessWidget {
                 const SizedBox(height: 12),
                 Text(
                   currentName,
-                  style: const TextStyle(
+                  style: TextStyle(
                       fontSize: 20, fontWeight: FontWeight.w700, color: kDark),
                 ),
                 const SizedBox(height: 2),
-                const Text(
+                Text(
                   'Client',
                   style: TextStyle(fontSize: 13, color: kGrey),
                 ),

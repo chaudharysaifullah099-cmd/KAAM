@@ -6,8 +6,9 @@ class GetStartedScreen extends StatelessWidget {
   const GetStartedScreen({super.key});
   @override
   Widget build(BuildContext context) {
+    KaamThemeScope.watch(context);
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: kSurface,
       body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.all(24),
@@ -28,7 +29,7 @@ class GetStartedScreen extends StatelessWidget {
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
                           const CircleAvatar(
-                              radius: 16, backgroundColor: kDark),
+                              radius: 16, backgroundColor: kNavy),
                           Container(width: 80, height: 2, color: kGreen),
                           const CircleAvatar(
                               radius: 16, backgroundColor: kGreen),
@@ -57,13 +58,13 @@ class GetStartedScreen extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 24),
-              const Text(
+              Text(
                 'Find Work. Get Things Done.',
                 style: TextStyle(
                     fontSize: 26, fontWeight: FontWeight.w700, color: kDark),
               ),
               const SizedBox(height: 10),
-              const Text(
+              Text(
                 'Post small tasks or find nearby and remote work. Connect with people who have the right skills.',
                 style: TextStyle(fontSize: 13, color: kGrey, height: 1.5),
               ),

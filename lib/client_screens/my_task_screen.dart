@@ -25,10 +25,11 @@ class _MyTasksScreenState extends State<MyTasksScreen> {
 
   @override
   Widget build(BuildContext context) {
+    KaamThemeScope.watch(context);
     final tasks = visibleTasks;
 
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: kSurface,
       appBar: kaamAppBar('My Tasks'),
       body: SafeArea(
         child: SingleChildScrollView(
@@ -49,8 +50,8 @@ class _MyTasksScreenState extends State<MyTasksScreen> {
                 ),
                 const SizedBox(height: 16),
                 if (tasks.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.only(top: 40),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 40),
                     child: Center(
                       child: Text(
                         'No tasks here yet',

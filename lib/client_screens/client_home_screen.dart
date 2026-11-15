@@ -84,7 +84,7 @@ class _ClientHomeScreenState extends State<ClientHomeScreen> {
               borderRadius: BorderRadius.circular(10),
               border: Border.all(color: kBorder),
             ),
-            child: const Icon(Icons.menu, size: 20, color: kDark),
+            child: Icon(Icons.menu, size: 20, color: kDark),
           ),
         ),
         const SizedBox(width: 10),
@@ -101,7 +101,7 @@ class _ClientHomeScreenState extends State<ClientHomeScreen> {
                   borderRadius: BorderRadius.circular(10),
                   border: Border.all(color: kBorder),
                 ),
-                child: const Icon(Icons.notifications_none,
+                child: Icon(Icons.notifications_none,
                     size: 18, color: kDark),
               ),
               Positioned(
@@ -124,7 +124,7 @@ class _ClientHomeScreenState extends State<ClientHomeScreen> {
           onTap: () => open(const ClientProfileScreen()),
           child: CircleAvatar(
             radius: 18,
-            backgroundColor: kDark,
+            backgroundColor: kNavy,
             child: Text(
               avatarInitials,
               style: const TextStyle(
@@ -153,11 +153,11 @@ class _ClientHomeScreenState extends State<ClientHomeScreen> {
             children: [
               Text(
                 value,
-                style: const TextStyle(
+                style: TextStyle(
                     fontSize: 20, fontWeight: FontWeight.w700, color: kDark),
               ),
               const SizedBox(height: 2),
-              Text(label, style: const TextStyle(fontSize: 11, color: kGrey)),
+              Text(label, style: TextStyle(fontSize: 11, color: kGrey)),
             ],
           ),
         ),
@@ -167,9 +167,10 @@ class _ClientHomeScreenState extends State<ClientHomeScreen> {
 
   @override
   Widget build(BuildContext context) {
+    KaamThemeScope.watch(context);
     return Scaffold(
       key: scaffoldKey,
-      backgroundColor: Colors.white,
+      backgroundColor: kSurface,
       drawer: ClientDrawer(
         onPostTask: openPostTask,
         onLogout: () => confirmLogout(context),
@@ -184,11 +185,11 @@ class _ClientHomeScreenState extends State<ClientHomeScreen> {
                 const SizedBox(height: 20),
                 Text(
                   'Hello, $greetingName 👋',
-                  style: const TextStyle(
+                  style: TextStyle(
                       fontSize: 22, fontWeight: FontWeight.w700, color: kDark),
                 ),
                 const SizedBox(height: 2),
-                const Text(
+                Text(
                   'What do you need done today?',
                   style: TextStyle(fontSize: 13, color: kGrey),
                 ),
@@ -219,7 +220,7 @@ class _ClientHomeScreenState extends State<ClientHomeScreen> {
                   onPressed: openPostTask,
                 ),
                 const SizedBox(height: 8),
-                const Center(
+                Center(
                   child: Text(
                     'Find the right person for your task',
                     style: TextStyle(fontSize: 12, color: kGrey),

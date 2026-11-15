@@ -112,14 +112,14 @@ class _TaskOffersScreenState extends State<TaskOffersScreen> {
                   children: [
                     Text(
                       worker['name']!,
-                      style: const TextStyle(
+                      style: TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.w600,
                           color: kDark),
                     ),
                     Text(
                       '${worker['role']} · KAAM Score ${worker['score']}',
-                      style: const TextStyle(fontSize: 11, color: kGrey),
+                      style: TextStyle(fontSize: 11, color: kGrey),
                     ),
                   ],
                 ),
@@ -135,7 +135,7 @@ class _TaskOffersScreenState extends State<TaskOffersScreen> {
           const SizedBox(height: 10),
           Text(
             messages[index],
-            style: const TextStyle(fontSize: 12, color: kGrey, height: 1.4),
+            style: TextStyle(fontSize: 12, color: kGrey, height: 1.4),
           ),
           const SizedBox(height: 12),
           Row(
@@ -168,8 +168,9 @@ class _TaskOffersScreenState extends State<TaskOffersScreen> {
 
   @override
   Widget build(BuildContext context) {
+    KaamThemeScope.watch(context);
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: kSurface,
       appBar: kaamAppBar('Offers'),
       body: SafeArea(
         child: SingleChildScrollView(
@@ -179,23 +180,23 @@ class _TaskOffersScreenState extends State<TaskOffersScreen> {
               children: [
                 Text(
                   widget.taskTitle,
-                  style: const TextStyle(
+                  style: TextStyle(
                       fontSize: 18, fontWeight: FontWeight.w700, color: kDark),
                 ),
                 const SizedBox(height: 4),
                 Text(
                   count == 1 ? '1 offer' : '$count offers',
-                  style: const TextStyle(fontSize: 12, color: kGrey),
+                  style: TextStyle(fontSize: 12, color: kGrey),
                 ),
                 const SizedBox(height: 16),
                 if (count == 0)
-                  const Padding(
-                    padding: EdgeInsets.only(top: 40),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 40),
                     child: Center(
                       child: Column(
                         children: [
                           Icon(Icons.inbox_outlined, size: 48, color: kGrey),
-                          SizedBox(height: 8),
+                          const SizedBox(height: 8),
                           Text(
                             'No offers yet',
                             style: TextStyle(
@@ -203,7 +204,7 @@ class _TaskOffersScreenState extends State<TaskOffersScreen> {
                                 fontWeight: FontWeight.w600,
                                 color: kDark),
                           ),
-                          SizedBox(height: 4),
+                          const SizedBox(height: 4),
                           Text(
                             'Workers will send their offers soon.',
                             style: TextStyle(fontSize: 12, color: kGrey),

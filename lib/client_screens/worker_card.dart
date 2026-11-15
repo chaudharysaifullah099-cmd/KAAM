@@ -10,6 +10,7 @@ class WorkerCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    KaamThemeScope.watch(context);
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(14),
@@ -37,12 +38,12 @@ class WorkerCard extends StatelessWidget {
               children: [
                 Text(
                   worker['name']!,
-                  style: const TextStyle(
+                  style: TextStyle(
                       fontSize: 14, fontWeight: FontWeight.w600, color: kDark),
                 ),
                 Text(
                   worker['role']!,
-                  style: const TextStyle(fontSize: 12, color: kGrey),
+                  style: TextStyle(fontSize: 12, color: kGrey),
                 ),
                 const SizedBox(height: 2),
                 Text.rich(
@@ -55,7 +56,7 @@ class WorkerCard extends StatelessWidget {
                       ),
                       TextSpan(
                         text: ' · ${worker['tasks']} tasks done',
-                        style: const TextStyle(color: kGrey),
+                        style: TextStyle(color: kGrey),
                       ),
                     ],
                   ),

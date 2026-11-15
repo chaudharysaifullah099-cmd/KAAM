@@ -73,8 +73,9 @@ class NotificationsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    KaamThemeScope.watch(context);
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: kSurface,
       appBar: kaamAppBar('Notifications'),
       body: SafeArea(
         child: SingleChildScrollView(
@@ -111,7 +112,7 @@ class NotificationsScreen extends StatelessWidget {
                               children: [
                                 Text(
                                   item['title']!,
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                       fontSize: 13,
                                       fontWeight: FontWeight.w500,
                                       color: kDark),
@@ -119,7 +120,7 @@ class NotificationsScreen extends StatelessWidget {
                                 const SizedBox(height: 2),
                                 Text(
                                   item['time']!,
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                       fontSize: 11, color: kGrey),
                                 ),
                               ],

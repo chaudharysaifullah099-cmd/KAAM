@@ -72,8 +72,9 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
+    KaamThemeScope.watch(context);
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: kSurface,
       body: SafeArea(
         child: SingleChildScrollView(
           child: ResponsiveWrapper(
@@ -82,13 +83,13 @@ class _LoginScreenState extends State<LoginScreen> {
               children: [
                 const KaamLogo(size: 40),
                 const SizedBox(height: 24),
-                const Text(
+                Text(
                   'Welcome Back',
                   style: TextStyle(
                       fontSize: 24, fontWeight: FontWeight.w700, color: kDark),
                 ),
                 const SizedBox(height: 4),
-                const Text(
+                Text(
                   'Log in to continue to KAAM.',
                   style: TextStyle(fontSize: 13, color: kGrey),
                 ),

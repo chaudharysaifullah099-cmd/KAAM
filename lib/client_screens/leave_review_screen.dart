@@ -42,8 +42,9 @@ class _LeaveReviewScreenState extends State<LeaveReviewScreen> {
 
   @override
   Widget build(BuildContext context) {
+    KaamThemeScope.watch(context);
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: kSurface,
       appBar: kaamAppBar('Leave a Review'),
       body: SafeArea(
         child: SingleChildScrollView(
@@ -71,14 +72,14 @@ class _LeaveReviewScreenState extends State<LeaveReviewScreen> {
                         children: [
                           Text(
                             widget.workerName,
-                            style: const TextStyle(
+                            style: TextStyle(
                                 fontSize: 15,
                                 fontWeight: FontWeight.w600,
                                 color: kDark),
                           ),
                           Text(
                             widget.taskTitle,
-                            style: const TextStyle(fontSize: 12, color: kGrey),
+                            style: TextStyle(fontSize: 12, color: kGrey),
                           ),
                         ],
                       ),
@@ -86,7 +87,7 @@ class _LeaveReviewScreenState extends State<LeaveReviewScreen> {
                   ],
                 ),
                 const SizedBox(height: 24),
-                const Text(
+                Text(
                   'How was your experience?',
                   style: TextStyle(
                       fontSize: 16, fontWeight: FontWeight.w700, color: kDark),

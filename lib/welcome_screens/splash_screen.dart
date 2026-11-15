@@ -34,9 +34,9 @@ class _SplashScreenState extends State<SplashScreen> {
                 borderRadius: BorderRadius.circular(24),
               ),
               alignment: Alignment.center,
-              child: Text(
+              child: const Text(
                 'K',
-                style: const TextStyle(
+                style: TextStyle(
                   fontFamily: 'Poppins',
                   color: Colors.white,
                   fontSize: 60,
@@ -45,9 +45,9 @@ class _SplashScreenState extends State<SplashScreen> {
               ),
             ),
             const SizedBox(height: 24),
-            Text(
+            const Text(
               'KAAM',
-              style: const TextStyle(
+              style: TextStyle(
                 fontFamily: 'Poppins',
                 color: Colors.white,
                 fontSize: 36,
@@ -56,9 +56,9 @@ class _SplashScreenState extends State<SplashScreen> {
               ),
             ),
             const SizedBox(height: 12),
-            Text(
+            const Text(
               'Small Tasks. Real Opportunities.',
-              style: const TextStyle(
+              style: TextStyle(
                 fontFamily: 'Poppins',
                 color: Colors.white70,
                 fontSize: 13,

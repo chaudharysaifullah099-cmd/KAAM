@@ -80,7 +80,7 @@ class _SetupProfileScreenState extends State<SetupProfileScreen> {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
         decoration: BoxDecoration(
-          color: selected ? kLightGreen : Colors.white,
+          color: selected ? kLightGreen : kCard,
           borderRadius: BorderRadius.circular(20),
           border: Border.all(color: selected ? kGreen : kBorder),
         ),
@@ -98,15 +98,16 @@ class _SetupProfileScreenState extends State<SetupProfileScreen> {
 
   @override
   Widget build(BuildContext context) {
+    KaamThemeScope.watch(context);
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: kSurface,
       body: SafeArea(
         child: SingleChildScrollView(
           child: ResponsiveWrapper(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
+                Text(
                   'Set Up Your Profile',
                   style: TextStyle(
                       fontSize: 24, fontWeight: FontWeight.w700, color: kDark),
@@ -168,7 +169,7 @@ class _SetupProfileScreenState extends State<SetupProfileScreen> {
                 ),
                 if (widget.role == 'worker') ...[
                   const SizedBox(height: 16),
-                  const Text(
+                  Text(
                     'Skills',
                     style: TextStyle(
                         fontSize: 12, fontWeight: FontWeight.w500, color: kDark),
@@ -196,7 +197,7 @@ class _SetupProfileScreenState extends State<SetupProfileScreen> {
                       ),
                     ),
                   const SizedBox(height: 16),
-                  const Text(
+                  Text(
                     'Work preference',
                     style: TextStyle(
                         fontSize: 12, fontWeight: FontWeight.w500, color: kDark),
@@ -218,13 +219,13 @@ class _SetupProfileScreenState extends State<SetupProfileScreen> {
                       borderRadius: BorderRadius.circular(10),
                       border: Border.all(color: kBorder),
                     ),
-                    child: const Row(
+                    child: Row(
                       children: [
-                        Icon(Icons.shield_outlined, size: 16, color: kGreen),
-                        SizedBox(width: 8),
+                        const Icon(Icons.shield_outlined, size: 16, color: kGreen),
+                        const SizedBox(width: 8),
                         Text('Verification',
                             style: TextStyle(fontSize: 12, color: kDark)),
-                        Spacer(),
+                        const Spacer(),
                         Text('Not verified',
                             style: TextStyle(fontSize: 11, color: kGrey)),
                       ],
@@ -237,7 +238,7 @@ class _SetupProfileScreenState extends State<SetupProfileScreen> {
                 Center(
                   child: GestureDetector(
                     onTap: skip,
-                    child: const Text(
+                    child: Text(
                       'Skip for Now',
                       style: TextStyle(fontSize: 12, color: kGrey),
                     ),

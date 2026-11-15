@@ -51,8 +51,9 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
 
   @override
   Widget build(BuildContext context) {
+    KaamThemeScope.watch(context);
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: kSurface,
       body: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(24),
@@ -68,17 +69,17 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
                     borderRadius: BorderRadius.circular(8),
                     border: Border.all(color: kBorder),
                   ),
-                  child: const Icon(Icons.chevron_left, size: 20, color: kDark),
+                  child: Icon(Icons.chevron_left, size: 20, color: kDark),
                 ),
               ),
               const SizedBox(height: 20),
-              const Text(
+              Text(
                 'Reset Your Password',
                 style: TextStyle(
                     fontSize: 24, fontWeight: FontWeight.w700, color: kDark),
               ),
               const SizedBox(height: 6),
-              const Text(
+              Text(
                 'Enter the email linked to your account and we will send you a link to reset your password.',
                 style: TextStyle(fontSize: 13, color: kGrey, height: 1.5),
               ),
