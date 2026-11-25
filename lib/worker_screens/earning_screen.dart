@@ -7,7 +7,7 @@ import 'worker_sample_data.dart';
 class EarningsScreen extends StatelessWidget {
   const EarningsScreen({super.key});
 
-  int total(String status) => sampleEarnings
+  int total(String status) => earnings
       .where((e) => e['status'] == status)
       .fold<int>(0, (sum, e) => sum + parseAmount(e['amount']!));
 
@@ -80,7 +80,7 @@ class EarningsScreen extends StatelessWidget {
                       fontSize: 16, fontWeight: FontWeight.w700, color: kDark),
                 ),
                 const SizedBox(height: 12),
-                ...sampleEarnings.map((e) {
+                ...earnings.map((e) {
                   return Container(
                     margin: const EdgeInsets.only(bottom: 12),
                     padding: const EdgeInsets.all(14),

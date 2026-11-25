@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
+import '../auth/session.dart';
 import '../client_screens/chat_screen.dart';
+import '../state/app_state.dart';
 import '../widgets/widgets.dart';
 import 'earning_screen.dart';
 import 'worker_sample_data.dart';
@@ -55,6 +57,21 @@ class _MyJobsScreenState extends State<MyJobsScreen> {
 
     // Firebase update will go here
     setState(() => job['status'] = 'Completed');
+    earnings.add({
+      'title': job['title'] ?? 'Task',
+      'date': 'Just now',
+      'amount': (job['price'] ?? '0').replaceAll(',', ''),
+      'status': 'Pending',
+    });
+    appState.addNotification(
+      client: true,
+      type: 'completed',
+      title: '"${job['title']}" was marked completed',
+      extra: {
+        'target': job['title'] ?? '',
+        'worker': UserSession.name.isEmpty ? 'Worker' : UserSession.name,
+      },
+    );
   }
 
   Future<void> withdraw(Map<String, String> job) async {
@@ -70,6 +87,7 @@ class _MyJobsScreenState extends State<MyJobsScreen> {
       myJobs.remove(job);
       appliedTasks.remove(job['title']);
     });
+    appState.markChanged();
   }
 
   List<Widget> actionsFor(Map<String, String> job) {

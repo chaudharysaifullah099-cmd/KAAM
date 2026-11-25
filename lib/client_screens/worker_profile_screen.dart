@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../state/app_state.dart';
 import '../widgets/widgets.dart';
 import 'chat_screen.dart';
 
@@ -36,6 +37,12 @@ class WorkerProfileScreen extends StatelessWidget {
     if (ok != true || !context.mounted) return;
 
     // Firebase request will go here
+    appState.addNotification(
+      client: true,
+      type: 'message',
+      title: 'Hire request sent to ${worker['name']}',
+      extra: {'target': worker['name'] ?? ''},
+    );
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text('Request sent to ${worker['name']}')),
     );
@@ -76,6 +83,10 @@ class WorkerProfileScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     KaamThemeScope.watch(context);
+    final allReviews = [
+      ...reviews.map((r) => {'name': r['name']!, 'text': r['text']!}),
+      ...appState.reviews.where((r) => r['name'] == worker['name']),
+    ];
     final skills = (worker['skills'] ?? '')
         .split(',')
         .map((s) => s.trim())
@@ -164,7 +175,7 @@ class WorkerProfileScreen extends StatelessWidget {
                 const SizedBox(height: 16),
                 heading('Reviews'),
                 const SizedBox(height: 8),
-                ...reviews.map((r) {
+                ...allReviews.map((r) {
                   return Container(
                     width: double.infinity,
                     margin: const EdgeInsets.only(bottom: 10),

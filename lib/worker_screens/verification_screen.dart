@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../state/app_state.dart';
 import '../widgets/widgets.dart';
 
 class VerificationScreen extends StatefulWidget {
@@ -24,7 +25,11 @@ class _VerificationScreenState extends State<VerificationScreen> {
 
   void request(String skill) {
     // Firebase request will go here
-    setState(() => skills[skill] = 'Pending');
+    setState(() {
+      skills[skill] = 'Pending';
+      appState.verificationStatus = 'Pending';
+      appState.markChanged();
+    });
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text('Verification requested for $skill')),
     );

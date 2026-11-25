@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../client_screens/logout.dart';
+import '../state/app_state.dart';
 import '../widgets/widgets.dart';
 import 'earning_screen.dart';
 import 'kaam_score_card.dart';
@@ -60,6 +61,13 @@ class WorkerMyProfileScreen extends StatelessWidget {
     KaamThemeScope.watch(context);
     final completed = myJobs.where((j) => j['status'] == 'Completed').length;
     final active = myJobs.where((j) => j['status'] == 'In Progress').length;
+    final allReviews = [
+      ...appState.reviews,
+      ...reviews.map((r) => {
+            'name': r['name']!,
+            'text': r['text']!,
+          }),
+    ];
 
     return Scaffold(
       backgroundColor: kSurface,
@@ -139,7 +147,7 @@ class WorkerMyProfileScreen extends StatelessWidget {
                 const SizedBox(height: 16),
                 heading('Reviews'),
                 const SizedBox(height: 8),
-                ...reviews.map((r) {
+                ...allReviews.map((r) {
                   return Container(
                     width: double.infinity,
                     margin: const EdgeInsets.only(bottom: 10),

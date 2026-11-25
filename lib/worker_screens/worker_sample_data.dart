@@ -192,7 +192,7 @@ sampleJobs.map((j) => Map<String, String>.from(j)).toList();
 // Titles of the tasks this worker already sent an offer for.
 final Set<String> appliedTasks = {};
 
-const sampleEarnings = <Map<String, String>>[
+final earnings = <Map<String, String>>[
   {
     'title': 'Restaurant Poster',
     'date': '12 Oct 2026',

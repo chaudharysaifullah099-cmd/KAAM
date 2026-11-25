@@ -12,7 +12,7 @@ class SelectRoleScreen extends StatefulWidget {
 }
 
 class _SelectRoleScreenState extends State<SelectRoleScreen> {
-  String role = 'client';
+  String role = UserSession.role;
 
   Widget roleCard(String value, String title, String subtitle) {
     final selected = role == value;

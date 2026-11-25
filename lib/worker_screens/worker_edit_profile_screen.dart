@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../auth/session.dart';
+import '../state/app_state.dart';
 import '../widgets/widgets.dart';
 import 'worker_sample_data.dart';
 
@@ -14,21 +15,23 @@ class WorkerEditProfileScreen extends StatefulWidget {
 
 class _WorkerEditProfileScreenState extends State<WorkerEditProfileScreen> {
   late final nameController = TextEditingController(text: workerName);
-  final cityController = TextEditingController();
-  final bioController = TextEditingController();
+  late final cityController = TextEditingController(text: UserSession.city);
+  late final bioController = TextEditingController(text: UserSession.bio);
 
   final allSkills = [
     'Design',
+    'IT Support',
     'Writing',
-    'Delivery',
     'Tutoring',
+    'Video Editing',
+    'Delivery',
     'Repairs',
     'Data Entry',
   ];
   final workOptions = ['Remote', 'On-site', 'Both'];
 
   late final Set<String> selectedSkills = workerSkills.toSet();
-  String workPreference = 'Both';
+  String workPreference = UserSession.workPreference;
 
   String? nameError;
   String? cityError;
@@ -63,6 +66,7 @@ class _WorkerEditProfileScreenState extends State<WorkerEditProfileScreen> {
       workPreference: workPreference,
       role: 'worker',
     );
+    appState.markChanged();
 
     final messenger = ScaffoldMessenger.of(context);
     Navigator.pop(context);

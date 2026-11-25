@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../client_screens/logout.dart';
+import '../state/app_state.dart';
 import '../theme/theme_controller.dart';
 import '../widgets/widgets.dart';
 import 'worker_edit_profile_screen.dart';
@@ -13,9 +14,9 @@ class WorkerSettingsScreen extends StatefulWidget {
 }
 
 class _WorkerSettingsScreenState extends State<WorkerSettingsScreen> {
-  bool pushNotifications = true;
-  bool nearbyAlerts = true;
-  String language = 'English';
+  bool get pushNotifications => appState.toggles['pushNotifications']!;
+  bool get nearbyAlerts => appState.toggles['nearbyAlerts']!;
+  String get language => appState.language;
 
   Future<void> chooseLanguage() async {
     final selected = await showDialog<String>(
@@ -32,7 +33,10 @@ class _WorkerSettingsScreenState extends State<WorkerSettingsScreen> {
     );
 
     if (selected != null && mounted) {
-      setState(() => language = selected);
+      setState(() {
+        appState.language = selected;
+        appState.markChanged();
+      });
     }
   }
 
@@ -75,14 +79,20 @@ class _WorkerSettingsScreenState extends State<WorkerSettingsScreen> {
                   title: Text('Push notifications',
                       style: TextStyle(fontSize: 14, color: kDark)),
                   value: pushNotifications,
-                  onChanged: (v) => setState(() => pushNotifications = v),
+                  onChanged: (v) => setState(() {
+                    appState.toggles['pushNotifications'] = v;
+                    appState.markChanged();
+                  }),
                 ),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
                   title: Text('Nearby task alerts',
                       style: TextStyle(fontSize: 14, color: kDark)),
                   value: nearbyAlerts,
-                  onChanged: (v) => setState(() => nearbyAlerts = v),
+                  onChanged: (v) => setState(() {
+                    appState.toggles['nearbyAlerts'] = v;
+                    appState.markChanged();
+                  }),
                 ),
                 heading('PREFERENCES'),
                 AnimatedBuilder(

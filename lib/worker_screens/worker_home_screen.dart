@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../client_screens/logout.dart';
+import '../state/app_state.dart';
 import '../widgets/widgets.dart';
 import 'browse_task_screen.dart';
 import 'earning_screen.dart';
@@ -156,14 +157,17 @@ class _WorkerHomeScreenState extends State<WorkerHomeScreen> {
                   onVerifiedTap: () => open(const VerificationScreen()),
                 ),
                 const SizedBox(height: 12),
-                Row(
-                  children: [
-                    statCard('${countOf('Completed')}', 'Completed Tasks',
-                        'Completed'),
-                    const SizedBox(width: 10),
-                    statCard(
-                        '${countOf('In Progress')}', 'Active Tasks', 'In Progress'),
-                  ],
+                AnimatedBuilder(
+                  animation: appState,
+                  builder: (context, _) => Row(
+                    children: [
+                      statCard('${countOf('Completed')}', 'Completed Tasks',
+                          'Completed'),
+                      const SizedBox(width: 10),
+                      statCard('${countOf('In Progress')}', 'Active Tasks',
+                          'In Progress'),
+                    ],
+                  ),
                 ),
                 const SizedBox(height: 12),
                 GestureDetector(
@@ -242,7 +246,15 @@ class _WorkerHomeScreenState extends State<WorkerHomeScreen> {
                   onSeeAll: () => open(const BrowseTasksScreen()),
                 ),
                 const SizedBox(height: 12),
-                ...sampleOpenTasks.take(3).map((t) => WorkerTaskCard(task: t)),
+                AnimatedBuilder(
+                  animation: appState,
+                  builder: (context, _) => Column(
+                    children: sampleOpenTasks
+                        .take(3)
+                        .map((t) => WorkerTaskCard(task: t))
+                        .toList(),
+                  ),
+                ),
                 const SizedBox(height: 4),
                 PrimaryButton(
                   text: 'Browse All Tasks',

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../auth/session.dart';
+import '../state/app_state.dart';
 import '../widgets/widgets.dart';
 import 'client_drawer.dart';
 import 'client_profile_screen.dart';
@@ -66,6 +67,7 @@ class _ClientHomeScreenState extends State<ClientHomeScreen> {
         },
       );
     });
+    appState.markChanged();
 
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text('Task "${result['title']}" posted')),
@@ -195,6 +197,7 @@ class _ClientHomeScreenState extends State<ClientHomeScreen> {
                 ),
                 const SizedBox(height: 16),
                 SearchBox(
+                  hint: 'Search workers by skill',
                   onSubmitted: (text) {
                     final q = text.trim();
                     if (q.isEmpty) return;
@@ -227,16 +230,19 @@ class _ClientHomeScreenState extends State<ClientHomeScreen> {
                   ),
                 ),
                 const SizedBox(height: 16),
-                Row(
-                  children: [
-                    statCard('${countOf('Open')}', 'Open Tasks', 'Open'),
-                    const SizedBox(width: 10),
-                    statCard(
-                        '${countOf('In Progress')}', 'Active Tasks', 'In Progress'),
-                    const SizedBox(width: 10),
-                    statCard(
-                        '${countOf('Completed')}', 'Completed', 'Completed'),
-                  ],
+                AnimatedBuilder(
+                  animation: appState,
+                  builder: (context, _) => Row(
+                    children: [
+                      statCard('${countOf('Open')}', 'Open Tasks', 'Open'),
+                      const SizedBox(width: 10),
+                      statCard('${countOf('In Progress')}', 'Active Tasks',
+                          'In Progress'),
+                      const SizedBox(width: 10),
+                      statCard(
+                          '${countOf('Completed')}', 'Completed', 'Completed'),
+                    ],
+                  ),
                 ),
                 const SizedBox(height: 24),
                 SectionHeader(
@@ -244,7 +250,12 @@ class _ClientHomeScreenState extends State<ClientHomeScreen> {
                   onSeeAll: () => open(const MyTasksScreen()),
                 ),
                 const SizedBox(height: 12),
-                ...tasks.take(3).map((t) => TaskCard(task: t)),
+                AnimatedBuilder(
+                  animation: appState,
+                  builder: (context, _) => Column(
+                    children: tasks.take(3).map((t) => TaskCard(task: t)).toList(),
+                  ),
+                ),
                 const SizedBox(height: 12),
                 SectionHeader(
                   title: 'Recommended Workers',

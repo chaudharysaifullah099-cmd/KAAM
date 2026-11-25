@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../state/app_state.dart';
 import '../widgets/widgets.dart';
 import 'sample_data.dart';
 
@@ -35,6 +36,18 @@ class _LeaveReviewScreenState extends State<LeaveReviewScreen> {
     }
 
     // Firebase save will go here
+    appState.reviews.add({
+      'name': widget.workerName,
+      'task': widget.taskTitle,
+      'text': commentController.text.trim().isEmpty
+          ? 'Great work, thank you!'
+          : commentController.text.trim(),
+      'rating': '$rating',
+    });
+    for (final task in myTasks) {
+      if (task['title'] == widget.taskTitle) task['action'] = 'Reviewed';
+    }
+    appState.markChanged();
     final messenger = ScaffoldMessenger.of(context);
     Navigator.pop(context);
     messenger.showSnackBar(const SnackBar(content: Text('Review submitted')));

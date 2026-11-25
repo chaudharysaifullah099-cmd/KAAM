@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../client_screens/chat_screen.dart';
+import '../state/app_state.dart';
 import '../widgets/widgets.dart';
 import 'earning_screen.dart';
 import 'my_job_screen.dart';
@@ -11,7 +12,7 @@ class WorkerNotificationsScreen extends StatelessWidget {
   const WorkerNotificationsScreen({super.key});
 
   // Sample data. This will come from Firebase later.
-  static const items = <Map<String, String>>[
+  static const sampleItems = <Map<String, String>>[
     {
       'type': 'accepted',
       'title': 'Your offer for "Logo Redesign for Bakery" was accepted',
@@ -21,11 +22,13 @@ class WorkerNotificationsScreen extends StatelessWidget {
       'type': 'task',
       'title': 'New task near you: "Install Windows on 3 PCs"',
       'time': '1 hour ago',
+      'target': 'Install Windows on 3 PCs',
     },
     {
       'type': 'message',
       'title': 'Ayesha Khan sent you a message',
       'time': '3 hours ago',
+      'target': 'Ayesha Khan',
     },
     {
       'type': 'payment',
@@ -33,6 +36,11 @@ class WorkerNotificationsScreen extends StatelessWidget {
       'time': 'Yesterday',
     },
   ];
+
+  List<Map<String, String>> get items => [
+        ...appState.workerNotifications,
+        ...sampleItems,
+      ];
 
   IconData iconFor(String type) {
     switch (type) {
@@ -51,10 +59,14 @@ class WorkerNotificationsScreen extends StatelessWidget {
     Widget screen;
     switch (item['type']) {
       case 'task':
-        screen = TaskDetailsScreen(task: sampleOpenTasks[6]);
+        final task = sampleOpenTasks.firstWhere(
+          (t) => t['title'] == item['target'],
+          orElse: () => sampleOpenTasks.first,
+        );
+        screen = TaskDetailsScreen(task: task);
         break;
       case 'message':
-        screen = const ChatScreen(name: 'Ayesha Khan');
+        screen = ChatScreen(name: item['target'] ?? 'Client');
         break;
       case 'payment':
         screen = const EarningsScreen();
@@ -63,6 +75,56 @@ class WorkerNotificationsScreen extends StatelessWidget {
         screen = const MyJobsScreen(initialFilter: 'In Progress');
     }
     Navigator.push(context, MaterialPageRoute(builder: (_) => screen));
+  }
+
+  Widget notificationCard(BuildContext context, Map<String, String> item) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: kBorder),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: () => open(context, item),
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Row(
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: kLightGreen,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(iconFor(item['type'] ?? ''), size: 20, color: kGreen),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      item['title'] ?? '',
+                      style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w500,
+                          color: kDark),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      item['time'] ?? '',
+                      style: TextStyle(fontSize: 11, color: kGrey),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   @override
@@ -74,58 +136,12 @@ class WorkerNotificationsScreen extends StatelessWidget {
       body: SafeArea(
         child: SingleChildScrollView(
           child: ResponsiveWrapper(
-            child: Column(
-              children: items.map((item) {
-                return Container(
-                  margin: const EdgeInsets.only(bottom: 12),
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: kBorder),
-                  ),
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(12),
-                    onTap: () => open(context, item),
-                    child: Padding(
-                      padding: const EdgeInsets.all(14),
-                      child: Row(
-                        children: [
-                          Container(
-                            width: 40,
-                            height: 40,
-                            decoration: BoxDecoration(
-                              color: kLightGreen,
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: Icon(iconFor(item['type']!),
-                                size: 20, color: kGreen),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  item['title']!,
-                                  style: TextStyle(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w500,
-                                      color: kDark),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  item['time']!,
-                                  style: TextStyle(
-                                      fontSize: 11, color: kGrey),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                );
-              }).toList(),
+            child: AnimatedBuilder(
+              animation: appState,
+              builder: (context, _) => Column(
+                children:
+                    items.map((item) => notificationCard(context, item)).toList(),
+              ),
             ),
           ),
         ),
