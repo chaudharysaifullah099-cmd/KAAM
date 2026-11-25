@@ -40,7 +40,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
             child: Text(
               success
                   ? 'Reset link sent. Check your inbox.'
-                  : 'No account found with this email.',
+                  : 'Enter a valid email address.',
               style: TextStyle(fontSize: 12, color: color),
             ),
           ),

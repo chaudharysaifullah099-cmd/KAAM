@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../client_screens/chat_screen.dart';
+import '../state/app_state.dart';
 import '../widgets/widgets.dart';
 import 'send_offer_screen.dart';
 import 'worker_sample_data.dart';
@@ -39,6 +40,12 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
       });
     });
 
+    appState.addNotification(
+      client: false,
+      type: 'task',
+      title: 'Your offer for "${task['title']}" was sent',
+      extra: {'target': task['title'] ?? ''},
+    );
     ScaffoldMessenger.of(context)
         .showSnackBar(const SnackBar(content: Text('Offer sent')));
   }

@@ -36,6 +36,7 @@ class TaskCard extends StatelessWidget {
   Widget build(BuildContext context) {
     KaamThemeScope.watch(context);
     final status = task['status']!;
+    final reviewed = task['action'] == 'Reviewed';
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(14),
@@ -69,9 +70,9 @@ class TaskCard extends StatelessWidget {
               ),
               const SizedBox(width: 8),
               SmallButton(
-                text: task['action']!,
-                filled: status == 'Open',
-                onPressed: () => openTaskAction(context, task),
+                text: reviewed ? 'Reviewed' : task['action']!,
+                filled: status == 'Open' && !reviewed,
+                onPressed: reviewed ? null : () => openTaskAction(context, task),
               ),
             ],
           ),

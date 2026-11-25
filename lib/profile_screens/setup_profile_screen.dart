@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
 
+import '../auth/app_router.dart';
 import '../auth/session.dart';
-import '../authentication_screen/login_screen.dart';
+import '../state/app_state.dart';
 import '../widgets/widgets.dart';
 
 class SetupProfileScreen extends StatefulWidget {
@@ -15,15 +16,24 @@ class SetupProfileScreen extends StatefulWidget {
 }
 
 class _SetupProfileScreenState extends State<SetupProfileScreen> {
-  final nameController = TextEditingController();
-  final cityController = TextEditingController();
-  final bioController = TextEditingController();
+  final nameController = TextEditingController(text: UserSession.name);
+  final cityController = TextEditingController(text: UserSession.city);
+  final bioController = TextEditingController(text: UserSession.bio);
 
-  final skills = ['Design', 'Writing', 'Delivery', 'Tutoring', 'Repairs', 'Data Entry'];
+  final skills = [
+    'Design',
+    'IT Support',
+    'Writing',
+    'Tutoring',
+    'Video Editing',
+    'Delivery',
+    'Repairs',
+    'Data Entry',
+  ];
   final workOptions = ['Remote', 'On-site', 'Both'];
 
-  final Set<String> selectedSkills = {};
-  String workPreference = 'Both';
+  final Set<String> selectedSkills = UserSession.skills.toSet();
+  String workPreference = UserSession.workPreference;
 
   String? nameError;
   String? cityError;
@@ -61,7 +71,7 @@ class _SetupProfileScreenState extends State<SetupProfileScreen> {
   void _goHome() {
     Navigator.pushAndRemoveUntil(
       context,
-      MaterialPageRoute(builder: (_) => const LoginScreen()),
+      MaterialPageRoute(builder: (_) => homeScreenForRole(UserSession.role)),
       (route) => false,
     );
   }
@@ -130,15 +140,19 @@ class _SetupProfileScreenState extends State<SetupProfileScreen> {
                       Positioned(
                         right: 0,
                         bottom: 0,
-                        child: Container(
-                          width: 26,
-                          height: 26,
-                          decoration: const BoxDecoration(
-                            color: kGreen,
-                            shape: BoxShape.circle,
+                        child: GestureDetector(
+                          onTap: () => showAppToast(
+                              context, 'Photo upload will be available soon'),
+                          child: Container(
+                            width: 26,
+                            height: 26,
+                            decoration: const BoxDecoration(
+                              color: kGreen,
+                              shape: BoxShape.circle,
+                            ),
+                            child: const Icon(Icons.photo_camera_outlined,
+                                size: 14, color: Colors.white),
                           ),
-                          child: const Icon(Icons.photo_camera_outlined,
-                              size: 14, color: Colors.white),
                         ),
                       ),
                     ],
@@ -226,7 +240,7 @@ class _SetupProfileScreenState extends State<SetupProfileScreen> {
                         Text('Verification',
                             style: TextStyle(fontSize: 12, color: kDark)),
                         const Spacer(),
-                        Text('Not verified',
+                        Text(appState.verificationStatus,
                             style: TextStyle(fontSize: 11, color: kGrey)),
                       ],
                     ),

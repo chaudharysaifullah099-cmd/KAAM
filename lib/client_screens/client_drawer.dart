@@ -99,7 +99,6 @@ class ClientDrawer extends StatelessWidget {
                 padding: const EdgeInsets.all(12),
                 children: [
                   item(context, Icons.home_outlined, 'Home', (nav) {
-                    nav.pop();
                     nav.pushAndRemoveUntil(
                       MaterialPageRoute(builder: (_) => const ClientHomeScreen()),
                       (route) => false,
@@ -147,7 +146,7 @@ class ClientDrawer extends StatelessWidget {
                     Icons.swap_horiz,
                     'Switch to Worker',
                     (nav) {
-                      UserSession.role = 'worker';
+                      UserSession.saveProfile(role: 'worker');
                       nav.pushAndRemoveUntil(
                         MaterialPageRoute(
                             builder: (_) => const WorkerHomeScreen()),

@@ -18,12 +18,45 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
   final confirmController = TextEditingController();
 
   bool agreed = true;
+  String role = 'client';
 
   String? nameError;
   String? emailError;
   String? passwordError;
   String? confirmError;
   bool termsError = false;
+
+  Widget roleCard(String value, String title, String subtitle) {
+    final selected = role == value;
+    return Expanded(
+      child: GestureDetector(
+        onTap: () => setState(() => role = value),
+        child: Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: selected ? kLightGreen : kCard,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: selected ? kGreen : kBorder,
+              width: selected ? 1.5 : 1,
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                style: TextStyle(
+                    fontSize: 13, fontWeight: FontWeight.w600, color: kDark),
+              ),
+              const SizedBox(height: 2),
+              Text(subtitle, style: TextStyle(fontSize: 11, color: kGrey)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
   void createAccount() {
     final name = nameController.text.trim();
@@ -46,6 +79,8 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
 
       if (password.isEmpty) {
         passwordError = 'Password is required';
+      } else if (password.length < 6) {
+        passwordError = 'Password must be at least 6 characters';
       } else if (!alphanumericRegex.hasMatch(password)) {
         passwordError = 'Password must be alphanumeric';
       } else {
@@ -72,11 +107,11 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
     }
 
     // Firebase sign up will go here
-    UserSession.signUp(name: name, email: email, role: 'client');
+    UserSession.signUp(name: name, email: email, role: role);
 
     Navigator.pushReplacement(
       context,
-      MaterialPageRoute(builder: (_) => const SetupProfileScreen(role: 'client')),
+      MaterialPageRoute(builder: (_) => SetupProfileScreen(role: role)),
     );
   }
 
@@ -135,13 +170,7 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
                   // Clear the previous validation so the fields stay editable.
                   onChanged: (_) => setState(() {
                     passwordError = null;
-                    if (confirmController.text.isNotEmpty) {
-                      confirmError = confirmController.text == passwordController.text
-                          ? null
-                          : 'Passwords do not match';
-                    } else {
-                      confirmError = null;
-                    }
+                    confirmError = null;
                   }),
                 ),
                 const SizedBox(height: 14),
@@ -159,6 +188,20 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
                             ? null
                             : 'Passwords do not match';
                   }),
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  'I want to',
+                  style: TextStyle(
+                      fontSize: 12, fontWeight: FontWeight.w500, color: kDark),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    roleCard('client', 'Client', 'Post tasks'),
+                    const SizedBox(width: 12),
+                    roleCard('worker', 'Worker', 'Find work'),
+                  ],
                 ),
                 const SizedBox(height: 12),
                 Row(

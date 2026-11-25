@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../state/app_state.dart';
 import '../theme/theme_controller.dart';
 import '../widgets/widgets.dart';
 import 'edit_profile_screen.dart';
@@ -13,9 +14,9 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
-  bool pushNotifications = true;
-  bool emailUpdates = false;
-  String language = 'English';
+  bool get pushNotifications => appState.toggles['pushNotifications']!;
+  bool get emailUpdates => appState.toggles['emailUpdates']!;
+  String get language => appState.language;
 
   Future<void> chooseLanguage() async {
     final selected = await showDialog<String>(
@@ -32,7 +33,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
 
     if (selected != null && mounted) {
-      setState(() => language = selected);
+      setState(() {
+        appState.language = selected;
+        appState.markChanged();
+      });
     }
   }
 
@@ -75,14 +79,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   title: Text('Push notifications',
                       style: TextStyle(fontSize: 14, color: kDark)),
                   value: pushNotifications,
-                  onChanged: (v) => setState(() => pushNotifications = v),
+                  onChanged: (v) => setState(() {
+                    appState.toggles['pushNotifications'] = v;
+                    appState.markChanged();
+                  }),
                 ),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
                   title: Text('Email updates',
                       style: TextStyle(fontSize: 14, color: kDark)),
                   value: emailUpdates,
-                  onChanged: (v) => setState(() => emailUpdates = v),
+                  onChanged: (v) => setState(() {
+                    appState.toggles['emailUpdates'] = v;
+                    appState.markChanged();
+                  }),
                 ),
                 heading('PREFERENCES'),
                 AnimatedBuilder(

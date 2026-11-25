@@ -40,11 +40,12 @@ class _BrowseTasksScreenState extends State<BrowseTasksScreen> {
       searchController.text = widget.query ?? '';
       setState(() {});
     }
-    if (oldWidget.category != widget.category) {
-      category = widget.category;
-    }
-    if (oldWidget.mode != widget.mode) {
-      mode = widget.mode;
+    if (oldWidget.category != widget.category ||
+        oldWidget.mode != widget.mode) {
+      setState(() {
+        category = widget.category;
+        mode = widget.mode;
+      });
     }
   }
 

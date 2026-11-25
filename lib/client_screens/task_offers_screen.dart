@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../state/app_state.dart';
 import '../widgets/widgets.dart';
 import 'sample_data.dart';
 import 'worker_profile_screen.dart';
@@ -59,6 +60,11 @@ class _TaskOffersScreenState extends State<TaskOffersScreen> {
     if (ok != true || !mounted) return;
 
     // Firebase update will go here
+    appState.addNotification(
+      client: false,
+      type: 'accepted',
+      title: 'Your offer for "${widget.taskTitle}" was accepted',
+    );
     setState(() {
       acceptedIndex = index;
         for (var i = 0; i < myTasks.length; i++) {

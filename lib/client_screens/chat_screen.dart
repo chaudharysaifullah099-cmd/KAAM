@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../state/app_state.dart';
 import '../widgets/widgets.dart';
 import 'sample_data.dart';
 
@@ -19,12 +20,10 @@ class _ChatScreenState extends State<ChatScreen> {
   final controller = TextEditingController();
   final scrollController = ScrollController();
 
-  // 'me' is the client, 'them' is the other person. Sample messages.
-  final List<Map<String, String>> messages = [
-    {'from': 'them', 'text': 'Hello! I saw your task. I can start today.'},
-    {'from': 'me', 'text': 'Great, please share your plan.'},
-    {'from': 'them', 'text': 'Sure. I will send the first draft by tomorrow.'},
-  ];
+  // 'me' is the signed in user, 'them' is the other person. Shared so a
+  // conversation is still there when the screen is opened again.
+  List<Map<String, String>> get messages =>
+      appState.chat('$widget.name|${widget.subtitle}');
 
   @override
   void dispose() {
@@ -39,6 +38,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
     // Firebase send will go here
     setState(() => messages.add({'from': 'me', 'text': text}));
+    appState.markChanged();
     controller.clear();
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -61,8 +61,9 @@ class _ChatScreenState extends State<ChatScreen> {
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
         constraints: BoxConstraints(maxWidth: maxWidth),
         decoration: BoxDecoration(
-          color: mine ? kGreen : const Color(0xFFF1F4F6),
+          color: mine ? kGreen : kCard,
           borderRadius: BorderRadius.circular(14),
+          border: mine ? null : Border.all(color: kBorder),
         ),
         child: Text(
           message['text']!,

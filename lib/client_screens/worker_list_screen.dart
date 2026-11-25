@@ -35,8 +35,10 @@ class _WorkersListScreenState extends State<WorkersListScreen> {
   void didUpdateWidget(covariant WorkersListScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.query != widget.query) {
-      query = widget.query ?? '';
-      searchController.text = query;
+      setState(() {
+        query = widget.query ?? '';
+        searchController.text = query;
+      });
     }
   }
 

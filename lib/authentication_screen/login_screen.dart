@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../auth/app_router.dart';
 import '../auth/session.dart';
 import '../authentication_screen/create_account_screen.dart';
 import '../authentication_screen/reset_password_screen.dart';
@@ -39,6 +40,8 @@ class _LoginScreenState extends State<LoginScreen> {
 
       if (password.isEmpty) {
         passwordError = 'Password is required';
+      } else if (password.length < 6) {
+        passwordError = 'Password must be at least 6 characters';
       } else if (!alphanumericRegex.hasMatch(password)) {
         passwordError = 'Password must be alphanumeric';
       } else {
@@ -53,10 +56,11 @@ class _LoginScreenState extends State<LoginScreen> {
     // shown with: setState(() => passwordError = 'Incorrect password');
     UserSession.signIn(email: email);
 
-    // After login, choose role on a separate screen
+    // The saved role decides the home screen; "Choose another role" below
+    // lets a user switch without signing out.
     Navigator.pushAndRemoveUntil(
       context,
-      MaterialPageRoute(builder: (_) => const SelectRoleScreen()),
+      MaterialPageRoute(builder: (_) => homeScreenForRole(UserSession.role)),
       (route) => false,
     );
   }
@@ -132,6 +136,23 @@ class _LoginScreenState extends State<LoginScreen> {
                 ),
                 const SizedBox(height: 20),
                 PrimaryButton(text: 'Log In', onPressed: login),
+                const SizedBox(height: 12),
+                Center(
+                  child: GestureDetector(
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                          builder: (_) => const SelectRoleScreen()),
+                    ),
+                    child: const Text(
+                      'Choose another role',
+                      style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: kGreen),
+                    ),
+                  ),
+                ),
               ],
             ),
           ),

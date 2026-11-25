@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../auth/session.dart';
 import '../widgets/widgets.dart';
 import 'sample_data.dart';
 
@@ -12,8 +13,8 @@ class EditProfileScreen extends StatefulWidget {
 
 class _EditProfileScreenState extends State<EditProfileScreen> {
   late final nameController = TextEditingController(text: currentName);
-  final cityController = TextEditingController();
-  final bioController = TextEditingController();
+  late final cityController = TextEditingController(text: UserSession.city);
+  late final bioController = TextEditingController(text: UserSession.bio);
 
   String? nameError;
   String? cityError;
@@ -38,6 +39,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     if (nameError != null || cityError != null) return;
 
     // Firebase save will go here
+    UserSession.saveProfile(name: name, city: city, bio: bioController.text.trim());
     final messenger = ScaffoldMessenger.of(context);
     Navigator.pop(context);
     messenger.showSnackBar(const SnackBar(content: Text('Profile updated')));
