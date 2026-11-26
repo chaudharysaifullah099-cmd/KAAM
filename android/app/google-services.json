@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "744560311694",
+    "project_id": "kaam-efa04",
+    "storage_bucket": "kaam-efa04.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:744560311694:android:a2563c8950e4bfec26f8df",
+        "android_client_info": {
+          "package_name": "com.example.kaam"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDQoMYfSkVWVuZ46EuHZL6Ghejkethy62M"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
