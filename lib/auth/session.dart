@@ -55,11 +55,10 @@ class UserSession {
   static void signUp({
     required String name,
     required String email,
-    required String role,
   }) {
     UserSession.name = name.trim();
     UserSession.email = email.trim();
-    UserSession.role = role;
+    UserSession.role = 'client';
   }
 
   static void saveProfile({
