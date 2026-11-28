@@ -12,7 +12,20 @@
           "package_name": "com.example.kaam"
         }
       },
-      "oauth_client": [],
+      "oauth_client": [
+        {
+          "client_id": "744560311694-tp0j976ujj2rn6qnohqf5050gopplke9.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.example.kaam",
+            "certificate_hash": "972e38ac8d80365411383f52b80d6ca8e5efe5c4"
+          }
+        },
+        {
+          "client_id": "744560311694-ekpmk3vml79s58i65jn89hk2b94vb02l.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
       "api_key": [
         {
           "current_key": "AIzaSyDQoMYfSkVWVuZ46EuHZL6Ghejkethy62M"
@@ -20,7 +33,19 @@
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": []
+          "other_platform_oauth_client": [
+            {
+              "client_id": "744560311694-ekpmk3vml79s58i65jn89hk2b94vb02l.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "744560311694-pbqok3toel7l9s1emu4gtos1vpb9ls73.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.example.kaam"
+              }
+            }
+          ]
         }
       }
     }
