@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:kaam/auth/auth_service.dart';
 import 'package:kaam/auth/session.dart';
 import 'package:kaam/authentication_screen/create_account_screen.dart';
 import 'package:kaam/authentication_screen/login_screen.dart';
@@ -9,9 +10,12 @@ import 'package:kaam/client_screens/client_home_screen.dart';
 import 'package:kaam/client_screens/post_task_screen.dart';
 import 'package:kaam/client_screens/sample_data.dart';
 import 'package:kaam/main.dart';
+import 'package:kaam/authentication_screen/select_role_screen.dart';
 import 'package:kaam/profile_screens/setup_profile_screen.dart';
 import 'package:kaam/worker_screens/worker_home_screen.dart';
 import 'package:kaam/widgets/widgets.dart';
+
+import 'fake_auth_service.dart';
 
 // The default test font makes every glyph a square, which hides real layout
 // problems. Loading Poppins makes the overflow checks meaningful.
@@ -34,12 +38,15 @@ void usePhoneSize(WidgetTester tester) {
 void main() {
   setUpAll(loadRealFonts);
   setUp(() {
+    AuthService.instance = FakeAuthService();
     UserSession.clear();
     // The client tasks are shared, so reset them for every test.
     myTasks
       ..clear()
       ..addAll(sampleTasks);
   });
+
+  tearDown(() => AuthService.instance = FirebaseAuthService());
 
   testWidgets('app starts on the splash and lands on the welcome screen', (
       tester,
@@ -67,9 +74,12 @@ void main() {
     await tester.enterText(find.byType(TextField).at(1), 'ali@example.com');
     await tester.enterText(find.byType(TextField).at(2), 'secret123');
     await tester.enterText(find.byType(TextField).at(3), 'secret123');
+    await tester.tap(find.text('Create Account'));
+    await tester.pumpAndSettle();
+    expect(find.byType(SelectRoleScreen), findsOneWidget);
     await tester.tap(find.text('Worker'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Create Account'));
+    await tester.tap(find.text('Continue'));
     await tester.pumpAndSettle();
     expect(find.byType(SetupProfileScreen), findsOneWidget);
 
@@ -100,6 +110,9 @@ void main() {
     await tester.enterText(find.byType(TextField).at(3), 'secret123');
     await tester.tap(find.text('Create Account'));
     await tester.pumpAndSettle();
+    expect(find.byType(SelectRoleScreen), findsOneWidget);
+    await tester.tap(find.text('Continue'));
+    await tester.pumpAndSettle();
 
     await tester.enterText(find.byType(TextField).at(0), 'Ayesha Khan');
     await tester.enterText(find.byType(TextField).at(1), 'Sahiwal');
@@ -123,6 +136,9 @@ void main() {
     await tester.enterText(find.byType(TextField).at(0), 'user@example.com');
     await tester.enterText(find.byType(TextField).at(1), 'secret123');
     await tester.tap(find.text('Log In'));
+    await tester.pumpAndSettle();
+    expect(find.byType(SelectRoleScreen), findsOneWidget);
+    await tester.tap(find.text('Continue'));
     await tester.pumpAndSettle();
     expect(find.byType(ClientHomeScreen), findsOneWidget);
 

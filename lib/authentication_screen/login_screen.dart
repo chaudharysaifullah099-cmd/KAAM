@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../auth/app_router.dart';
+import '../auth/auth_service.dart';
 import '../auth/session.dart';
 import '../authentication_screen/create_account_screen.dart';
 import '../authentication_screen/reset_password_screen.dart';
@@ -20,8 +20,10 @@ class _LoginScreenState extends State<LoginScreen> {
 
   String? emailError;
   String? passwordError;
+  bool emailLoading = false;
+  bool googleLoading = false;
 
-  void login() {
+  Future<void> login() async {
     final email = emailController.text.trim();
     // The password is not trimmed: spaces can be part of a password, and
     // Create Account does not trim it either.
@@ -51,20 +53,72 @@ class _LoginScreenState extends State<LoginScreen> {
 
     if (emailError != null || passwordError != null) return;
 
-    // Firebase login will go here.
-    // Wrong password or unknown email will come back from Firebase and can be
-    // shown with: setState(() => passwordError = 'Incorrect password');
-    UserSession.signIn(email: email);
+    setState(() => emailLoading = true);
+    try {
+      final user = await AuthService.instance.signInWithEmailAndPassword(
+        email: email,
+        password: password,
+      );
+      if (!mounted) return;
+      setState(() => emailLoading = false);
+      UserSession.signIn(
+        email: user.email.isEmpty ? email : user.email,
+        name: user.displayName,
+        role: UserSession.role,
+      );
+      _goToRoleSelection();
+    } on AuthFailure catch (e) {
+      if (!mounted) return;
+      setState(() {
+        emailLoading = false;
+        if (e.code == 'wrong-password' ||
+            e.code == 'invalid-credential' ||
+            e.code == 'user-not-found') {
+          passwordError = e.message;
+        }
+      });
+      if (e.code != 'wrong-password' &&
+          e.code != 'invalid-credential' &&
+          e.code != 'user-not-found') {
+        showAppToast(context, e.message);
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => emailLoading = false);
+      showAppToast(context, friendlyAuthMessage(e));
+    }
+  }
 
-    // The saved role decides the home screen; "Choose another role" below
-    // lets a user switch without signing out.
+  Future<void> googleLogin() async {
+    setState(() => googleLoading = true);
+    try {
+      final user = await AuthService.instance.signInWithGoogle();
+      if (!mounted) return;
+      setState(() => googleLoading = false);
+      UserSession.signIn(
+        email: user.email,
+        name: user.displayName,
+        role: UserSession.role,
+      );
+      _goToRoleSelection();
+    } on AuthFailure catch (e) {
+      if (!mounted) return;
+      setState(() => googleLoading = false);
+      showAppToast(context, e.message);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => googleLoading = false);
+      showAppToast(context, friendlyAuthMessage(e));
+    }
+  }
+
+  void _goToRoleSelection() {
     Navigator.pushAndRemoveUntil(
       context,
-      MaterialPageRoute(builder: (_) => homeScreenForRole(UserSession.role)),
+      MaterialPageRoute(builder: (_) => const SelectRoleScreen()),
       (route) => false,
     );
   }
-
 
 
   @override
@@ -135,24 +189,16 @@ class _LoginScreenState extends State<LoginScreen> {
                   ),
                 ),
                 const SizedBox(height: 20),
-                PrimaryButton(text: 'Log In', onPressed: login),
-                const SizedBox(height: 12),
-                Center(
-                  child: GestureDetector(
-                    onTap: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                          builder: (_) => const SelectRoleScreen()),
-                    ),
-                    child: const Text(
-                      'Choose another role',
-                      style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: kGreen),
-                    ),
-                  ),
+                PrimaryButton(
+                  text: 'Log In',
+                  onPressed: emailLoading || googleLoading ? null : login,
                 ),
+                const SizedBox(height: 12),
+                OutlineGreenButton(
+                  text: 'Continue with Google',
+                  onPressed: emailLoading || googleLoading ? null : googleLogin,
+                ),
+                const SizedBox(height: 12),
               ],
             ),
           ),

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 // Change this path if your login screen file is somewhere else.
+import '../auth/auth_service.dart';
 import '../auth/session.dart';
 import '../authentication_screen/login_screen.dart';
 import '../state/app_state.dart';
@@ -30,10 +31,18 @@ Future<void> confirmLogout(BuildContext context) async {
 
   if (ok != true || !context.mounted) return;
 
-  // Firebase sign out will go here
+  String? signOutError;
+  try {
+    await AuthService.instance.signOut();
+  } catch (e) {
+    signOutError = friendlyAuthMessage(e);
+  }
+
+  if (!context.mounted) return;
+
   UserSession.clear();
   appState.reset();
-  showAppToast(context, 'Logged out successfully');
+  showAppToast(context, signOutError ?? 'Logged out successfully');
   Navigator.pushAndRemoveUntil(
     context,
     MaterialPageRoute(builder: (_) => const LoginScreen()),

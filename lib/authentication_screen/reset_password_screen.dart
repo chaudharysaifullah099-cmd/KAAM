@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../auth/auth_service.dart';
 import '../widgets/widgets.dart';
 class ResetPasswordScreen extends StatefulWidget {
   const ResetPasswordScreen({super.key});
@@ -7,18 +8,54 @@ class ResetPasswordScreen extends StatefulWidget {
 }
 class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
   final emailController = TextEditingController();
-  // '' = nothing, 'success' = link sent, 'error' = no account
   String status = '';
+  String statusMessage = '';
+  bool sending = false;
+
   @override
   void dispose() {
     emailController.dispose();
     super.dispose();
   }
-  void sendResetLink() {
+  Future<void> sendResetLink() async {
     final email = emailController.text.trim();
     final emailRegex = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
-    final ok = emailRegex.hasMatch(email);
-    setState(() => status = ok ? 'success' : 'error');
+
+    setState(() {
+      if (!emailRegex.hasMatch(email)) {
+        status = 'error';
+        statusMessage = 'Enter a valid email address.';
+        return;
+      }
+      status = '';
+      statusMessage = '';
+      sending = true;
+    });
+    if (status == 'error') return;
+
+    try {
+      await AuthService.instance.sendPasswordResetEmail(email);
+      if (!mounted) return;
+      setState(() {
+        sending = false;
+        status = 'success';
+        statusMessage = 'Reset link sent. Check your inbox.';
+      });
+    } on AuthFailure catch (e) {
+      if (!mounted) return;
+      setState(() {
+        sending = false;
+        status = 'error';
+        statusMessage = e.message;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        sending = false;
+        status = 'error';
+        statusMessage = friendlyAuthMessage(e);
+      });
+    }
   }
   Widget banner(bool success) {
     final color = success ? kGreen : const Color(0xFFD64545);
@@ -31,21 +68,19 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
         color: bg,
         borderRadius: BorderRadius.circular(8),
       ),
-      child: Row(
-        children: [
-          Icon(success ? Icons.check : Icons.error_outline,
-              size: 16, color: color),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              success
-                  ? 'Reset link sent. Check your inbox.'
-                  : 'Enter a valid email address.',
-              style: TextStyle(fontSize: 12, color: color),
+            child: Row(
+              children: [
+                Icon(success ? Icons.check : Icons.error_outline,
+                    size: 16, color: color),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    statusMessage,
+                    style: TextStyle(fontSize: 12, color: color),
+                  ),
+                ),
+              ],
             ),
-          ),
-        ],
-      ),
     );
   }
 
@@ -90,9 +125,16 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
                 icon: Icons.mail_outline,
                 controller: emailController,
                 keyboardType: TextInputType.emailAddress,
+                onChanged: (_) => setState(() {
+                  status = '';
+                  statusMessage = '';
+                }),
               ),
               const SizedBox(height: 16),
-              PrimaryButton(text: 'Send Reset Link', onPressed: sendResetLink),
+              PrimaryButton(
+                text: 'Send Reset Link',
+                onPressed: sending ? null : sendResetLink,
+              ),
               if (status == 'success') banner(true),
               if (status == 'error') banner(false),
             ],

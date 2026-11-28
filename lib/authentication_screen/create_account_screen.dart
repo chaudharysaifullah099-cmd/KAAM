@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
+import '../auth/auth_service.dart';
 import '../auth/session.dart';
 import '../authentication_screen/login_screen.dart';
+import '../authentication_screen/select_role_screen.dart';
 import '../widgets/widgets.dart';
-import '../profile_screens/setup_profile_screen.dart';
 
 class CreateAccountScreen extends StatefulWidget {
   const CreateAccountScreen({super.key});
@@ -18,47 +19,16 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
   final confirmController = TextEditingController();
 
   bool agreed = true;
-  String role = 'client';
 
   String? nameError;
   String? emailError;
   String? passwordError;
   String? confirmError;
   bool termsError = false;
+  bool emailLoading = false;
+  bool googleLoading = false;
 
-  Widget roleCard(String value, String title, String subtitle) {
-    final selected = role == value;
-    return Expanded(
-      child: GestureDetector(
-        onTap: () => setState(() => role = value),
-        child: Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: selected ? kLightGreen : kCard,
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(
-              color: selected ? kGreen : kBorder,
-              width: selected ? 1.5 : 1,
-            ),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                title,
-                style: TextStyle(
-                    fontSize: 13, fontWeight: FontWeight.w600, color: kDark),
-              ),
-              const SizedBox(height: 2),
-              Text(subtitle, style: TextStyle(fontSize: 11, color: kGrey)),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  void createAccount() {
+  Future<void> createAccount() async {
     final name = nameController.text.trim();
     final email = emailController.text.trim();
     final password = passwordController.text;
@@ -106,12 +76,69 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
       return;
     }
 
-    // Firebase sign up will go here
-    UserSession.signUp(name: name, email: email, role: role);
+    setState(() => emailLoading = true);
+    try {
+      final user = await AuthService.instance.registerWithEmailAndPassword(
+        email: email,
+        password: password,
+        displayName: name,
+      );
+      if (!mounted) return;
+      setState(() => emailLoading = false);
+      UserSession.signUp(
+        name: user.displayName ?? name,
+        email: user.email.isEmpty ? email : user.email,
+      );
+      _goToRoleSelection();
+    } on AuthFailure catch (e) {
+      if (!mounted) return;
+      setState(() {
+        emailLoading = false;
+        if (e.code == 'weak-password') {
+          passwordError = e.message;
+        } else if (e.code == 'email-already-in-use' ||
+            e.code == 'invalid-email') {
+          emailError = e.message;
+        }
+      });
+      if (e.code != 'weak-password' &&
+          e.code != 'email-already-in-use' &&
+          e.code != 'invalid-email') {
+        showAppToast(context, e.message);
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => emailLoading = false);
+      showAppToast(context, friendlyAuthMessage(e));
+    }
+  }
 
+  Future<void> googleSignUp() async {
+    setState(() => googleLoading = true);
+    try {
+      final user = await AuthService.instance.signInWithGoogle();
+      if (!mounted) return;
+      setState(() => googleLoading = false);
+      UserSession.signUp(
+        name: user.displayName ?? UserSession.nameFromEmail(user.email),
+        email: user.email,
+      );
+      _goToRoleSelection();
+    } on AuthFailure catch (e) {
+      if (!mounted) return;
+      setState(() => googleLoading = false);
+      showAppToast(context, e.message);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => googleLoading = false);
+      showAppToast(context, friendlyAuthMessage(e));
+    }
+  }
+
+  void _goToRoleSelection() {
     Navigator.pushReplacement(
       context,
-      MaterialPageRoute(builder: (_) => SetupProfileScreen(role: role)),
+      MaterialPageRoute(builder: (_) => const SelectRoleScreen(newUser: true)),
     );
   }
 
@@ -190,20 +217,6 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
                   }),
                 ),
                 const SizedBox(height: 16),
-                Text(
-                  'I want to',
-                  style: TextStyle(
-                      fontSize: 12, fontWeight: FontWeight.w500, color: kDark),
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    roleCard('client', 'Client', 'Post tasks'),
-                    const SizedBox(width: 12),
-                    roleCard('worker', 'Worker', 'Find work'),
-                  ],
-                ),
-                const SizedBox(height: 12),
                 Row(
                   children: [
                     SizedBox(
@@ -236,7 +249,15 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
                     ),
                   ),
                 const SizedBox(height: 20),
-                PrimaryButton(text: 'Create Account', onPressed: createAccount),
+                PrimaryButton(
+                  text: 'Create Account',
+                  onPressed: emailLoading || googleLoading ? null : createAccount,
+                ),
+                const SizedBox(height: 12),
+                OutlineGreenButton(
+                  text: 'Continue with Google',
+                  onPressed: emailLoading || googleLoading ? null : googleSignUp,
+                ),
               ],
             ),
           ),

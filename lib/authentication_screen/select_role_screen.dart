@@ -2,10 +2,13 @@ import 'package:flutter/material.dart';
 
 import '../auth/app_router.dart';
 import '../auth/session.dart';
+import '../profile_screens/setup_profile_screen.dart';
 import '../widgets/widgets.dart';
 
 class SelectRoleScreen extends StatefulWidget {
-  const SelectRoleScreen({super.key});
+  final bool newUser;
+
+  const SelectRoleScreen({super.key, this.newUser = false});
 
   @override
   State<SelectRoleScreen> createState() => _SelectRoleScreenState();
@@ -51,7 +54,11 @@ class _SelectRoleScreenState extends State<SelectRoleScreen> {
     UserSession.saveProfile(role: role);
     Navigator.pushAndRemoveUntil(
       context,
-      MaterialPageRoute(builder: (_) => homeScreenForRole(UserSession.role)),
+      MaterialPageRoute(
+        builder: (_) => widget.newUser
+            ? SetupProfileScreen(role: role)
+            : homeScreenForRole(UserSession.role),
+      ),
       (route) => false,
     );
   }
