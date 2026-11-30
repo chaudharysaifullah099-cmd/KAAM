@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../auth/session.dart';
 import '../client_screens/chat_screen.dart';
+import '../database/database_service.dart';
 import '../state/app_state.dart';
 import '../widgets/widgets.dart';
 import 'earning_screen.dart';
@@ -55,14 +56,18 @@ class _MyJobsScreenState extends State<MyJobsScreen> {
     );
     if (!ok || !mounted) return;
 
-    // Firebase update will go here
     setState(() => job['status'] = 'Completed');
-    earnings.add({
+    final earning = <String, String>{
       'title': job['title'] ?? 'Task',
       'date': 'Just now',
       'amount': (job['price'] ?? '0').replaceAll(',', ''),
       'status': 'Pending',
+    };
+    earnings.add(earning);
+    DatabaseService.instance.updateJob(job['title'] ?? '', {
+      'status': 'Completed',
     });
+    DatabaseService.instance.addEarning(earning);
     appState.addNotification(
       client: true,
       type: 'completed',
@@ -82,11 +87,11 @@ class _MyJobsScreenState extends State<MyJobsScreen> {
     );
     if (!ok || !mounted) return;
 
-    // Firebase update will go here
     setState(() {
       myJobs.remove(job);
       appliedTasks.remove(job['title']);
     });
+    DatabaseService.instance.deleteJob(job['title'] ?? '');
     appState.markChanged();
   }
 

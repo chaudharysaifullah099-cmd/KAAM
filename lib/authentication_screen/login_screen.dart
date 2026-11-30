@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../auth/auth_service.dart';
 import '../auth/session.dart';
+import '../database/database_service.dart';
 import '../authentication_screen/create_account_screen.dart';
 import '../authentication_screen/reset_password_screen.dart';
 import '../authentication_screen/select_role_screen.dart';
@@ -66,6 +67,7 @@ class _LoginScreenState extends State<LoginScreen> {
         name: user.displayName,
         role: UserSession.role,
       );
+      await DatabaseService.instance.syncCurrentUser();
       _goToRoleSelection();
     } on AuthFailure catch (e) {
       if (!mounted) return;
@@ -100,6 +102,7 @@ class _LoginScreenState extends State<LoginScreen> {
         name: user.displayName,
         role: UserSession.role,
       );
+      await DatabaseService.instance.syncCurrentUser();
       _goToRoleSelection();
     } on AuthFailure catch (e) {
       if (!mounted) return;

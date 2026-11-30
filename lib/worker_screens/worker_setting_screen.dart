@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../client_screens/logout.dart';
+import '../database/database_service.dart';
 import '../state/app_state.dart';
 import '../theme/theme_controller.dart';
 import '../widgets/widgets.dart';
@@ -36,6 +37,7 @@ class _WorkerSettingsScreenState extends State<WorkerSettingsScreen> {
       setState(() {
         appState.language = selected;
         appState.markChanged();
+        DatabaseService.instance.saveSettings();
       });
     }
   }
@@ -82,6 +84,7 @@ class _WorkerSettingsScreenState extends State<WorkerSettingsScreen> {
                   onChanged: (v) => setState(() {
                     appState.toggles['pushNotifications'] = v;
                     appState.markChanged();
+                    DatabaseService.instance.saveSettings();
                   }),
                 ),
                 SwitchListTile(
@@ -92,6 +95,7 @@ class _WorkerSettingsScreenState extends State<WorkerSettingsScreen> {
                   onChanged: (v) => setState(() {
                     appState.toggles['nearbyAlerts'] = v;
                     appState.markChanged();
+                    DatabaseService.instance.saveSettings();
                   }),
                 ),
                 heading('PREFERENCES'),

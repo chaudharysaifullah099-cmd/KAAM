@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../auth/session.dart';
+import '../database/database_service.dart';
 import '../state/app_state.dart';
 import '../widgets/widgets.dart';
 import 'worker_sample_data.dart';
@@ -57,7 +58,6 @@ class _WorkerEditProfileScreenState extends State<WorkerEditProfileScreen> {
 
     if (nameError != null || cityError != null || skillsError) return;
 
-    // Firebase save will go here
     UserSession.saveProfile(
       name: name,
       city: city,
@@ -66,6 +66,7 @@ class _WorkerEditProfileScreenState extends State<WorkerEditProfileScreen> {
       workPreference: workPreference,
       role: 'worker',
     );
+    DatabaseService.instance.saveProfile();
     appState.markChanged();
 
     final messenger = ScaffoldMessenger.of(context);

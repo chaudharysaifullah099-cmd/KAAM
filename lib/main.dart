@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
 
 import 'auth/auth_service.dart';
+import 'database/database_service.dart';
+import 'database/firestore_database_service.dart';
 import 'firebase_options.dart';
 import 'theme/app_theme.dart';
 import 'theme/theme_controller.dart';
@@ -17,6 +19,9 @@ Future<void> main() async {
   await Firebase.initializeApp(
     options: DefaultFirebaseOptions.currentPlatform,
   );
+
+  DatabaseService.instance = FirestoreDatabaseService();
+  await DatabaseService.instance.initialize();
 
   await AuthService.instance.initialize();
 

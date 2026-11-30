@@ -145,6 +145,10 @@ const sampleTasks = <Map<String, String>>[
   },
 ];
 
-// The client's tasks. Shared by all screens until Firebase is connected.
+// Live copies loaded from Firestore. Sample values are used as the offline
+// fallback until the database is available.
 final List<Map<String, String>> myTasks =
-List<Map<String, String>>.from(sampleTasks);
+    List<Map<String, String>>.from(sampleTasks);
+
+final List<Map<String, String>> workerList =
+    List<Map<String, String>>.from(sampleWorkers);

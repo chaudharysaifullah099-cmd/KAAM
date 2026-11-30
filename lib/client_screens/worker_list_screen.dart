@@ -44,7 +44,7 @@ class _WorkersListScreenState extends State<WorkersListScreen> {
 
   List<Map<String, String>> get workers {
     final q = query.trim().toLowerCase();
-    return sampleWorkers.where((w) {
+    return workerList.where((w) {
       final matchCategory =
           widget.category == null || w['category'] == widget.category;
       final matchQuery = q.isEmpty ||

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../database/database_service.dart';
 import '../state/app_state.dart';
 import '../widgets/widgets.dart';
 import 'sample_data.dart';
@@ -35,14 +36,18 @@ class _LeaveReviewScreenState extends State<LeaveReviewScreen> {
       return;
     }
 
-    // Firebase save will go here
-    appState.reviews.add({
+    final review = <String, String>{
       'name': widget.workerName,
       'task': widget.taskTitle,
       'text': commentController.text.trim().isEmpty
           ? 'Great work, thank you!'
           : commentController.text.trim(),
       'rating': '$rating',
+    };
+    appState.reviews.add(review);
+    DatabaseService.instance.addReview(review);
+    DatabaseService.instance.updateTask(widget.taskTitle, {
+      'action': 'Reviewed',
     });
     for (final task in myTasks) {
       if (task['title'] == widget.taskTitle) task['action'] = 'Reviewed';

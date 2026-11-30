@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../client_screens/chat_screen.dart';
+import '../database/database_service.dart';
 import '../state/app_state.dart';
 import '../widgets/widgets.dart';
 import 'send_offer_screen.dart';
@@ -29,16 +30,17 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
 
     if (!mounted || result == null) return;
 
-    // Firebase save will go here
+    final job = <String, String>{
+      'title': task['title']!,
+      'status': 'Pending',
+      'price': result['price'] ?? task['price']!,
+      'client': task['client'] ?? 'Client',
+    };
     setState(() {
       appliedTasks.add(task['title']!);
-      myJobs.insert(0, {
-        'title': task['title']!,
-        'status': 'Pending',
-        'price': result['price'] ?? task['price']!,
-        'client': task['client'] ?? 'Client',
-      });
+      myJobs.insert(0, job);
     });
+    DatabaseService.instance.addJob(job);
 
     appState.addNotification(
       client: false,

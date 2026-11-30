@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../database/database_service.dart';
 import '../state/app_state.dart';
 import '../widgets/widgets.dart';
 
@@ -24,12 +25,12 @@ class _VerificationScreenState extends State<VerificationScreen> {
   };
 
   void request(String skill) {
-    // Firebase request will go here
     setState(() {
       skills[skill] = 'Pending';
       appState.verificationStatus = 'Pending';
       appState.markChanged();
     });
+    DatabaseService.instance.saveVerificationStatus('Pending');
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text('Verification requested for $skill')),
     );

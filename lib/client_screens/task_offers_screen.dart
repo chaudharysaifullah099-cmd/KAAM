@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../database/database_service.dart';
 import '../state/app_state.dart';
 import '../widgets/widgets.dart';
 import 'sample_data.dart';
@@ -33,12 +34,12 @@ class _TaskOffersScreenState extends State<TaskOffersScreen> {
 
   int? acceptedIndex;
 
-  int get count => widget.offerCount > sampleWorkers.length
-      ? sampleWorkers.length
+  int get count => widget.offerCount > workerList.length
+      ? workerList.length
       : widget.offerCount;
 
   Future<void> accept(int index) async {
-    final worker = sampleWorkers[index];
+    final worker = workerList[index];
     final ok = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -59,7 +60,12 @@ class _TaskOffersScreenState extends State<TaskOffersScreen> {
 
     if (ok != true || !mounted) return;
 
-    // Firebase update will go here
+    DatabaseService.instance.updateTask(widget.taskTitle, {
+      'status': 'In Progress',
+      'info': 'Rs. ${prices[index]} · Hired: ${worker['name']}',
+      'action': 'Open Chat',
+      'worker': worker['name'] ?? '',
+    });
     appState.addNotification(
       client: false,
       type: 'accepted',
@@ -85,7 +91,7 @@ class _TaskOffersScreenState extends State<TaskOffersScreen> {
   }
 
   Widget offerCard(int index) {
-    final worker = sampleWorkers[index];
+    final worker = workerList[index];
     final accepted = acceptedIndex == index;
 
     return Container(
