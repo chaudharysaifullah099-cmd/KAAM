@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../auth/auth_service.dart';
 import '../auth/session.dart';
+import '../database/database_service.dart';
 import '../authentication_screen/login_screen.dart';
 import '../authentication_screen/select_role_screen.dart';
 import '../widgets/widgets.dart';
@@ -89,6 +90,7 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
         name: user.displayName ?? name,
         email: user.email.isEmpty ? email : user.email,
       );
+      DatabaseService.instance.saveProfile();
       _goToRoleSelection();
     } on AuthFailure catch (e) {
       if (!mounted) return;
@@ -123,6 +125,7 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
         name: user.displayName ?? UserSession.nameFromEmail(user.email),
         email: user.email,
       );
+      DatabaseService.instance.saveProfile();
       _goToRoleSelection();
     } on AuthFailure catch (e) {
       if (!mounted) return;

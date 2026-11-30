@@ -145,6 +145,10 @@ const sampleOpenTasks = <Map<String, String>>[
   },
 ];
 
+// Open tasks are loaded from Firestore, with sample tasks as the fallback.
+final List<Map<String, String>> openTasks =
+    List<Map<String, String>>.from(sampleOpenTasks);
+
 // The worker's own jobs (offers sent, active and finished).
 const sampleJobs = <Map<String, String>>[
   {
@@ -192,7 +196,7 @@ sampleJobs.map((j) => Map<String, String>.from(j)).toList();
 // Titles of the tasks this worker already sent an offer for.
 final Set<String> appliedTasks = {};
 
-final earnings = <Map<String, String>>[
+final List<Map<String, String>> earnings = <Map<String, String>>[
   {
     'title': 'Restaurant Poster',
     'date': '12 Oct 2026',

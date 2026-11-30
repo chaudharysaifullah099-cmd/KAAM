@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../auth/session.dart';
+import '../database/database_service.dart';
 import '../widgets/widgets.dart';
 import 'sample_data.dart';
 
@@ -38,8 +39,8 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
 
     if (nameError != null || cityError != null) return;
 
-    // Firebase save will go here
     UserSession.saveProfile(name: name, city: city, bio: bioController.text.trim());
+    DatabaseService.instance.saveProfile();
     final messenger = ScaffoldMessenger.of(context);
     Navigator.pop(context);
     messenger.showSnackBar(const SnackBar(content: Text('Profile updated')));

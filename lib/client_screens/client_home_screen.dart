@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../auth/session.dart';
+import '../database/database_service.dart';
 import '../state/app_state.dart';
 import '../widgets/widgets.dart';
 import 'client_drawer.dart';
@@ -55,18 +56,16 @@ class _ClientHomeScreenState extends State<ClientHomeScreen> {
 
     final budget = (result['budget'] ?? '').trim();
     final info = budget.isEmpty ? 'Just posted' : 'Rs. $budget · no offers';
+    final task = <String, String>{
+      ...result,
+      'title': result['title'] ?? 'Untitled task',
+      'status': 'Open',
+      'info': info,
+      'action': 'View Offers',
+    };
 
-    setState(() {
-      tasks.insert(
-        0,
-        {
-          'title': result['title'] ?? 'Untitled task',
-          'status': 'Open',
-          'info': info,
-          'action': 'View Offers',
-        },
-      );
-    });
+    setState(() => tasks.insert(0, task));
+    DatabaseService.instance.addTask(task);
     appState.markChanged();
 
     ScaffoldMessenger.of(context).showSnackBar(
@@ -263,7 +262,7 @@ class _ClientHomeScreenState extends State<ClientHomeScreen> {
                       const WorkersListScreen(title: 'Recommended Workers')),
                 ),
                 const SizedBox(height: 12),
-                ...sampleWorkers.take(2).map((w) => WorkerCard(worker: w)),
+                ...workerList.take(2).map((w) => WorkerCard(worker: w)),
               ],
             ),
           ),

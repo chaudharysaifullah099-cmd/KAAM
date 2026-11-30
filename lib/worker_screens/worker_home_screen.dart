@@ -249,7 +249,7 @@ class _WorkerHomeScreenState extends State<WorkerHomeScreen> {
                 AnimatedBuilder(
                   animation: appState,
                   builder: (context, _) => Column(
-                    children: sampleOpenTasks
+                    children: openTasks
                         .take(3)
                         .map((t) => WorkerTaskCard(task: t))
                         .toList(),

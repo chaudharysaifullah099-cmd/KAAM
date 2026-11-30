@@ -52,7 +52,7 @@ class _BrowseTasksScreenState extends State<BrowseTasksScreen> {
   List<Map<String, String>> get visibleTasks {
     final query = searchController.text.trim().toLowerCase();
 
-    return sampleOpenTasks.where((task) {
+    return openTasks.where((task) {
       if (category != null && task['category'] != category) return false;
       if (mode != null && task['mode'] != mode) return false;
       if (query.isEmpty) return true;

@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart';
 
+import '../database/database_service.dart';
+
 /// In-memory stand-in for the backend. Screens read and write through this
 /// single object so an action on one screen is visible on every other screen.
 final AppState appState = AppState();
@@ -44,6 +46,12 @@ class AppState extends ChangeNotifier {
       ...extra,
     };
     (client ? clientNotifications : workerNotifications).insert(0, item);
+    DatabaseService.instance.addNotification(
+      client: client,
+      type: type,
+      title: title,
+      extra: extra,
+    );
     markChanged();
   }
 

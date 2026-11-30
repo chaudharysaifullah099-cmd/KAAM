@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../auth/app_router.dart';
 import '../auth/session.dart';
+import '../database/database_service.dart';
 import '../profile_screens/setup_profile_screen.dart';
 import '../widgets/widgets.dart';
 
@@ -52,6 +53,7 @@ class _SelectRoleScreenState extends State<SelectRoleScreen> {
 
   void continueToHome() {
     UserSession.saveProfile(role: role);
+    DatabaseService.instance.saveProfile();
     Navigator.pushAndRemoveUntil(
       context,
       MaterialPageRoute(

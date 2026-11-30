@@ -59,9 +59,9 @@ class WorkerNotificationsScreen extends StatelessWidget {
     Widget screen;
     switch (item['type']) {
       case 'task':
-        final task = sampleOpenTasks.firstWhere(
+        final task = openTasks.firstWhere(
           (t) => t['title'] == item['target'],
-          orElse: () => sampleOpenTasks.first,
+          orElse: () => openTasks.first,
         );
         screen = TaskDetailsScreen(task: task);
         break;

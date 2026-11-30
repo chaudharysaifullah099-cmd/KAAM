@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../auth/app_router.dart';
 import '../auth/session.dart';
+import '../database/database_service.dart';
 import '../state/app_state.dart';
 import '../widgets/widgets.dart';
 
@@ -51,7 +52,6 @@ class _SetupProfileScreenState extends State<SetupProfileScreen> {
 
     if (nameError != null || cityError != null || skillsError) return;
 
-    // Firebase save will go here
     UserSession.saveProfile(
       name: name,
       city: city,
@@ -60,11 +60,13 @@ class _SetupProfileScreenState extends State<SetupProfileScreen> {
       workPreference: workPreference,
       role: widget.role,
     );
+    DatabaseService.instance.saveProfile();
     _goHome();
   }
 
   void skip() {
     UserSession.saveProfile(role: widget.role);
+    DatabaseService.instance.saveProfile();
     _goHome();
   }
 

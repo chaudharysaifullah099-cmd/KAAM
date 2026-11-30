@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../database/database_service.dart';
 import '../state/app_state.dart';
 import '../widgets/widgets.dart';
 import 'sample_data.dart';
@@ -22,8 +23,9 @@ class _ChatScreenState extends State<ChatScreen> {
 
   // 'me' is the signed in user, 'them' is the other person. Shared so a
   // conversation is still there when the screen is opened again.
-  List<Map<String, String>> get messages =>
-      appState.chat('$widget.name|${widget.subtitle}');
+  String get chatKey => '$widget.name|${widget.subtitle}';
+
+  List<Map<String, String>> get messages => appState.chat(chatKey);
 
   @override
   void dispose() {
@@ -36,8 +38,9 @@ class _ChatScreenState extends State<ChatScreen> {
     final text = controller.text.trim();
     if (text.isEmpty) return;
 
-    // Firebase send will go here
-    setState(() => messages.add({'from': 'me', 'text': text}));
+    final message = <String, String>{'from': 'me', 'text': text};
+    setState(() => messages.add(message));
+    DatabaseService.instance.addChatMessage(chatKey, message);
     appState.markChanged();
     controller.clear();
 
