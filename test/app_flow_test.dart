@@ -76,6 +76,13 @@ void main() {
     await tester.enterText(find.byType(TextField).at(3), 'secret123');
     await tester.tap(find.text('Create Account'));
     await tester.pumpAndSettle();
+    // Navigation change: after creating an account, return to Login and sign
+    // in manually.
+    expect(find.byType(LoginScreen), findsOneWidget);
+    await tester.enterText(find.byType(TextField).at(0), 'ali@example.com');
+    await tester.enterText(find.byType(TextField).at(1), 'secret123');
+    await tester.tap(find.text('Log In'));
+    await tester.pumpAndSettle();
     expect(find.byType(SelectRoleScreen), findsOneWidget);
     await tester.tap(find.text('Worker'));
     await tester.pumpAndSettle();
@@ -109,6 +116,13 @@ void main() {
     await tester.enterText(find.byType(TextField).at(2), 'secret123');
     await tester.enterText(find.byType(TextField).at(3), 'secret123');
     await tester.tap(find.text('Create Account'));
+    await tester.pumpAndSettle();
+    // Navigation change: after creating an account, return to Login and sign
+    // in manually.
+    expect(find.byType(LoginScreen), findsOneWidget);
+    await tester.enterText(find.byType(TextField).at(0), 'ayesha@example.com');
+    await tester.enterText(find.byType(TextField).at(1), 'secret123');
+    await tester.tap(find.text('Log In'));
     await tester.pumpAndSettle();
     expect(find.byType(SelectRoleScreen), findsOneWidget);
     await tester.tap(find.text('Continue'));

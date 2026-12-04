@@ -9,7 +9,11 @@ import '../authentication_screen/select_role_screen.dart';
 import '../widgets/widgets.dart';
 
 class LoginScreen extends StatefulWidget {
-  const LoginScreen({super.key});
+  const LoginScreen({super.key, this.newUserAfterLogin = false});
+
+  /// When true (e.g. user just came back from Create Account), role selection
+  /// uses `newUser: true` so the "Set Up Profile" step is shown for new users.
+  final bool newUserAfterLogin;
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
@@ -118,7 +122,9 @@ class _LoginScreenState extends State<LoginScreen> {
   void _goToRoleSelection() {
     Navigator.pushAndRemoveUntil(
       context,
-      MaterialPageRoute(builder: (_) => const SelectRoleScreen()),
+      MaterialPageRoute(
+        builder: (_) => SelectRoleScreen(newUser: widget.newUserAfterLogin),
+      ),
       (route) => false,
     );
   }
