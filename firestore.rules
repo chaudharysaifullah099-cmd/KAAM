@@ -2,36 +2,128 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
+
+    // ---------- Helpers ----------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    // =====================================================================
+    // PRIVATE USER PROFILES
+    // users/{uid} : readable/writable ONLY by the owning authenticated user.
+    // =====================================================================
     match /users/{userId} {
-      allow read, write: if request.auth != null && request.auth.uid == userId;
+      allow read:   if isOwner(userId);
+      allow create: if isOwner(userId);
+      allow update: if isOwner(userId);
+      allow delete: if isOwner(userId);
     }
 
-    match /notifications/{userId}/{document=**} {
-      allow read, write: if request.auth != null && request.auth.uid == userId;
+    // =====================================================================
+    // PRIVATE NOTIFICATIONS  (notifications/{uid}/items/{id} + any nested)
+    // readable/writable ONLY by the owning authenticated user.
+    // =====================================================================
+    match /notifications/{userId} {
+      allow read, write: if isOwner(userId);
+      match /{document=**} {
+        allow read, write: if isOwner(userId);
+      }
     }
 
+    // =====================================================================
+    // SHARED TASKS  (tasks/{taskId})
+    //   kind == 'open'   : public task board visible to signed-in users
+    //   kind == 'client' : posted by an owner
+    // read   : any signed-in user
+    // create : signed-in AND ownerId == your uid
+    // update/delete : only the owning signed-in user; ownership can't be
+    //                 reassigned
+    // =====================================================================
     match /tasks/{taskId} {
-      allow read, write: if request.auth != null;
+      allow read: if isSignedIn();
+      allow create: if isSignedIn()
+                    && request.resource.data.ownerId == request.auth.uid;
+      allow update: if isSignedIn()
+                    && resource.data.ownerId == request.auth.uid
+                    && request.resource.data.ownerId == resource.data.ownerId;
+      allow delete: if isSignedIn()
+                    && resource.data.ownerId == request.auth.uid;
     }
 
+    // =====================================================================
+    // JOBS  (jobs/{jobId})  : work a worker applied to / created
+    // read   : any signed-in user
+    // create : signed-in AND ownerId == your uid
+    // update/delete : only the owning signed-in user
+    // =====================================================================
     match /jobs/{jobId} {
-      allow read, write: if request.auth != null;
+      allow read: if isSignedIn();
+      allow create: if isSignedIn()
+                    && request.resource.data.ownerId == request.auth.uid;
+      allow update: if isSignedIn()
+                    && resource.data.ownerId == request.auth.uid
+                    && request.resource.data.ownerId == resource.data.ownerId;
+      allow delete: if isSignedIn()
+                    && resource.data.ownerId == request.auth.uid;
     }
 
-    match /earnings/{earningId} {
-      allow read, write: if request.auth != null;
-    }
-
+    // =====================================================================
+    // WORKERS  (workers/{workerId})  : worker directory
+    // read   : any signed-in user
+    // write  : only your own profile doc; workerId == your uid
+    // =====================================================================
     match /workers/{workerId} {
-      allow read, write: if request.auth != null;
+      allow read: if isSignedIn();
+      allow write: if isOwner(workerId);
     }
 
+    // =====================================================================
+    // EARNINGS  (earnings/{earningId})  : PRIVATE per-worker income
+    // read/create/update/delete : only your own records (ownerId == uid)
+    // =====================================================================
+    match /earnings/{earningId} {
+      allow read: if isSignedIn()
+                  && resource.data.ownerId == request.auth.uid;
+      allow create: if isSignedIn()
+                    && request.resource.data.ownerId == request.auth.uid;
+      allow update: if isSignedIn()
+                    && resource.data.ownerId == request.auth.uid
+                    && request.resource.data.ownerId == resource.data.ownerId;
+      allow delete: if isSignedIn()
+                    && resource.data.ownerId == request.auth.uid;
+    }
+
+    // =====================================================================
+    // REVIEWS  (reviews/{reviewId})  : published feedback
+    // read   : any signed-in user
+    // create : signed-in AND authorId == your uid
+    // update/delete : disabled (immutable reviews)
+    // =====================================================================
     match /reviews/{reviewId} {
-      allow read, write: if request.auth != null;
+      allow read: if isSignedIn();
+      allow create: if isSignedIn()
+                    && request.resource.data.authorId == request.auth.uid;
+      allow update, delete: if false;
     }
 
-    match /chats/{chatId}/{document=**} {
-      allow read, write: if request.auth != null;
+    // =====================================================================
+    // CHATS  (chats/{chatId} + nested .../messages/{messageId})
+    // The app does not store participant UIDs in the chat document, so access
+    // requires an authenticated user. Reads/writes are NOT public and
+    // unauthenticated access is denied. (If you add a `participants` array
+    // field to chat docs you can further restrict to members; see notes.)
+    // =====================================================================
+    match /chats/{chatId} {
+      allow read, write: if isSignedIn();
+      match /{document=**} {
+        allow read, write: if isSignedIn();
+      }
     }
+
+    // ---------- Deny everything else by default ----------
+    // (Firestore denies any path not matched above.)
   }
 }

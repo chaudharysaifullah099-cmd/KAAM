@@ -91,7 +91,9 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
         email: user.email.isEmpty ? email : user.email,
       );
       DatabaseService.instance.saveProfile();
-      _goToRoleSelection();
+      // Navigation change: after successfully creating an account, return to
+      // Login so the user signs in manually.
+      _goToLogin();
     } on AuthFailure catch (e) {
       if (!mounted) return;
       setState(() {
@@ -138,10 +140,20 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
     }
   }
 
+  /// Used by Continue with Google on this screen: role selection for new users.
   void _goToRoleSelection() {
     Navigator.pushReplacement(
       context,
       MaterialPageRoute(builder: (_) => const SelectRoleScreen(newUser: true)),
+    );
+  }
+
+  /// After creating an account with email, return to Login (user signs in
+  /// manually); once signed in, new-user role + profile setup still happens.
+  void _goToLogin() {
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(builder: (_) => const LoginScreen(newUserAfterLogin: true)),
     );
   }
 
