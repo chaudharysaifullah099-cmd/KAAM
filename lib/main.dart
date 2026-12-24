@@ -1,11 +1,13 @@
 
 import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
 
 import 'auth/auth_service.dart';
 import 'database/database_service.dart';
 import 'database/firestore_database_service.dart';
 import 'firebase_options.dart';
+import 'notifications/push_notification_service.dart';
 import 'theme/app_theme.dart';
 import 'theme/theme_controller.dart';
 import 'welcome_screens/get_started_screen.dart';
@@ -26,6 +28,9 @@ Future<void> main() async {
     options: DefaultFirebaseOptions.currentPlatform,
   );
 
+  // FCM background handler (no-op until device/FCM is fully configured).
+  FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
+
   // Initialize Google Sign-In BEFORE anything that needs an authenticated user.
   await AuthService.instance.initialize();
 
@@ -37,6 +42,9 @@ Future<void> main() async {
   // Only reached after Firebase.initializeApp; Firestore ops additionally wait
   // for an authenticated user inside FirestoreDatabaseService.
   await databaseService.initialize();
+
+  // Best-effort FCM setup; does not block app startup.
+  await PushNotificationService.instance.initialize();
 
   runApp(const KaamApp());
 }

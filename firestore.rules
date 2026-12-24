@@ -126,17 +126,28 @@ service cloud.firestore {
     // =====================================================================
     // OFFERS  (offers/{offerId}) : worker offers on a task
     // read   : task owner or the worker who created the offer
-    // create : signed-in worker; workerId must be own uid
-    // update/delete : only the offer owner (worker)
+    // create : signed-in worker; workerId must be own uid; cannot offer on own task
+    // update : task owner can update offer status (accept/reject) for their task;
+    //          worker can update/delete their own offer
+    // delete : worker can delete own offer; task owner can delete offers for their task
     // =====================================================================
     match /offers/{offerId} {
       allow read: if isSignedIn()
                   && (resource.data.workerId == request.auth.uid
                       || resource.data.taskOwnerId == request.auth.uid);
       allow create: if isSignedIn()
-                    && request.resource.data.workerId == request.auth.uid;
-      allow update, delete: if isSignedIn()
-                            && resource.data.workerId == request.auth.uid;
+                    && request.resource.data.workerId == request.auth.uid
+                    && request.resource.data.taskOwnerId != request.auth.uid;
+      allow update: if isSignedIn()
+                    && (
+                      resource.data.workerId == request.auth.uid
+                      || (resource.data.taskOwnerId == request.auth.uid
+                          && request.resource.data.taskOwnerId == resource.data.taskOwnerId
+                          && request.resource.data.workerId == resource.data.workerId)
+                    );
+      allow delete: if isSignedIn()
+                    && (resource.data.workerId == request.auth.uid
+                        || resource.data.taskOwnerId == request.auth.uid);
     }
 
     // =====================================================================
