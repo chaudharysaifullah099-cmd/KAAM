@@ -1,7 +1,9 @@
-﻿import 'package:flutter/material.dart';
+﻿import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 
 import '../authentication_screen/create_account_screen.dart';
 import '../authentication_screen/login_screen.dart';
+import '../dev/firebase_collection_init_screen.dart';
 import '../widgets/widgets.dart';
 
 class GetStartedScreen extends StatefulWidget {
@@ -73,7 +75,17 @@ class _GetStartedScreenState extends State<GetStartedScreen> {
               padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
               child: Row(
                 children: [
-                  const KaamLogo(size: 36),
+                  GestureDetector(
+                    onLongPress: kDebugMode
+                        ? () {
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(builder: (_) => const FirebaseCollectionInitScreen()),
+                            );
+                          }
+                        : null,
+                    child: const KaamLogo(size: 36),
+                  ),
                   const SizedBox(width: 10),
                   Text('KAAM', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: kDark)),
                   const Spacer(),
