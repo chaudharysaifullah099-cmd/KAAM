@@ -106,8 +106,26 @@ class FirestoreDatabaseService implements DatabaseService {
   /// Each step runs in its own [_run]; one failing step cannot block the rest.
   Future<void> _loadForUser(User user) async {
     await _run(() => _ensureUserDocument(user));
+    await _run(() => _ensureUserCollections(user));
     await loadSharedData();
     await syncCurrentUser();
+  }
+
+  /// Ensures user-owned container docs exist so required user-specific
+  /// Firestore paths are initialized for authenticated users (idempotent).
+  /// No fake domain records are created.
+  Future<void> _ensureUserCollections(User user) async {
+    final uid = user.uid;
+    // Notifications container doc (subcollection items created on real events).
+    final notifRef = _db.collection('notifications').doc(uid);
+    final notifSnap = await notifRef.get();
+    if (!notifSnap.exists) {
+      await notifRef.set({
+        'ownerId': uid,
+        'createdAt': DateTime.now().millisecondsSinceEpoch,
+        'type': 'container',
+      }, SetOptions(merge: true));
+    }
   }
 
   Future<void> dispose() async {
