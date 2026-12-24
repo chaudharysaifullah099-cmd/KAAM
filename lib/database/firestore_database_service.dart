@@ -199,7 +199,12 @@ class FirestoreDatabaseService implements DatabaseService {
       final item = stringMap(data['data']);
       if (item.isEmpty) continue;
       final owner = data['ownerId'] as String?;
-      final visible = owner == null || owner == 'sample' || owner == uid;
+      // Keep ownerId in the map for UI checks (self-offer prevention, ownership).
+      if (owner != null && owner.isNotEmpty) {
+        item['ownerId'] = owner;
+      }
+      item['docId'] = doc.id;
+      final visible = owner == uid;
       if (data['kind'] == 'open') {
         open.add(item);
       } else if (visible) {
@@ -207,7 +212,12 @@ class FirestoreDatabaseService implements DatabaseService {
       }
     }
 
-    if (client.isNotEmpty) {
+    // For authenticated users, show only their own client tasks (or empty).
+    if (uid != null) {
+      myTasks
+        ..clear()
+        ..addAll(client);
+    } else if (client.isNotEmpty) {
       myTasks
         ..clear()
         ..addAll(client);
@@ -485,6 +495,7 @@ class FirestoreDatabaseService implements DatabaseService {
             'mode': task['workType'] ?? 'Remote',
             'km': '',
             'client': UserSession.name.isEmpty ? 'Client' : UserSession.name,
+            'ownerId': uid,
             'posted': 'Just now',
             'description': task['description'] ?? '',
           },
@@ -624,4 +635,129 @@ class FirestoreDatabaseService implements DatabaseService {
           'createdAt': DateTime.now().millisecondsSinceEpoch,
         });
       });
+
+  @override
+  Future<void> deleteTask(String title) => _run(() async {
+        final uid = _uid;
+        if (uid == null) return;
+        final snapshot =
+            await _db.collection('tasks').where('title', isEqualTo: title).get();
+        final batch = _db.batch();
+        for (final doc in snapshot.docs) {
+          if (doc.data()['ownerId'] != uid) continue;
+          batch.delete(doc.reference);
+        }
+        await batch.commit();
+      });
+
+  @override
+  Future<void> addOffer(Map<String, String> offer) => _run(() async {
+        final uid = _uid;
+        if (uid == null) return;
+        // Prevent duplicate offer by same worker for same task.
+        final existing = await _db
+            .collection('offers')
+            .where('taskTitle', isEqualTo: offer['taskTitle'] ?? '')
+            .get();
+        final already = existing.docs.any((d) => d.data()['workerId'] == uid);
+        if (already) return;
+        await _db.collection('offers').add({
+          'taskTitle': offer['taskTitle'] ?? '',
+          'taskOwnerId': offer['taskOwnerId'] ?? '',
+          'workerId': uid,
+          'workerName': offer['workerName'] ?? '',
+          'price': offer['price'] ?? '',
+          'message': offer['message'] ?? '',
+          'status': 'Pending',
+          'createdAt': DateTime.now().millisecondsSinceEpoch,
+        });
+      });
+
+  @override
+  Future<List<Map<String, String>>> getOffersForTask(String taskTitle) async {
+    final uid = _uid;
+    if (uid == null) return [];
+    try {
+      final snapshot = await _db
+          .collection('offers')
+          .where('taskTitle', isEqualTo: taskTitle)
+          .get();
+      final items = <Map<String, String>>[];
+      for (final doc in snapshot.docs) {
+        final data = doc.data();
+        // Only task owner should see offers in UI; rules should also enforce.
+        if (data['taskOwnerId'] != uid) continue;
+        items.add({
+          'id': doc.id,
+          'taskTitle': (data['taskTitle'] ?? '').toString(),
+          'taskOwnerId': (data['taskOwnerId'] ?? '').toString(),
+          'workerId': (data['workerId'] ?? '').toString(),
+          'workerName': (data['workerName'] ?? '').toString(),
+          'price': (data['price'] ?? '').toString(),
+          'message': (data['message'] ?? '').toString(),
+          'status': (data['status'] ?? 'Pending').toString(),
+        });
+      }
+      return items;
+    } catch (e, stack) {
+      _report(e, stack);
+      return [];
+    }
+  }
+
+  String _savedJobDocId(String title) => Uri.encodeComponent('${_uid ?? ''}_$title');
+
+  @override
+  Future<void> saveJob(Map<String, String> job) => _run(() async {
+        final uid = _uid;
+        if (uid == null) return;
+        final title = job['title'] ?? '';
+        if (title.isEmpty) return;
+        await _db.collection('savedJobs').doc(_savedJobDocId(title)).set({
+          'ownerId': uid,
+          'title': title,
+          'data': job,
+          'createdAt': DateTime.now().millisecondsSinceEpoch,
+        }, SetOptions(merge: true));
+      });
+
+  @override
+  Future<void> removeSavedJob(String title) => _run(() async {
+        final uid = _uid;
+        if (uid == null) return;
+        await _db.collection('savedJobs').doc(_savedJobDocId(title)).delete();
+      });
+
+  @override
+  Future<List<Map<String, String>>> getSavedJobs() async {
+    final uid = _uid;
+    if (uid == null) return [];
+    try {
+      final snapshot = await _db
+          .collection('savedJobs')
+          .where('ownerId', isEqualTo: uid)
+          .get();
+      final items = <Map<String, String>>[];
+      for (final doc in snapshot.docs) {
+        final data = stringMap(doc.data()['data']);
+        if (data.isNotEmpty) items.add(data);
+      }
+      return items;
+    } catch (e, stack) {
+      _report(e, stack);
+      return [];
+    }
+  }
+
+  @override
+  Future<bool> isJobSaved(String title) async {
+    final uid = _uid;
+    if (uid == null) return false;
+    try {
+      final doc = await _db.collection('savedJobs').doc(_savedJobDocId(title)).get();
+      return doc.exists;
+    } catch (_) {
+      return false;
+    }
+  }
 }

@@ -46,6 +46,9 @@ class AppTextField extends StatefulWidget {
   final List<TextInputFormatter>? inputFormatters;
   final bool onlyAlphabets;
   final bool alphanumeric;
+  final bool autocorrect;
+  final bool enableSuggestions;
+  final Iterable<String>? autofillHints;
 
   const AppTextField({
     super.key,
@@ -61,6 +64,9 @@ class AppTextField extends StatefulWidget {
     this.inputFormatters,
     this.onlyAlphabets = false,
     this.alphanumeric = false,
+    this.autocorrect = true,
+    this.enableSuggestions = true,
+    this.autofillHints,
   });
 
   @override
@@ -117,6 +123,9 @@ class _AppTextFieldState extends State<AppTextField> {
           keyboardType: widget.keyboardType,
           onChanged: widget.onChanged,
           inputFormatters: formatters.isEmpty ? null : formatters,
+          autocorrect: widget.autocorrect,
+          enableSuggestions: widget.enableSuggestions,
+          autofillHints: widget.autofillHints,
           style: TextStyle(fontSize: 13, color: kDark),
           decoration: InputDecoration(
             hintText: widget.hint,

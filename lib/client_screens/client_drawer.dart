@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
 
 import '../auth/session.dart';
+import '../database/database_service.dart';
 import '../widgets/widgets.dart';
 import '../worker_screens/worker_home_screen.dart';
+import 'admin_dashboard_screen.dart';
 import 'client_home_screen.dart';
 import 'client_profile_screen.dart';
 import 'my_task_screen.dart';
 import 'notification_screen.dart';
+import 'payments_screen.dart';
 import 'sample_data.dart';
 import 'settings_screen.dart';
 
@@ -134,6 +137,24 @@ class ClientDrawer extends StatelessWidget {
                   ),
                   item(
                     context,
+                    Icons.payments_outlined,
+                    'Payments',
+                        (nav) => nav.push(
+                      MaterialPageRoute(
+                          builder: (_) => const PaymentsScreen()),
+                    ),
+                  ),
+                  item(
+                    context,
+                    Icons.admin_panel_settings_outlined,
+                    'Admin Dashboard',
+                        (nav) => nav.push(
+                      MaterialPageRoute(
+                          builder: (_) => const AdminDashboardScreen()),
+                    ),
+                  ),
+                  item(
+                    context,
                     Icons.settings_outlined,
                     'Settings',
                         (nav) => nav.push(
@@ -147,6 +168,7 @@ class ClientDrawer extends StatelessWidget {
                     'Switch to Worker',
                     (nav) {
                       UserSession.saveProfile(role: 'worker');
+                      DatabaseService.instance.saveProfile();
                       nav.pushAndRemoveUntil(
                         MaterialPageRoute(
                             builder: (_) => const WorkerHomeScreen()),

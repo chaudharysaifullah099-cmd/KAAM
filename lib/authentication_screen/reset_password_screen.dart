@@ -125,6 +125,9 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
                 icon: Icons.mail_outline,
                 controller: emailController,
                 keyboardType: TextInputType.emailAddress,
+                autocorrect: false,
+                enableSuggestions: false,
+                autofillHints: const <String>[],
                 onChanged: (_) => setState(() {
                   status = '';
                   statusMessage = '';

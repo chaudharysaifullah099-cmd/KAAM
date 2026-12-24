@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../state/app_state.dart';
 import '../widgets/widgets.dart';
 import 'sample_data.dart';
 import 'task_card.dart';
@@ -26,42 +27,46 @@ class _MyTasksScreenState extends State<MyTasksScreen> {
   @override
   Widget build(BuildContext context) {
     KaamThemeScope.watch(context);
-    final tasks = visibleTasks;
-
     return Scaffold(
       backgroundColor: kSurface,
       appBar: kaamAppBar('My Tasks'),
       body: SafeArea(
         child: SingleChildScrollView(
           child: ResponsiveWrapper(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: filters.map((f) {
-                    return SelectChip(
-                      label: f,
-                      selected: filter == f,
-                      onTap: () => setState(() => filter = f),
-                    );
-                  }).toList(),
-                ),
-                const SizedBox(height: 16),
-                if (tasks.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 40),
-                    child: Center(
-                      child: Text(
-                        'No tasks here yet',
-                        style: TextStyle(fontSize: 13, color: kGrey),
-                      ),
+            child: AnimatedBuilder(
+              animation: appState,
+              builder: (context, _) {
+                final tasks = visibleTasks;
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: filters.map((f) {
+                        return SelectChip(
+                          label: f,
+                          selected: filter == f,
+                          onTap: () => setState(() => filter = f),
+                        );
+                      }).toList(),
                     ),
-                  )
-                else
-                  ...tasks.map((t) => TaskCard(task: t)),
-              ],
+                    const SizedBox(height: 16),
+                    if (tasks.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 40),
+                        child: Center(
+                          child: Text(
+                            'No tasks here yet',
+                            style: TextStyle(fontSize: 13, color: kGrey),
+                          ),
+                        ),
+                      )
+                    else
+                      ...tasks.map((t) => TaskCard(task: t)),
+                  ],
+                );
+              },
             ),
           ),
         ),

@@ -1,5 +1,6 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 
+import '../state/app_state.dart';
 import '../widgets/widgets.dart';
 import 'worker_sample_data.dart';
 import 'worker_task_card.dart';
@@ -26,6 +27,15 @@ class _BrowseTasksScreenState extends State<BrowseTasksScreen> {
 
   late String? category = widget.category;
   late String? mode = widget.mode;
+  bool skillMatchOnly = false;
+
+  static const filterCategories = [
+    'All',
+    'Technology',
+    'Design & Creative',
+    'Home Services',
+    'Marketing',
+  ];
 
   @override
   void dispose() {
@@ -49,12 +59,35 @@ class _BrowseTasksScreenState extends State<BrowseTasksScreen> {
     }
   }
 
+  String _groupForTask(Map<String, String> task) {
+    final raw = '${task['category'] ?? ''} ${task['title'] ?? ''}'.toLowerCase();
+    if (raw.contains('market')) return 'Marketing';
+    if (raw.contains('clean') || raw.contains('repair') || raw.contains('home') || raw.contains('install') || raw.contains('plumb') || raw.contains('electric')) {
+      return 'Home Services';
+    }
+    if (raw.contains('design') || raw.contains('logo') || raw.contains('ui') || raw.contains('ux') || raw.contains('video') || raw.contains('poster') || raw.contains('graphic') || raw.contains('writing') || raw.contains('content')) {
+      return 'Design & Creative';
+    }
+    if (raw.contains('web') || raw.contains('app') || raw.contains('software') || raw.contains('it') || raw.contains('laptop') || raw.contains('tech') || raw.contains('data')) {
+      return 'Technology';
+    }
+    return 'Design & Creative';
+  }
+
+  bool _matchesSkill(Map<String, String> task) {
+    final skills = workerSkills.map((s) => s.toLowerCase()).toList();
+    if (skills.isEmpty) return true;
+    final hay = '${task['title'] ?? ''} ${task['category'] ?? ''} ${task['description'] ?? ''}'.toLowerCase();
+    return skills.any((s) => hay.contains(s.toLowerCase().split(' ').first));
+  }
+
   List<Map<String, String>> get visibleTasks {
     final query = searchController.text.trim().toLowerCase();
 
     return openTasks.where((task) {
-      if (category != null && task['category'] != category) return false;
+      if (category != null && category != 'All' && _groupForTask(task) != category) return false;
       if (mode != null && task['mode'] != mode) return false;
+      if (skillMatchOnly && !_matchesSkill(task)) return false;
       if (query.isEmpty) return true;
 
       final searchable = [
@@ -62,6 +95,7 @@ class _BrowseTasksScreenState extends State<BrowseTasksScreen> {
         task['category'] ?? '',
         task['description'] ?? '',
         task['client'] ?? '',
+        task['where'] ?? '',
       ].join(' ').toLowerCase();
 
       return searchable.contains(query);
@@ -71,19 +105,21 @@ class _BrowseTasksScreenState extends State<BrowseTasksScreen> {
   @override
   Widget build(BuildContext context) {
     KaamThemeScope.watch(context);
-    final tasks = visibleTasks;
-
     return Scaffold(
       backgroundColor: kSurface,
       appBar: kaamAppBar('Browse Tasks'),
       body: SafeArea(
         child: SingleChildScrollView(
           child: ResponsiveWrapper(
-            child: Column(
+            child: AnimatedBuilder(
+              animation: appState,
+              builder: (context, _) {
+                final tasks = visibleTasks;
+                return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 SearchBox(
-                  hint: 'Search tasks by skill or keyword',
+                  hint: 'Search jobs by title or description',
                   controller: searchController,
                   onChanged: (_) => setState(() {}),
                   onSubmitted: (_) => setState(() {}),
@@ -92,12 +128,13 @@ class _BrowseTasksScreenState extends State<BrowseTasksScreen> {
                 Wrap(
                   spacing: 8,
                   runSpacing: 8,
-                  children: taskCategories.map((c) {
+                  children: filterCategories.map((c) {
+                    final selected = (category ?? 'All') == c;
                     return SelectChip(
                       label: c,
-                      selected: category == c,
+                      selected: selected,
                       onTap: () => setState(() {
-                        category = category == c ? null : c;
+                        category = c == 'All' ? null : c;
                       }),
                     );
                   }).toList(),
@@ -116,11 +153,33 @@ class _BrowseTasksScreenState extends State<BrowseTasksScreen> {
                     );
                   }).toList(),
                 ),
-                const SizedBox(height: 20),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: SelectChip(
+                        label: 'Match my skills',
+                        selected: skillMatchOnly,
+                        onTap: () => setState(() => skillMatchOnly = !skillMatchOnly),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    TextButton(
+                      onPressed: () => setState(() {
+                        category = null;
+                        mode = null;
+                        skillMatchOnly = false;
+                        searchController.clear();
+                      }),
+                      child: const Text('Show all jobs', style: TextStyle(color: kGreen, fontWeight: FontWeight.w600)),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
                 SectionHeader(
                   title: tasks.length == 1
-                      ? '${tasks.length} task found'
-                      : '${tasks.length} tasks found',
+                      ? '${tasks.length} job found'
+                      : '${tasks.length} jobs found',
                 ),
                 const SizedBox(height: 12),
                 if (tasks.isEmpty)
@@ -128,7 +187,7 @@ class _BrowseTasksScreenState extends State<BrowseTasksScreen> {
                     padding: const EdgeInsets.only(top: 40),
                     child: Center(
                       child: Text(
-                        'No tasks match your search',
+                        'No jobs match your search',
                         style: TextStyle(fontSize: 13, color: kGrey),
                       ),
                     ),
@@ -136,6 +195,8 @@ class _BrowseTasksScreenState extends State<BrowseTasksScreen> {
                 else
                   ...tasks.map((t) => WorkerTaskCard(task: t)),
               ],
+            );
+              },
             ),
           ),
         ),
