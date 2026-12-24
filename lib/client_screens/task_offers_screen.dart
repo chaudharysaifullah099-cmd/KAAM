@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 
 import '../database/database_service.dart';
 import '../state/app_state.dart';
@@ -21,30 +21,34 @@ class TaskOffersScreen extends StatefulWidget {
 }
 
 class _TaskOffersScreenState extends State<TaskOffersScreen> {
-  // Sample offers. These will come from Firebase later.
-  final prices = ['3,800', '4,000', '3,500', '4,200', '3,900', '4,100'];
-  final messages = [
-    'I can start today and finish in two days.',
-    'I have done similar work before. Happy to share samples.',
-    'I can deliver quickly and make changes if needed.',
-    'Available right now. Let me know the details.',
-    'I will complete it with high quality.',
-    'Ready to begin as soon as you accept.',
-  ];
-
+  bool _loading = true;
+  List<Map<String, String>> _offers = [];
   int? acceptedIndex;
 
-  int get count => widget.offerCount > workerList.length
-      ? workerList.length
-      : widget.offerCount;
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final offers = await DatabaseService.instance.getOffersForTask(widget.taskTitle);
+    if (!mounted) return;
+    setState(() {
+      _offers = offers;
+      _loading = false;
+    });
+  }
 
   Future<void> accept(int index) async {
-    final worker = workerList[index];
+    final offer = _offers[index];
+    final workerName = offer['workerName']?.isNotEmpty == true ? offer['workerName']! : 'Worker';
+    final price = offer['price']?.isNotEmpty == true ? offer['price']! : '0';
     final ok = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Accept this offer?'),
-        content: Text('Hire ${worker['name']} for Rs. ${prices[index]}?'),
+        content: Text('Hire $workerName for Rs. $price?'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
@@ -62,9 +66,9 @@ class _TaskOffersScreenState extends State<TaskOffersScreen> {
 
     DatabaseService.instance.updateTask(widget.taskTitle, {
       'status': 'In Progress',
-      'info': 'Rs. ${prices[index]} · Hired: ${worker['name']}',
+      'info': 'Rs. $price • Hired: $workerName',
       'action': 'Open Chat',
-      'worker': worker['name'] ?? '',
+      'worker': workerName,
     });
     appState.addNotification(
       client: false,
@@ -73,26 +77,30 @@ class _TaskOffersScreenState extends State<TaskOffersScreen> {
     );
     setState(() {
       acceptedIndex = index;
-        for (var i = 0; i < myTasks.length; i++) {
-          if (myTasks[i]['title'] == widget.taskTitle) {
-            final updated = Map<String, String>.from(myTasks[i]);
-            updated['status'] = 'In Progress';
-            updated['info'] = 'Rs. ${prices[index]} · Hired: ${worker['name']}';
-            updated['action'] = 'Open Chat';
-            updated['worker'] = worker['name'] ?? '';
-            myTasks[i] = updated;
-            break;
-          }
+      for (var i = 0; i < myTasks.length; i++) {
+        if (myTasks[i]['title'] == widget.taskTitle) {
+          final updated = Map<String, String>.from(myTasks[i]);
+          updated['status'] = 'In Progress';
+          updated['info'] = 'Rs. $price • Hired: $workerName';
+          updated['action'] = 'Open Chat';
+          updated['worker'] = workerName;
+          myTasks[i] = updated;
+          break;
         }
+      }
     });
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('Offer from ${worker['name']} accepted')),
+      SnackBar(content: Text('Offer from $workerName accepted')),
     );
   }
 
   Widget offerCard(int index) {
-    final worker = workerList[index];
+    final offer = _offers[index];
     final accepted = acceptedIndex == index;
+    final name = offer['workerName']?.isNotEmpty == true ? offer['workerName']! : 'Worker';
+    final initials = initialsOf(name);
+    final price = offer['price']?.isNotEmpty == true ? offer['price']! : '0';
+    final message = offer['message']?.isNotEmpty == true ? offer['message']! : 'No message provided.';
 
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
@@ -110,7 +118,7 @@ class _TaskOffersScreenState extends State<TaskOffersScreen> {
                 radius: 20,
                 backgroundColor: kGreen,
                 child: Text(
-                  worker['initials']!,
+                  initials,
                   style: const TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w700,
@@ -123,14 +131,14 @@ class _TaskOffersScreenState extends State<TaskOffersScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      worker['name']!,
+                      name,
                       style: TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.w600,
                           color: kDark),
                     ),
                     Text(
-                      '${worker['role']} · KAAM Score ${worker['score']}',
+                      'Offer for this task',
                       style: TextStyle(fontSize: 11, color: kGrey),
                     ),
                   ],
@@ -138,7 +146,7 @@ class _TaskOffersScreenState extends State<TaskOffersScreen> {
               ),
               const SizedBox(width: 8),
               Text(
-                'Rs. ${prices[index]}',
+                'Rs. $price',
                 style: const TextStyle(
                     fontSize: 14, fontWeight: FontWeight.w700, color: kGreen),
               ),
@@ -146,7 +154,7 @@ class _TaskOffersScreenState extends State<TaskOffersScreen> {
           ),
           const SizedBox(height: 10),
           Text(
-            messages[index],
+            message,
             style: TextStyle(fontSize: 12, color: kGrey, height: 1.4),
           ),
           const SizedBox(height: 12),
@@ -155,11 +163,27 @@ class _TaskOffersScreenState extends State<TaskOffersScreen> {
             children: [
               SmallButton(
                 text: 'View Profile',
-                onPressed: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                      builder: (_) => WorkerProfileScreen(worker: worker)),
-                ),
+                onPressed: () {
+                  final worker = workerList.firstWhere(
+                    (w) => w['name'] == name,
+                    orElse: () => {
+                      'initials': initials,
+                      'name': name,
+                      'role': 'Worker',
+                      'category': 'Other',
+                      'score': '90',
+                      'tasks': '0',
+                      'city': '',
+                      'bio': '',
+                      'skills': '',
+                    },
+                  );
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                        builder: (_) => WorkerProfileScreen(worker: worker)),
+                  );
+                },
               ),
               const SizedBox(width: 8),
               SmallButton(
@@ -197,11 +221,18 @@ class _TaskOffersScreenState extends State<TaskOffersScreen> {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  count == 1 ? '1 offer' : '$count offers',
+                  _loading
+                      ? 'Loading offers...'
+                      : (_offers.length == 1 ? '1 offer' : '${_offers.length} offers'),
                   style: TextStyle(fontSize: 12, color: kGrey),
                 ),
                 const SizedBox(height: 16),
-                if (count == 0)
+                if (_loading)
+                  const Center(child: Padding(
+                    padding: EdgeInsets.only(top: 40),
+                    child: CircularProgressIndicator(color: kGreen),
+                  ))
+                else if (_offers.isEmpty)
                   Padding(
                     padding: const EdgeInsets.only(top: 40),
                     child: Center(
@@ -226,7 +257,7 @@ class _TaskOffersScreenState extends State<TaskOffersScreen> {
                     ),
                   )
                 else
-                  ...List.generate(count, offerCard),
+                  ...List.generate(_offers.length, offerCard),
               ],
             ),
           ),

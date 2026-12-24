@@ -191,6 +191,8 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
                   controller: nameController,
                   errorText: nameError,
                   onlyAlphabets: true,
+                  autocorrect: false,
+                  enableSuggestions: false,
                   onChanged: (_) => setState(() => nameError = null),
                 ),
                 const SizedBox(height: 14),
@@ -200,6 +202,9 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
                   controller: emailController,
                   keyboardType: TextInputType.emailAddress,
                   errorText: emailError,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  autofillHints: const <String>[],
                   onChanged: (_) => setState(() => emailError = null),
                 ),
                 const SizedBox(height: 14),
@@ -209,6 +214,9 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
                   isPassword: true,
                   controller: passwordController,
                   errorText: passwordError,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  autofillHints: const <String>[],
                   // Clear the previous validation so the fields stay editable.
                   onChanged: (_) => setState(() {
                     passwordError = null;
@@ -222,6 +230,9 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
                   isPassword: true,
                   controller: confirmController,
                   errorText: confirmError,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  autofillHints: const <String>[],
                   // Shows the mismatch while typing and clears it as soon as
                   // both passwords are the same.
                   onChanged: (value) => setState(() {

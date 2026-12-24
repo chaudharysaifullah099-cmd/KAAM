@@ -4,7 +4,8 @@ import '../widgets/widgets.dart';
 import 'sample_data.dart';
 
 class PostTaskScreen extends StatefulWidget {
-  const PostTaskScreen({super.key});
+  final Map<String, String>? initialTask;
+  const PostTaskScreen({super.key, this.initialTask});
 
   @override
   State<PostTaskScreen> createState() => _PostTaskScreenState();
@@ -16,7 +17,19 @@ class _PostTaskScreenState extends State<PostTaskScreen> {
   final budgetController = TextEditingController();
   final locationController = TextEditingController();
 
-  final categories = ['Design', 'IT Support', 'Writing', 'Tutoring', 'Other'];
+  final categories = [
+    'Website Development',
+    'Mobile App Development',
+    'Graphic Designing',
+    'UI/UX Designing',
+    'Home Cleaning',
+    'Digital Marketing',
+    'Design',
+    'IT Support',
+    'Writing',
+    'Tutoring',
+    'Other',
+  ];
   final workTypes = ['Remote', 'On-site'];
 
   String? category;
@@ -29,6 +42,20 @@ class _PostTaskScreenState extends State<PostTaskScreen> {
   String? budgetError;
   String? locationError;
   String? deadlineError;
+
+  @override
+  void initState() {
+    super.initState();
+    final t = widget.initialTask;
+    if (t != null) {
+      titleController.text = t['title'] ?? '';
+      descriptionController.text = t['description'] ?? '';
+      budgetController.text = (t['budget'] ?? t['info'] ?? '').replaceAll(RegExp(r'[^0-9]'), '');
+      locationController.text = t['location'] ?? '';
+      category = t['category'];
+      workType = t['workType'] ?? (t['location'] == 'Remote' ? 'Remote' : 'On-site');
+    }
+  }
 
   @override
   void dispose() {
@@ -90,7 +117,10 @@ class _PostTaskScreenState extends State<PostTaskScreen> {
 
       locationError =
       workType == 'On-site' && location.isEmpty ? 'Location is required' : null;
-      deadlineError = deadline == null ? 'Select a deadline' : null;
+      // For edits, allow keeping existing deadline if not changed.
+      deadlineError = (deadline == null && widget.initialTask?['deadline'] == null)
+          ? 'Select a deadline'
+          : null;
     });
 
     final hasError = [
@@ -103,9 +133,8 @@ class _PostTaskScreenState extends State<PostTaskScreen> {
     ].any((e) => e != null);
     if (hasError) return;
 
-    // Firebase save will go here
     if (context.mounted) {
-      showAppToast(context, 'Task posted successfully');
+      showAppToast(context, widget.initialTask == null ? 'Task posted successfully' : 'Task updated successfully');
     }
     if (!context.mounted) return;
     Navigator.pop(context, <String, String>{
@@ -115,7 +144,7 @@ class _PostTaskScreenState extends State<PostTaskScreen> {
       'budget': formatAmount(budgetValue!),
       'workType': workType,
       'location': workType == 'Remote' ? 'Remote' : location,
-      'deadline': formatDate(deadline!),
+      'deadline': deadline != null ? formatDate(deadline!) : (widget.initialTask?['deadline'] ?? ''),
     });
   }
 
@@ -141,9 +170,10 @@ class _PostTaskScreenState extends State<PostTaskScreen> {
   @override
   Widget build(BuildContext context) {
     KaamThemeScope.watch(context);
+    final isEdit = widget.initialTask != null;
     return Scaffold(
       backgroundColor: kSurface,
-      appBar: kaamAppBar('Post a Task'),
+      appBar: kaamAppBar(isEdit ? 'Edit Task' : 'Post a Task'),
       body: SafeArea(
         child: SingleChildScrollView(
           child: ResponsiveWrapper(
@@ -258,7 +288,7 @@ class _PostTaskScreenState extends State<PostTaskScreen> {
                 ),
                 errorLabel(deadlineError),
                 const SizedBox(height: 24),
-                PrimaryButton(text: 'Post Task', onPressed: postTask),
+                PrimaryButton(text: isEdit ? 'Save Changes' : 'Post Task', onPressed: postTask),
               ],
             ),
           ),

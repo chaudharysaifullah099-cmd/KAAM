@@ -33,6 +33,20 @@ abstract class DatabaseService {
     required String title,
     Map<String, String> extra = const {},
   });
+
+  Future<void> deleteTask(String title);
+
+  Future<void> addOffer(Map<String, String> offer);
+
+  Future<List<Map<String, String>>> getOffersForTask(String taskTitle);
+
+  Future<void> saveJob(Map<String, String> job);
+
+  Future<void> removeSavedJob(String title);
+
+  Future<List<Map<String, String>>> getSavedJobs();
+
+  Future<bool> isJobSaved(String title);
 }
 
 class NoOpDatabaseService implements DatabaseService {
@@ -84,4 +98,25 @@ class NoOpDatabaseService implements DatabaseService {
     required String title,
     Map<String, String> extra = const {},
   }) {}
+
+  @override
+  Future<void> deleteTask(String title) async {}
+
+  @override
+  Future<void> addOffer(Map<String, String> offer) async {}
+
+  @override
+  Future<List<Map<String, String>>> getOffersForTask(String taskTitle) async => [];
+
+  @override
+  Future<void> saveJob(Map<String, String> job) async {}
+
+  @override
+  Future<void> removeSavedJob(String title) async {}
+
+  @override
+  Future<List<Map<String, String>>> getSavedJobs() async => [];
+
+  @override
+  Future<bool> isJobSaved(String title) async => false;
 }

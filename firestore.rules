@@ -123,6 +123,32 @@ service cloud.firestore {
       }
     }
 
+    // =====================================================================
+    // OFFERS  (offers/{offerId}) : worker offers on a task
+    // read   : task owner or the worker who created the offer
+    // create : signed-in worker; workerId must be own uid
+    // update/delete : only the offer owner (worker)
+    // =====================================================================
+    match /offers/{offerId} {
+      allow read: if isSignedIn()
+                  && (resource.data.workerId == request.auth.uid
+                      || resource.data.taskOwnerId == request.auth.uid);
+      allow create: if isSignedIn()
+                    && request.resource.data.workerId == request.auth.uid;
+      allow update, delete: if isSignedIn()
+                            && resource.data.workerId == request.auth.uid;
+    }
+
+    // =====================================================================
+    // SAVED JOBS  (savedJobs/{savedId}) : worker's saved tasks
+    // read/write : only the owning signed-in user
+    // =====================================================================
+    match /savedJobs/{savedId} {
+      allow read: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create: if isSignedIn() && request.resource.data.ownerId == request.auth.uid;
+      allow update, delete: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+    }
+
     // ---------- Deny everything else by default ----------
     // (Firestore denies any path not matched above.)
   }

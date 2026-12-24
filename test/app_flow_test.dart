@@ -56,8 +56,8 @@ void main() {
     await tester.pump(const Duration(seconds: 2));
     await tester.pumpAndSettle();
 
-    expect(find.text('KAAM'), findsNothing);
     expect(find.text('Find Work. Get Things Done.'), findsOneWidget);
+    expect(find.text('Get Started'), findsOneWidget);
   });
 
   testWidgets('a worker who signs up lands on the worker home', (tester) async {
