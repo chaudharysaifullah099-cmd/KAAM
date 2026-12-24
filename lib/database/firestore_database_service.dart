@@ -514,18 +514,51 @@ class FirestoreDatabaseService implements DatabaseService {
             await _db.collection('tasks').where('title', isEqualTo: title).get();
         final batch = _db.batch();
         for (final doc in snapshot.docs) {
-          if (doc.data()['kind'] != 'client') continue;
-          // Only modify tasks this user owns. (Single-field query + client-side
-          // filter avoids needing a composite Firestore index.)
           if (doc.data()['ownerId'] != uid) continue;
+          final kind = doc.data()['kind'];
           final update = <String, Object?>{};
-          for (final entry in changes.entries) {
-            update['data.${entry.key}'] = entry.value;
+          if (kind == 'client') {
+            for (final entry in changes.entries) {
+              update['data.${entry.key}'] = entry.value;
+            }
+            if (changes.containsKey('status')) {
+              update['status'] = changes['status'];
+            }
+            if (changes.containsKey('title')) {
+              update['title'] = changes['title'];
+            }
+          } else if (kind == 'open') {
+            // Map client-field changes to the open-task data shape.
+            if (changes.containsKey('title')) {
+              update['data.title'] = changes['title'];
+              update['title'] = changes['title'];
+            }
+            if (changes.containsKey('category')) {
+              update['data.category'] = changes['category'];
+            }
+            if (changes.containsKey('description')) {
+              update['data.description'] = changes['description'];
+            }
+            if (changes.containsKey('budget')) {
+              update['data.price'] = (changes['budget'] ?? '').replaceAll(RegExp(r'[^0-9]'), '');
+            }
+            if (changes.containsKey('location')) {
+              update['data.where'] = changes['location'];
+            }
+            if (changes.containsKey('workType')) {
+              update['data.mode'] = changes['workType'];
+            }
+            if (changes.containsKey('deadline')) {
+              final d = changes['deadline'] ?? '';
+              update['data.due'] = d.isEmpty ? 'Due soon' : 'Due $d';
+            }
+            if (changes.containsKey('status')) {
+              update['status'] = changes['status'];
+            }
+          } else {
+            continue;
           }
-          if (changes.containsKey('status')) {
-            update['status'] = changes['status'];
-          }
-          batch.update(doc.reference, update);
+          if (update.isNotEmpty) batch.update(doc.reference, update);
         }
         await batch.commit();
       });
@@ -648,22 +681,35 @@ class FirestoreDatabaseService implements DatabaseService {
           batch.delete(doc.reference);
         }
         await batch.commit();
+        // Clean up related offers owned by this task owner.
+        await deleteOffersForTask(title);
+        // Remove owner's own saved copy if present (ignore errors).
+        try {
+          await _db.collection('savedJobs').doc(_savedJobDocId(title)).delete();
+        } catch (_) {}
       });
 
   @override
   Future<void> addOffer(Map<String, String> offer) => _run(() async {
         final uid = _uid;
         if (uid == null) return;
+        final taskTitle = offer['taskTitle'] ?? '';
+        final taskOwnerId = offer['taskOwnerId'] ?? '';
+        if (taskTitle.isEmpty) return;
+        // Prevent self-offer.
+        if (taskOwnerId.isNotEmpty && taskOwnerId == uid) return;
         // Prevent duplicate offer by same worker for same task.
+        // Query by workerId so rules allow the read.
         final existing = await _db
             .collection('offers')
-            .where('taskTitle', isEqualTo: offer['taskTitle'] ?? '')
+            .where('workerId', isEqualTo: uid)
             .get();
-        final already = existing.docs.any((d) => d.data()['workerId'] == uid);
+        final already = existing.docs.any((d) =>
+            (d.data()['taskTitle'] ?? '').toString() == taskTitle);
         if (already) return;
         await _db.collection('offers').add({
-          'taskTitle': offer['taskTitle'] ?? '',
-          'taskOwnerId': offer['taskOwnerId'] ?? '',
+          'taskTitle': taskTitle,
+          'taskOwnerId': taskOwnerId,
           'workerId': uid,
           'workerName': offer['workerName'] ?? '',
           'price': offer['price'] ?? '',
@@ -678,15 +724,15 @@ class FirestoreDatabaseService implements DatabaseService {
     final uid = _uid;
     if (uid == null) return [];
     try {
+      // Filter by taskOwnerId so Firestore rules allow the query.
       final snapshot = await _db
           .collection('offers')
-          .where('taskTitle', isEqualTo: taskTitle)
+          .where('taskOwnerId', isEqualTo: uid)
           .get();
       final items = <Map<String, String>>[];
       for (final doc in snapshot.docs) {
         final data = doc.data();
-        // Only task owner should see offers in UI; rules should also enforce.
-        if (data['taskOwnerId'] != uid) continue;
+        if ((data['taskTitle'] ?? '').toString() != taskTitle) continue;
         items.add({
           'id': doc.id,
           'taskTitle': (data['taskTitle'] ?? '').toString(),
@@ -698,12 +744,48 @@ class FirestoreDatabaseService implements DatabaseService {
           'status': (data['status'] ?? 'Pending').toString(),
         });
       }
+      items.sort((a, b) => (b['id'] ?? '').compareTo(a['id'] ?? ''));
       return items;
     } catch (e, stack) {
       _report(e, stack);
       return [];
     }
   }
+
+  @override
+  Future<void> updateOfferStatus({
+    required String offerId,
+    required String status,
+  }) =>
+      _run(() async {
+        final uid = _uid;
+        if (uid == null || offerId.isEmpty) return;
+        final ref = _db.collection('offers').doc(offerId);
+        final snap = await ref.get();
+        if (!snap.exists) return;
+        final data = snap.data();
+        if (data == null) return;
+        // Only the task owner can accept/reject offers for their task.
+        if (data['taskOwnerId'] != uid) return;
+        await ref.update({'status': status});
+      });
+
+  @override
+  Future<void> deleteOffersForTask(String taskTitle) => _run(() async {
+        final uid = _uid;
+        if (uid == null) return;
+        final snapshot = await _db
+            .collection('offers')
+            .where('taskOwnerId', isEqualTo: uid)
+            .get();
+        final batch = _db.batch();
+        for (final doc in snapshot.docs) {
+          if ((doc.data()['taskTitle'] ?? '').toString() == taskTitle) {
+            batch.delete(doc.reference);
+          }
+        }
+        await batch.commit();
+      });
 
   String _savedJobDocId(String title) => Uri.encodeComponent('${_uid ?? ''}_$title');
 

@@ -40,6 +40,13 @@ abstract class DatabaseService {
 
   Future<List<Map<String, String>>> getOffersForTask(String taskTitle);
 
+  Future<void> updateOfferStatus({
+    required String offerId,
+    required String status,
+  });
+
+  Future<void> deleteOffersForTask(String taskTitle);
+
   Future<void> saveJob(Map<String, String> job);
 
   Future<void> removeSavedJob(String title);
@@ -107,6 +114,12 @@ class NoOpDatabaseService implements DatabaseService {
 
   @override
   Future<List<Map<String, String>>> getOffersForTask(String taskTitle) async => [];
+
+  @override
+  Future<void> updateOfferStatus({required String offerId, required String status}) async {}
+
+  @override
+  Future<void> deleteOffersForTask(String taskTitle) async {}
 
   @override
   Future<void> saveJob(Map<String, String> job) async {}

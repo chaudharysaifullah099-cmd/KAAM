@@ -4,7 +4,7 @@ import '../auth/session.dart';
 import '../database/database_service.dart';
 import '../widgets/widgets.dart';
 import '../worker_screens/worker_home_screen.dart';
-import 'admin_dashboard_screen.dart';
+// Admin dashboard screen exists but is not exposed to normal users.
 import 'client_home_screen.dart';
 import 'client_profile_screen.dart';
 import 'my_task_screen.dart';
@@ -142,15 +142,6 @@ class ClientDrawer extends StatelessWidget {
                         (nav) => nav.push(
                       MaterialPageRoute(
                           builder: (_) => const PaymentsScreen()),
-                    ),
-                  ),
-                  item(
-                    context,
-                    Icons.admin_panel_settings_outlined,
-                    'Admin Dashboard',
-                        (nav) => nav.push(
-                      MaterialPageRoute(
-                          builder: (_) => const AdminDashboardScreen()),
                     ),
                   ),
                   item(

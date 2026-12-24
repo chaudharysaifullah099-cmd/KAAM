@@ -66,10 +66,20 @@ class _TaskOffersScreenState extends State<TaskOffersScreen> {
 
     DatabaseService.instance.updateTask(widget.taskTitle, {
       'status': 'In Progress',
-      'info': 'Rs. $price • Hired: $workerName',
+      'info': 'Rs. $price - Hired: $workerName',
       'action': 'Open Chat',
       'worker': workerName,
     });
+    // Update offer statuses (accepted + reject others) when IDs are available.
+    final acceptedId = offer['id'] ?? '';
+    for (final o in _offers) {
+      final id = o['id'] ?? '';
+      if (id.isEmpty) continue;
+      DatabaseService.instance.updateOfferStatus(
+        offerId: id,
+        status: id == acceptedId ? 'Accepted' : 'Rejected',
+      );
+    }
     appState.addNotification(
       client: false,
       type: 'accepted',
@@ -81,7 +91,7 @@ class _TaskOffersScreenState extends State<TaskOffersScreen> {
         if (myTasks[i]['title'] == widget.taskTitle) {
           final updated = Map<String, String>.from(myTasks[i]);
           updated['status'] = 'In Progress';
-          updated['info'] = 'Rs. $price • Hired: $workerName';
+          updated['info'] = 'Rs. $price - Hired: $workerName';
           updated['action'] = 'Open Chat';
           updated['worker'] = workerName;
           myTasks[i] = updated;

@@ -59,7 +59,12 @@ class PaymentsScreen extends StatelessWidget {
                         ]),
                       )),
                 const SizedBox(height: 12),
-                Text('Payments are tracked from completed jobs and earnings. For real payouts, connect a payment provider in Firebase/Console.', style: TextStyle(fontSize: 11, color: kGrey, height: 1.4)),
+                Text(
+                  'This is a payment summary only (based on earnings records). '
+                  'No real money is collected or paid out by this screen. '
+                  'For actual payment processing/payouts, integrate a verified payment provider and secure server-side confirmation.',
+                  style: TextStyle(fontSize: 11, color: kGrey, height: 1.4),
+                ),
               ],
             ),
           ),

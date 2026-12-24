@@ -63,7 +63,9 @@ class AdminDashboardScreen extends StatelessWidget {
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(color: kLightGreen, borderRadius: BorderRadius.circular(12), border: Border.all(color: kBorder)),
                   child: Text(
-                    'Admin note: For production admin controls (user management, moderation, payouts), add role-based admin claims in Firebase Auth and dedicated admin-only Firestore rules.',
+                    'Local summary only. This screen does not perform privileged admin operations. '
+                    'For production admin controls (user management, moderation, payouts), use Firebase Auth custom claims and server-side/admin-only Firestore rules. '
+                    'Do not grant admin access based on a client-side role value.',
                     style: TextStyle(fontSize: 12, color: kDark, height: 1.4),
                   ),
                 ),
