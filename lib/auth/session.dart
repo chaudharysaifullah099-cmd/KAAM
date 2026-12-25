@@ -10,6 +10,12 @@ class UserSession {
   static String bio = '';
   static String workPreference = 'Both';
   static final Set<String> skills = {};
+  /// True only when the signed-in Firebase user has the trusted `admin` custom
+  /// claim (set via Admin SDK / Cloud Function). Never set from client input.
+  static bool isAdmin = false;
+  /// Account status from Firestore (e.g. active/suspended). Client-side UX
+  /// only; real enforcement should also disable the Firebase Auth user via Admin SDK.
+  static String accountStatus = 'active';
 
   static bool get isWorker => role == 'worker';
   static bool get isClient => role == 'client';
@@ -45,7 +51,7 @@ class UserSession {
       UserSession.name = nameFromEmail(mail);
     }
 
-    if (role != null) {
+    if (role != null && role != 'admin') {
       UserSession.role = role;
     } else if (!sameUser) {
       UserSession.role = 'client';
@@ -80,7 +86,18 @@ class UserSession {
         ..addAll(skills);
     }
     if (workPreference != null) UserSession.workPreference = workPreference;
-    if (role != null) UserSession.role = role;
+    // Never allow a client-side flow to elevate to admin.
+    if (role != null && role != 'admin') UserSession.role = role;
+  }
+
+  /// Sets admin state from a trusted Firebase ID token claim check.
+  static void setAdminClaim(bool value) {
+    isAdmin = value;
+    if (value) {
+      role = 'admin';
+    } else if (role == 'admin') {
+      role = 'client';
+    }
   }
 
   static void clear() {
@@ -91,6 +108,8 @@ class UserSession {
     UserSession.bio = '';
     UserSession.workPreference = 'Both';
     UserSession.skills.clear();
+    UserSession.isAdmin = false;
+    UserSession.accountStatus = 'active';
   }
 
   static String nameFromEmail(String email) {

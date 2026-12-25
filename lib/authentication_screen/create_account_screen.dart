@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../auth/app_router.dart';
 import '../auth/auth_service.dart';
 import '../auth/session.dart';
 import '../database/database_service.dart';
@@ -128,6 +129,17 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
         email: user.email,
       );
       DatabaseService.instance.saveProfile();
+      final isAdmin = await AuthService.instance.isCurrentUserAdmin();
+      UserSession.setAdminClaim(isAdmin);
+      if (isAdmin) {
+        if (!mounted) return;
+        Navigator.pushAndRemoveUntil(
+          context,
+          MaterialPageRoute(builder: (_) => homeScreenForRole('admin')),
+          (route) => false,
+        );
+        return;
+      }
       _goToRoleSelection();
     } on AuthFailure catch (e) {
       if (!mounted) return;
