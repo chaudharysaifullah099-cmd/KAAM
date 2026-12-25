@@ -59,7 +59,7 @@ void main() {
     expect(find.text('KAAM'), findsWidgets);
     expect(find.text('Small tasks. Real opportunities.'), findsOneWidget);
     expect(find.text('Create Account'), findsOneWidget);
-    expect(find.text('Log In'), findsOneWidget);
+    expect(find.text('Login'), findsOneWidget);
   });
 
   testWidgets('a worker who signs up lands on the worker home', (tester) async {
@@ -68,11 +68,6 @@ void main() {
     await tester.pump(const Duration(seconds: 2));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Create Account'));
-    await tester.pumpAndSettle();
-    expect(find.byType(SelectRoleScreen), findsOneWidget);
-    await tester.tap(find.text('Worker'));
-    await tester.pumpAndSettle();
     await tester.tap(find.text('Create Account'));
     await tester.pumpAndSettle();
     expect(find.byType(CreateAccountScreen), findsOneWidget);
@@ -118,9 +113,6 @@ void main() {
 
     await tester.tap(find.text('Create Account'));
     await tester.pumpAndSettle();
-    expect(find.byType(SelectRoleScreen), findsOneWidget);
-    await tester.tap(find.text('Create Account'));
-    await tester.pumpAndSettle();
     expect(find.byType(CreateAccountScreen), findsOneWidget);
     await tester.enterText(find.byType(TextField).at(0), 'Ayesha Khan');
     await tester.enterText(find.byType(TextField).at(1), 'ayesha@example.com');
@@ -154,7 +146,7 @@ void main() {
     await tester.pump(const Duration(seconds: 2));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Log In'));
+    await tester.tap(find.text('Login'));
     await tester.pumpAndSettle();
     expect(find.byType(LoginScreen), findsOneWidget);
 
