@@ -1,16 +1,16 @@
 ﻿import 'package:flutter/material.dart';
 
+import '../authentication_screen/create_account_screen.dart';
 import '../authentication_screen/login_screen.dart';
-import '../authentication_screen/select_role_screen.dart';
 import '../widgets/widgets.dart';
 
 class GetStartedScreen extends StatelessWidget {
   const GetStartedScreen({super.key});
 
-  void _openGetStarted(BuildContext context) {
+  void _openCreateAccount(BuildContext context) {
     Navigator.push(
       context,
-      MaterialPageRoute(builder: (_) => const SelectRoleScreen(preAuth: true)),
+      MaterialPageRoute(builder: (_) => const CreateAccountScreen()),
     );
   }
 
@@ -71,12 +71,12 @@ class GetStartedScreen extends StatelessWidget {
                         ),
                         const Spacer(flex: 3),
                         PrimaryButton(
-                          text: 'Get Started',
-                          onPressed: () => _openGetStarted(context),
+                          text: 'Create Account',
+                          onPressed: () => _openCreateAccount(context),
                         ),
                         const SizedBox(height: 12),
                         OutlineGreenButton(
-                          text: 'Log In',
+                          text: 'Login',
                           onPressed: () => _openLogin(context),
                         ),
                         const SizedBox(height: 18),

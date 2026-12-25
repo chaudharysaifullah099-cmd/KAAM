@@ -58,7 +58,7 @@ void main() {
 
     expect(find.text('KAAM'), findsWidgets);
     expect(find.text('Small tasks. Real opportunities.'), findsOneWidget);
-    expect(find.text('Get Started'), findsOneWidget);
+    expect(find.text('Create Account'), findsOneWidget);
     expect(find.text('Log In'), findsOneWidget);
   });
 
@@ -68,7 +68,7 @@ void main() {
     await tester.pump(const Duration(seconds: 2));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Get Started'));
+    await tester.tap(find.text('Create Account'));
     await tester.pumpAndSettle();
     expect(find.byType(SelectRoleScreen), findsOneWidget);
     await tester.tap(find.text('Worker'));
@@ -116,7 +116,7 @@ void main() {
     await tester.pump(const Duration(seconds: 2));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Get Started'));
+    await tester.tap(find.text('Create Account'));
     await tester.pumpAndSettle();
     expect(find.byType(SelectRoleScreen), findsOneWidget);
     await tester.tap(find.text('Create Account'));
