@@ -5,11 +5,16 @@ import '../auth/session.dart';
 import '../database/database_service.dart';
 import '../profile_screens/setup_profile_screen.dart';
 import '../widgets/widgets.dart';
+import 'create_account_screen.dart';
+import 'login_screen.dart';
 
 class SelectRoleScreen extends StatefulWidget {
   final bool newUser;
+  /// When true, this screen is used before authentication (from Get Started).
+  /// Continue will store the chosen role locally and route to Login/Register.
+  final bool preAuth;
 
-  const SelectRoleScreen({super.key, this.newUser = false});
+  const SelectRoleScreen({super.key, this.newUser = false, this.preAuth = false});
 
   @override
   State<SelectRoleScreen> createState() => _SelectRoleScreenState();
@@ -65,6 +70,22 @@ class _SelectRoleScreenState extends State<SelectRoleScreen> {
     );
   }
 
+  void _continuePreAuthToLogin() {
+    UserSession.role = role;
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const LoginScreen()),
+    );
+  }
+
+  void _continuePreAuthToCreateAccount() {
+    UserSession.role = role;
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const CreateAccountScreen()),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     KaamThemeScope.watch(context);
@@ -97,7 +118,12 @@ class _SelectRoleScreenState extends State<SelectRoleScreen> {
                   ],
                 ),
                 const SizedBox(height: 24),
-                PrimaryButton(text: 'Continue', onPressed: continueToHome),
+                if (widget.preAuth) ...[
+                  PrimaryButton(text: 'Create Account', onPressed: _continuePreAuthToCreateAccount),
+                  const SizedBox(height: 10),
+                  OutlineGreenButton(text: 'Log In', onPressed: _continuePreAuthToLogin),
+                ] else
+                  PrimaryButton(text: 'Continue', onPressed: continueToHome),
               ],
             ),
           ),
