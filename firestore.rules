@@ -1,4 +1,4 @@
-rules_version = '2';
+﻿rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -10,131 +10,127 @@ service cloud.firestore {
     function isOwner(userId) {
       return isSignedIn() && request.auth.uid == userId;
     }
+    // Trusted admin identity: set ONLY via Firebase Admin SDK custom claim.
+    function isAdmin() {
+      return isSignedIn() && request.auth.token.admin == true;
+    }
+    // Prevent clients/workers from self-assigning admin role in Firestore docs.
+    function notEscalatingToAdmin() {
+      return !('role' in request.resource.data) || request.resource.data.role != 'admin';
+    }
 
     // =====================================================================
     // PRIVATE USER PROFILES
-    // users/{uid} : readable/writable ONLY by the owning authenticated user.
+    // users/{uid} : owner can read/write own profile (no admin escalation).
+    // Admin (trusted custom claim) can read all users and perform moderation
+    // updates (status/verification/notes). Admin cannot create a second admin
+    // profile by writing role=admin.
     // =====================================================================
     match /users/{userId} {
-      allow read:   if isOwner(userId);
-      allow create: if isOwner(userId);
-      allow update: if isOwner(userId);
-      allow delete: if isOwner(userId);
+      allow read: if isOwner(userId) || isAdmin();
+      allow create: if (isOwner(userId) && notEscalatingToAdmin()) || (isAdmin() && notEscalatingToAdmin());
+      allow update: if (isOwner(userId) && notEscalatingToAdmin()) || (isAdmin() && notEscalatingToAdmin());
+      allow delete: if isOwner(userId) || isAdmin();
     }
 
     // =====================================================================
     // PRIVATE NOTIFICATIONS  (notifications/{uid}/items/{id} + any nested)
-    // readable/writable ONLY by the owning authenticated user.
+    // readable/writable by the owning authenticated user. Admin may read for
+    // platform monitoring (no write to other users' notifications).
     // =====================================================================
     match /notifications/{userId} {
-      allow read, write: if isOwner(userId);
+      allow read: if isOwner(userId) || isAdmin();
+      allow write: if isOwner(userId);
       match /{document=**} {
-        allow read, write: if isOwner(userId);
+        allow read: if isOwner(userId) || isAdmin();
+        allow write: if isOwner(userId);
       }
     }
 
     // =====================================================================
     // SHARED TASKS  (tasks/{taskId})
-    //   kind == 'open'   : public task board visible to signed-in users
-    //   kind == 'client' : posted by an owner
-    // read   : any signed-in user
-    // create : signed-in AND ownerId == your uid
-    // update/delete : only the owning signed-in user; ownership can't be
-    //                 reassigned
     // =====================================================================
     match /tasks/{taskId} {
       allow read: if isSignedIn();
       allow create: if isSignedIn()
                     && request.resource.data.ownerId == request.auth.uid;
-      allow update: if isSignedIn()
+      allow update: if isAdmin() || (isSignedIn()
                     && resource.data.ownerId == request.auth.uid
-                    && request.resource.data.ownerId == resource.data.ownerId;
-      allow delete: if isSignedIn()
-                    && resource.data.ownerId == request.auth.uid;
+                    && request.resource.data.ownerId == resource.data.ownerId);
+      allow delete: if isAdmin() || (isSignedIn()
+                    && resource.data.ownerId == request.auth.uid);
     }
 
     // =====================================================================
-    // JOBS  (jobs/{jobId})  : work a worker applied to / created
-    // read   : any signed-in user
-    // create : signed-in AND ownerId == your uid
-    // update/delete : only the owning signed-in user
+    // JOBS  (jobs/{jobId})
     // =====================================================================
     match /jobs/{jobId} {
       allow read: if isSignedIn();
       allow create: if isSignedIn()
                     && request.resource.data.ownerId == request.auth.uid;
-      allow update: if isSignedIn()
+      allow update: if isAdmin() || (isSignedIn()
                     && resource.data.ownerId == request.auth.uid
-                    && request.resource.data.ownerId == resource.data.ownerId;
-      allow delete: if isSignedIn()
-                    && resource.data.ownerId == request.auth.uid;
+                    && request.resource.data.ownerId == resource.data.ownerId);
+      allow delete: if isAdmin() || (isSignedIn()
+                    && resource.data.ownerId == request.auth.uid);
     }
 
     // =====================================================================
-    // WORKERS  (workers/{workerId})  : worker directory
-    // read   : any signed-in user
-    // write  : only your own profile doc; workerId == your uid
+    // WORKERS  (workers/{workerId})
     // =====================================================================
     match /workers/{workerId} {
       allow read: if isSignedIn();
-      allow write: if isOwner(workerId);
+      allow create, update: if isOwner(workerId) || isAdmin();
+      allow delete: if isOwner(workerId) || isAdmin();
     }
 
     // =====================================================================
     // EARNINGS  (earnings/{earningId})  : PRIVATE per-worker income
-    // read/create/update/delete : only your own records (ownerId == uid)
+    // Admin may read for platform monitoring.
     // =====================================================================
     match /earnings/{earningId} {
-      allow read: if isSignedIn()
-                  && resource.data.ownerId == request.auth.uid;
+      allow read: if (isSignedIn() && resource.data.ownerId == request.auth.uid) || isAdmin();
       allow create: if isSignedIn()
                     && request.resource.data.ownerId == request.auth.uid;
       allow update: if isSignedIn()
                     && resource.data.ownerId == request.auth.uid
                     && request.resource.data.ownerId == resource.data.ownerId;
-      allow delete: if isSignedIn()
-                    && resource.data.ownerId == request.auth.uid;
+      allow delete: if isAdmin() || (isSignedIn()
+                    && resource.data.ownerId == request.auth.uid);
     }
 
     // =====================================================================
-    // REVIEWS  (reviews/{reviewId})  : published feedback
-    // read   : any signed-in user
-    // create : signed-in AND authorId == your uid
-    // update/delete : disabled (immutable reviews)
+    // REVIEWS  (reviews/{reviewId})
+    // Admin may moderate (delete) reviews; users cannot edit/delete reviews.
     // =====================================================================
     match /reviews/{reviewId} {
       allow read: if isSignedIn();
       allow create: if isSignedIn()
                     && request.resource.data.authorId == request.auth.uid;
-      allow update, delete: if false;
+      allow update: if false;
+      allow delete: if isAdmin();
     }
 
     // =====================================================================
     // CHATS  (chats/{chatId} + nested .../messages/{messageId})
-    // The app does not store participant UIDs in the chat document, so access
-    // requires an authenticated user. Reads/writes are NOT public and
-    // unauthenticated access is denied. (If you add a `participants` array
-    // field to chat docs you can further restrict to members; see notes.)
     // =====================================================================
     match /chats/{chatId} {
-      allow read, write: if isSignedIn();
+      allow read: if isSignedIn();
+      allow write: if isSignedIn();
       match /{document=**} {
-        allow read, write: if isSignedIn();
+        allow read: if isSignedIn();
+        allow write: if isSignedIn();
       }
     }
 
     // =====================================================================
-    // OFFERS  (offers/{offerId}) : worker offers on a task
-    // read   : task owner or the worker who created the offer
-    // create : signed-in worker; workerId must be own uid; cannot offer on own task
-    // update : task owner can update offer status (accept/reject) for their task;
-    //          worker can update/delete their own offer
-    // delete : worker can delete own offer; task owner can delete offers for their task
+    // OFFERS  (offers/{offerId})
+    // Admin may read for monitoring.
     // =====================================================================
     match /offers/{offerId} {
       allow read: if isSignedIn()
                   && (resource.data.workerId == request.auth.uid
-                      || resource.data.taskOwnerId == request.auth.uid);
+                      || resource.data.taskOwnerId == request.auth.uid) || isAdmin();
       allow create: if isSignedIn()
                     && request.resource.data.workerId == request.auth.uid
                     && request.resource.data.taskOwnerId != request.auth.uid;
@@ -145,22 +141,43 @@ service cloud.firestore {
                           && request.resource.data.taskOwnerId == resource.data.taskOwnerId
                           && request.resource.data.workerId == resource.data.workerId)
                     );
-      allow delete: if isSignedIn()
+      allow delete: if isAdmin() || (isSignedIn()
                     && (resource.data.workerId == request.auth.uid
-                        || resource.data.taskOwnerId == request.auth.uid);
+                        || resource.data.taskOwnerId == request.auth.uid));
     }
 
     // =====================================================================
-    // SAVED JOBS  (savedJobs/{savedId}) : worker's saved tasks
-    // read/write : only the owning signed-in user
+    // SAVED JOBS  (savedJobs/{savedId})
     // =====================================================================
     match /savedJobs/{savedId} {
-      allow read: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow read: if (isSignedIn() && resource.data.ownerId == request.auth.uid) || isAdmin();
       allow create: if isSignedIn() && request.resource.data.ownerId == request.auth.uid;
       allow update, delete: if isSignedIn() && resource.data.ownerId == request.auth.uid;
     }
 
+    // =====================================================================
+    // ADMIN AUDIT LOGS (admin_logs/{logId}) - admin only.
+    // =====================================================================
+    match /admin_logs/{logId} {
+      allow read: if isAdmin();
+      allow create: if isAdmin();
+      allow update, delete: if false;
+    }
+
+    // =====================================================================
+    // PLATFORM CONFIG (platform_config/{docId}) - admin only.
+    // Used for single-admin lock/config. Clients/workers cannot read or write.
+    // =====================================================================
+    match /platform_config/{docId} {
+      allow read, write: if isAdmin();
+    }
+
+    // Collection group read for admin monitoring (notifications items).
+    match /{path=**}/items/{itemId} {
+      allow read: if isAdmin();
+    }
+
     // ---------- Deny everything else by default ----------
-    // (Firestore denies any path not matched above.)
   }
 }
+

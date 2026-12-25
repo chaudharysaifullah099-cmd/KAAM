@@ -357,7 +357,9 @@ class FirestoreDatabaseService implements DatabaseService {
           if (email != null && email.isNotEmpty) {
             UserSession.email = email;
           }
-          if (role != null && role.isNotEmpty) {
+          // Never trust a Firestore-stored admin role; admin is granted only by
+          // Firebase Auth custom claim (checked after sync).
+          if (role != null && role.isNotEmpty && role != 'admin') {
             UserSession.role = role;
           }
           final skills = user['skills'];
@@ -372,6 +374,10 @@ class FirestoreDatabaseService implements DatabaseService {
           final status = user['verificationStatus'] as String?;
           if (status != null && status.isNotEmpty) {
             appState.verificationStatus = status;
+          }
+          final accountStatus = user['accountStatus'] as String?;
+          if (accountStatus != null && accountStatus.isNotEmpty) {
+            UserSession.accountStatus = accountStatus;
           }
           final language = user['language'] as String?;
           if (language != null && language.isNotEmpty) {
@@ -426,7 +432,11 @@ class FirestoreDatabaseService implements DatabaseService {
           'updatedAt': DateTime.now().millisecondsSinceEpoch,
         };
         if (UserSession.name.isNotEmpty) user['name'] = UserSession.name;
-        if (UserSession.role.isNotEmpty) user['role'] = UserSession.role;
+        // Never persist admin role from the client; admin is provisioned via
+        // trusted Admin SDK custom claim.
+        if (UserSession.role.isNotEmpty && UserSession.role != 'admin') {
+          user['role'] = UserSession.role;
+        }
         if (UserSession.city.isNotEmpty) user['city'] = UserSession.city;
         if (UserSession.bio.isNotEmpty) user['bio'] = UserSession.bio;
         if (UserSession.skills.isNotEmpty) {

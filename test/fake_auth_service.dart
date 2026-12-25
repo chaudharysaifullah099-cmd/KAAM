@@ -53,6 +53,9 @@ class FakeAuthService implements AuthService {
     _throwIfNeeded();
   }
 
+  @override
+  Future<bool> isCurrentUserAdmin() async => false;
+
   void _throwIfNeeded() {
     final failure = this.failure;
     if (failure != null) throw failure;

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../auth/app_router.dart';
 import '../auth/auth_service.dart';
 import '../auth/session.dart';
 import '../database/database_service.dart';
@@ -72,7 +73,20 @@ class _LoginScreenState extends State<LoginScreen> {
         role: UserSession.role,
       );
       await DatabaseService.instance.syncCurrentUser();
-      _goToRoleSelection();
+      final isAdmin = await AuthService.instance.isCurrentUserAdmin();
+      UserSession.setAdminClaim(isAdmin);
+      if (!isAdmin && UserSession.accountStatus == 'suspended') {
+        await AuthService.instance.signOut();
+        UserSession.clear();
+        if (!mounted) return;
+        setState(() {
+          emailLoading = false;
+          googleLoading = false;
+        });
+        showAppToast(context, 'Your account has been suspended. Contact support.');
+        return;
+      }
+      _goAfterLogin(isAdmin: isAdmin);
     } on AuthFailure catch (e) {
       if (!mounted) return;
       setState(() {
@@ -107,7 +121,20 @@ class _LoginScreenState extends State<LoginScreen> {
         role: UserSession.role,
       );
       await DatabaseService.instance.syncCurrentUser();
-      _goToRoleSelection();
+      final isAdmin = await AuthService.instance.isCurrentUserAdmin();
+      UserSession.setAdminClaim(isAdmin);
+      if (!isAdmin && UserSession.accountStatus == 'suspended') {
+        await AuthService.instance.signOut();
+        UserSession.clear();
+        if (!mounted) return;
+        setState(() {
+          emailLoading = false;
+          googleLoading = false;
+        });
+        showAppToast(context, 'Your account has been suspended. Contact support.');
+        return;
+      }
+      _goAfterLogin(isAdmin: isAdmin);
     } on AuthFailure catch (e) {
       if (!mounted) return;
       setState(() => googleLoading = false);
@@ -119,7 +146,15 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
-  void _goToRoleSelection() {
+  void _goAfterLogin({required bool isAdmin}) {
+    if (isAdmin) {
+      Navigator.pushAndRemoveUntil(
+        context,
+        MaterialPageRoute(builder: (_) => homeScreenForRole('admin')),
+        (route) => false,
+      );
+      return;
+    }
     Navigator.pushAndRemoveUntil(
       context,
       MaterialPageRoute(

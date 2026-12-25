@@ -71,6 +71,11 @@ abstract class AuthService {
   Future<AuthUser> signInWithGoogle();
 
   Future<void> signOut();
+
+  /// Returns true only when the signed-in Firebase user has the trusted
+  /// `admin` custom claim. This is the authoritative client-side check;
+  /// Firestore/Cloud Function rules must still enforce admin access server-side.
+  Future<bool> isCurrentUserAdmin();
 }
 
 class FirebaseAuthService implements AuthService {
@@ -269,6 +274,21 @@ class FirebaseAuthService implements AuthService {
       } catch (e) {
         authDebugLog('Could not sign out of Google: $e');
       }
+    }
+  }
+
+  @override
+  Future<bool> isCurrentUserAdmin() async {
+    final user = _auth.currentUser;
+    if (user == null) return false;
+    try {
+      // Force refresh so a newly provisioned/revoked admin claim is picked up.
+      final token = await user.getIdTokenResult(true);
+      final claims = token.claims;
+      return claims?['admin'] == true || claims?['role'] == 'admin';
+    } catch (e, stack) {
+      authDebugLog('isCurrentUserAdmin failed: $e\n$stack');
+      return false;
     }
   }
 
