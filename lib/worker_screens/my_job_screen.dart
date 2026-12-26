@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../auth/session.dart';
 import '../client_screens/chat_screen.dart';
 import '../database/database_service.dart';
 import '../state/app_state.dart';
@@ -9,7 +8,7 @@ import 'earning_screen.dart';
 import 'worker_sample_data.dart';
 
 class MyJobsScreen extends StatefulWidget {
-  // 'All', 'Pending', 'In Progress' or 'Completed'
+  // 'All', 'In Progress', 'CompletionRequested' or 'Completed'
   final String initialFilter;
 
   const MyJobsScreen({super.key, this.initialFilter = 'All'});
@@ -19,12 +18,46 @@ class MyJobsScreen extends StatefulWidget {
 }
 
 class _MyJobsScreenState extends State<MyJobsScreen> {
-  final filters = ['All', 'Pending', 'In Progress', 'Completed'];
+  final filters = ['All', 'In Progress', 'CompletionRequested', 'Completed'];
   late String filter = widget.initialFilter;
+  bool _loading = true;
+  String? _error;
+  bool _busy = false;
+  List<Map<String, String>> _jobs = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final items = await DatabaseService.instance.getMyJobs();
+      myJobs
+        ..clear()
+        ..addAll(items.map((e) => Map<String, String>.from(e)));
+      if (!mounted) return;
+      setState(() {
+        _jobs = items;
+        _loading = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _error = 'Could not load your jobs. Please try again.';
+        _loading = false;
+      });
+    }
+  }
 
   List<Map<String, String>> get visibleJobs {
-    if (filter == 'All') return myJobs;
-    return myJobs.where((j) => j['status'] == filter).toList();
+    if (filter == 'All') return _jobs;
+    return _jobs.where((j) => j['status'] == filter).toList();
   }
 
   Future<bool> confirm(String title, String message, String action) async {
@@ -45,54 +78,32 @@ class _MyJobsScreenState extends State<MyJobsScreen> {
         ],
       ),
     );
-    return ok == true;
+    return ok ?? false;
   }
 
   Future<void> markDone(Map<String, String> job) async {
+    if (_busy) return;
+    final jobId = (job['jobId'] ?? job['id'] ?? '').toString();
+    if (jobId.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Job ID missing. Refresh and try again.')));
+      return;
+    }
     final ok = await confirm(
-      'Mark as completed?',
-      '"${job['title']}" will be marked as done.',
-      'Mark done',
+      'Request completion?',
+      '"${job['title']}" will be sent to the client for confirmation.',
+      'Request completion',
     );
     if (!ok || !mounted) return;
-
-    setState(() => job['status'] = 'Completed');
-    final earning = <String, String>{
-      'title': job['title'] ?? 'Task',
-      'date': 'Just now',
-      'amount': (job['price'] ?? '0').replaceAll(',', ''),
-      'status': 'Pending',
-    };
-    earnings.add(earning);
-    DatabaseService.instance.updateJob(job['title'] ?? '', {
-      'status': 'Completed',
-    });
-    DatabaseService.instance.addEarning(earning);
-    appState.addNotification(
-      client: true,
-      type: 'completed',
-      title: '"${job['title']}" was marked completed',
-      extra: {
-        'target': job['title'] ?? '',
-        'worker': UserSession.name.isEmpty ? 'Worker' : UserSession.name,
-      },
-    );
-  }
-
-  Future<void> withdraw(Map<String, String> job) async {
-    final ok = await confirm(
-      'Withdraw offer?',
-      'Your offer for "${job['title']}" will be removed.',
-      'Withdraw',
-    );
-    if (!ok || !mounted) return;
-
-    setState(() {
-      myJobs.remove(job);
-      appliedTasks.remove(job['title']);
-    });
-    DatabaseService.instance.deleteJob(job['title'] ?? '');
-    appState.markChanged();
+    setState(() => _busy = true);
+    try {
+      final res = await DatabaseService.instance.requestJobCompletion(jobId);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text((res['message'] ?? (res['ok'] == true ? 'Completion requested.' : 'Could not request completion.')).toString())));
+      await _load();
+      appState.markChanged();
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   List<Widget> actionsFor(Map<String, String> job) {
@@ -113,14 +124,30 @@ class _MyJobsScreenState extends State<MyJobsScreen> {
             ),
           ),
           SmallButton(
-            text: 'Mark Done',
+            text: 'Request Completion',
             filled: true,
-            onPressed: () => markDone(job),
+            onPressed: _busy ? null : () => markDone(job),
           ),
         ];
-      case 'Pending':
+      case 'CompletionRequested':
         return [
-          SmallButton(text: 'Withdraw', onPressed: () => withdraw(job)),
+          SmallButton(
+            text: 'Open Chat',
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => ChatScreen(
+                  name: job['client'] ?? 'Client',
+                  subtitle: job['title'] ?? '',
+                  otherUserId: job['clientId'] ?? job['ownerId'] ?? '',
+                ),
+              ),
+            ),
+          ),
+          const Padding(
+            padding: EdgeInsets.only(top: 8),
+            child: Text('Waiting for client confirmation.', style: TextStyle(fontSize: 12)),
+          ),
         ];
       default:
         return [
@@ -140,6 +167,7 @@ class _MyJobsScreenState extends State<MyJobsScreen> {
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
+        color: kCard,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: kBorder),
       ),
@@ -150,18 +178,18 @@ class _MyJobsScreenState extends State<MyJobsScreen> {
             children: [
               Expanded(
                 child: Text(
-                  job['title']!,
+                  job['title'] ?? '',
                   style: TextStyle(
                       fontSize: 14, fontWeight: FontWeight.w600, color: kDark),
                 ),
               ),
               const SizedBox(width: 8),
-              StatusBadge(status: job['status']!),
+              StatusBadge(status: job['status'] ?? ''),
             ],
           ),
           const SizedBox(height: 6),
           Text(
-            'Rs. ${job['price']} · ${job['client']}',
+            'Rs. ${(job['price'] ?? job['amount'] ?? '').toString()} • ${(job['client'] ?? '').toString()}',
             style: TextStyle(fontSize: 12, color: kGrey),
           ),
           const SizedBox(height: 10),
@@ -188,36 +216,56 @@ class _MyJobsScreenState extends State<MyJobsScreen> {
       backgroundColor: kSurface,
       appBar: kaamAppBar('My Jobs'),
       body: SafeArea(
-        child: SingleChildScrollView(
-          child: ResponsiveWrapper(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: filters.map((f) {
-                    return SelectChip(
-                      label: f,
-                      selected: filter == f,
-                      onTap: () => setState(() => filter = f),
-                    );
-                  }).toList(),
-                ),
-                const SizedBox(height: 16),
-                if (jobs.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 40),
-                    child: Center(
-                      child: Text(
-                        'No jobs here yet',
-                        style: TextStyle(fontSize: 13, color: kGrey),
+        child: RefreshIndicator(
+          onRefresh: _load,
+          child: SingleChildScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            child: ResponsiveWrapper(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: filters.map((f) {
+                      return SelectChip(
+                        label: f,
+                        selected: filter == f,
+                        onTap: () => setState(() => filter = f),
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 16),
+                  if (_loading)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 40),
+                      child: Center(child: CircularProgressIndicator()),
+                    )
+                  else if (_error != null)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 30),
+                      child: Center(
+                        child: Column(children: [
+                          Text(_error!, style: TextStyle(color: kGrey)),
+                          const SizedBox(height: 10),
+                          SmallButton(text: 'Retry', filled: true, onPressed: _load),
+                        ]),
                       ),
-                    ),
-                  )
-                else
-                  ...jobs.map(jobCard),
-              ],
+                    )
+                  else if (jobs.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 40),
+                      child: Center(
+                        child: Text(
+                          'No jobs here yet',
+                          style: TextStyle(fontSize: 13, color: kGrey),
+                        ),
+                      ),
+                    )
+                  else
+                    ...jobs.map(jobCard),
+                ],
+              ),
             ),
           ),
         ),

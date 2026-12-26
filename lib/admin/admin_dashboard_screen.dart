@@ -47,9 +47,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       const _TasksTab(),
       const _JobsOffersTab(),
       const _ReviewsTab(),
+      const _ReportsTab(),
       const _ActivityTab(),
     ];
-    final titles = ['Overview', 'Users', 'Tasks', 'Jobs & Offers', 'Reviews', 'Activity'];
+    final titles = ['Overview', 'Users', 'Tasks', 'Jobs & Offers', 'Reviews', 'Reports', 'Activity'];
 
     return Scaffold(
       backgroundColor: kSurface,
@@ -75,6 +76,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
           NavigationDestination(icon: Icon(Icons.assignment_outlined), selectedIcon: Icon(Icons.assignment), label: 'Tasks'),
           NavigationDestination(icon: Icon(Icons.work_outline), selectedIcon: Icon(Icons.work), label: 'Jobs'),
           NavigationDestination(icon: Icon(Icons.star_outline), selectedIcon: Icon(Icons.star), label: 'Reviews'),
+          NavigationDestination(icon: Icon(Icons.flag_outlined), selectedIcon: Icon(Icons.flag), label: 'Reports'),
           NavigationDestination(icon: Icon(Icons.history), selectedIcon: Icon(Icons.history), label: 'Activity'),
         ],
       ),
@@ -356,6 +358,42 @@ class _JobsOffersTab extends StatelessWidget {
           },
         ),
       ],
+    );
+  }
+}
+
+class _ReportsTab extends StatelessWidget {
+  const _ReportsTab();
+  @override
+  Widget build(BuildContext context) {
+    KaamThemeScope.watch(context);
+    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: AdminService.instance.reportsStream(),
+      builder: (context, snap) {
+        if (snap.hasError) return _err(snap.error);
+        if (!snap.hasData) return const Center(child: CircularProgressIndicator());
+        final docs = snap.data!.docs;
+        if (docs.isEmpty) return _empty('No reports found.');
+        return ListView.separated(
+          padding: const EdgeInsets.all(16),
+          itemCount: docs.length,
+          separatorBuilder: (_, _) => const SizedBox(height: 10),
+          itemBuilder: (context, i) {
+            final d = docs[i];
+            final data = d.data();
+            final targetType = (data['targetType'] ?? '').toString();
+            final targetId = (data['targetId'] ?? '').toString();
+            final reason = (data['reason'] ?? '').toString();
+            final details = (data['details'] ?? '').toString();
+            final reporter = (data['reporterId'] ?? '').toString();
+            final status = (data['status'] ?? 'open').toString();
+            return _adminCard(
+              title: 'Report: $targetType',
+              subtitle: 'Status: $status\nTarget: $targetId\nReporter: $reporter\nReason: $reason\n$details',
+            );
+          },
+        );
+      },
     );
   }
 }

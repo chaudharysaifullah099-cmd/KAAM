@@ -32,6 +32,22 @@ android {
         versionName = flutter.versionName
     }
 
+    flavorDimensions += "env"
+    productFlavors {
+        create("prod") {
+            dimension = "env"
+            // Production is default. Uses existing kaam-efa04 Firebase app config.
+            // Keep google-services.json aligned with production project only.
+        }
+        create("staging") {
+            dimension = "env"
+            applicationIdSuffix = ".staging"
+            versionNameSuffix = "-staging"
+            // Requires android/app/src/staging/google-services.json from the real staging Firebase project.
+            // Missing staging config must fail build/startup configuration; never fall back to production.
+        }
+    }
+
     buildTypes {
         release {
             // TODO: Add your own signing config for the release build.

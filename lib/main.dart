@@ -9,6 +9,7 @@ import 'auth/auth_service.dart';
 import 'database/database_service.dart';
 import 'database/firestore_database_service.dart';
 import 'firebase_options.dart';
+import 'firebase_environment.dart';
 import 'notifications/push_notification_service.dart';
 import 'theme/app_theme.dart';
 import 'theme/theme_controller.dart';
@@ -79,6 +80,9 @@ Future<void> main() async {
   await ThemeController.instance.load();
 
   // Single Firebase initialization. Do NOT call Firebase.initializeApp again.
+  // Environment selection: KAAM_ENV=prod (default) | staging.
+  // Staging fails closed if staging options are not configured.
+  debugPrint('[KAAM Firebase] Environment: ${FirebaseEnvironment.name}');
   await Firebase.initializeApp(
     options: DefaultFirebaseOptions.currentPlatform,
   );

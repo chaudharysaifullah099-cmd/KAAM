@@ -7,6 +7,7 @@ import '../widgets/widgets.dart';
 import 'browse_task_screen.dart';
 import 'earning_screen.dart';
 import 'my_job_screen.dart';
+import 'my_offers_screen.dart';
 import 'saved_jobs_screen.dart';
 import 'worker_home_screen.dart';
 import 'worker_profile_screen.dart';
@@ -113,6 +114,8 @@ class WorkerDrawer extends StatelessWidget {
                           (nav) => go(nav, const SavedJobsScreen())),
                   item(context, Icons.work_outline, 'My Jobs',
                           (nav) => go(nav, const MyJobsScreen())),
+                  item(context, Icons.local_offer_outlined, 'My Offers',
+                          (nav) => go(nav, const MyOffersScreen())),
                   item(context, Icons.payments_outlined, 'Earnings',
                           (nav) => go(nav, const EarningsScreen())),
                   item(context, Icons.notifications_none, 'Notifications',

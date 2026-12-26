@@ -945,7 +945,7 @@ class FirestoreDatabaseService implements DatabaseService {
       final approvalRelated = msg.contains('approval') || msg.contains('reconcil') || msg.contains('worker');
       if (approvalRelated) {
         try {
-          await _auth.currentUser?.getIdToken(true); // refresh stale claim once
+          await FirebaseAuth.instance.currentUser?.getIdToken(true); // refresh stale claim once
           return await callOnce();
         } on FirebaseFunctionsException catch (e2) {
           final m2 = e2.message ?? 'Could not submit offer.';
@@ -977,6 +977,207 @@ class FirestoreDatabaseService implements DatabaseService {
   }
 
   @override
+  Future<Map<String, dynamic>> withdrawOffer(String offerId) async {
+    if (_uid == null) return {'ok': false, 'message': 'You must be signed in.'};
+    try {
+      final callable = FirebaseFunctions.instance.httpsCallable('withdrawOffer');
+      final res = await callable.call(<String, dynamic>{'offerId': offerId});
+      final data = Map<String, dynamic>.from(res.data as Map);
+      return {'ok': data['ok'] == true, 'message': (data['message'] ?? 'Offer withdrawn.').toString(), 'status': (data['status'] ?? 'Withdrawn').toString()};
+    } on FirebaseFunctionsException catch (e) {
+      return {'ok': false, 'message': e.message ?? 'Could not withdraw offer.'};
+    } catch (e, stack) {
+      _report(e, stack);
+      return {'ok': false, 'message': firestoreMessage(e)};
+    }
+  }
+
+  @override
+  Future<Map<String, dynamic>> cancelTask(String taskId) async {
+    if (_uid == null) return {'ok': false, 'message': 'You must be signed in.'};
+    try {
+      final callable = FirebaseFunctions.instance.httpsCallable('cancelTask');
+      final res = await callable.call(<String, dynamic>{'taskId': taskId});
+      final data = Map<String, dynamic>.from(res.data as Map);
+      return {'ok': data['ok'] == true, 'message': (data['message'] ?? 'Task cancelled.').toString(), 'status': (data['status'] ?? 'Cancelled').toString()};
+    } on FirebaseFunctionsException catch (e) {
+      return {'ok': false, 'message': e.message ?? 'Could not cancel task.'};
+    } catch (e, stack) {
+      _report(e, stack);
+      return {'ok': false, 'message': firestoreMessage(e)};
+    }
+  }
+
+  @override
+  Future<Map<String, dynamic>> createReport({required String targetType, required String targetId, required String reason, String details = ''}) async {
+    if (_uid == null) return {'ok': false, 'message': 'You must be signed in.'};
+    try {
+      final callable = FirebaseFunctions.instance.httpsCallable('createReport');
+      final res = await callable.call(<String, dynamic>{'targetType': targetType, 'targetId': targetId, 'reason': reason, 'details': details});
+      final data = Map<String, dynamic>.from(res.data as Map);
+      return {'ok': data['ok'] == true, 'message': (data['message'] ?? 'Report submitted.').toString(), 'reportId': (data['reportId'] ?? '').toString()};
+    } on FirebaseFunctionsException catch (e) {
+      return {'ok': false, 'message': e.message ?? 'Could not submit report.'};
+    } catch (e, stack) {
+      _report(e, stack);
+      return {'ok': false, 'message': firestoreMessage(e)};
+    }
+  }
+
+  @override
+  Future<Map<String, dynamic>> requestJobCompletion(String jobId) async {
+    if (_uid == null) return {'ok': false, 'message': 'You must be signed in.'};
+    try {
+      final callable = FirebaseFunctions.instance.httpsCallable('requestJobCompletion');
+      final res = await callable.call(<String, dynamic>{'jobId': jobId});
+      final data = Map<String, dynamic>.from(res.data as Map);
+      return {'ok': data['ok'] == true, 'message': (data['message'] ?? 'Completion requested.').toString(), 'status': (data['status'] ?? '').toString()};
+    } on FirebaseFunctionsException catch (e) {
+      return {'ok': false, 'message': e.message ?? 'Could not request completion.'};
+    } catch (e, stack) {
+      _report(e, stack);
+      return {'ok': false, 'message': firestoreMessage(e)};
+    }
+  }
+
+  @override
+  Future<Map<String, dynamic>> confirmJobCompletion(String jobId) async {
+    if (_uid == null) return {'ok': false, 'message': 'You must be signed in.'};
+    try {
+      final callable = FirebaseFunctions.instance.httpsCallable('confirmJobCompletion');
+      final res = await callable.call(<String, dynamic>{'jobId': jobId});
+      final data = Map<String, dynamic>.from(res.data as Map);
+      return {'ok': data['ok'] == true, 'message': (data['message'] ?? 'Job completed.').toString(), 'status': (data['status'] ?? '').toString()};
+    } on FirebaseFunctionsException catch (e) {
+      return {'ok': false, 'message': e.message ?? 'Could not confirm completion.'};
+    } catch (e, stack) {
+      _report(e, stack);
+      return {'ok': false, 'message': firestoreMessage(e)};
+    }
+  }
+
+  Map<String, String> _offerFromDoc(DocumentSnapshot<Map<String, dynamic>> d) {
+    final data = d.data() ?? {};
+    return {
+      'id': d.id,
+      'offerId': d.id,
+      'taskId': (data['taskId'] ?? '').toString(),
+      'taskTitle': (data['taskTitle'] ?? '').toString(),
+      'taskOwnerId': (data['taskOwnerId'] ?? '').toString(),
+      'workerId': (data['workerId'] ?? '').toString(),
+      'workerName': (data['workerName'] ?? '').toString(),
+      'price': (data['price'] ?? '').toString(),
+      'message': (data['message'] ?? '').toString(),
+      'status': (data['status'] ?? 'Pending').toString(),
+    };
+  }
+
+  Map<String, String> _taskFromDoc(DocumentSnapshot<Map<String, dynamic>> d) {
+    final data = d.data() ?? {};
+    return {
+      'id': d.id,
+      'docId': d.id,
+      'taskId': d.id,
+      'ownerId': (data['ownerId'] ?? '').toString(),
+      'title': (data['title'] ?? '').toString(),
+      'category': (data['category'] ?? '').toString(),
+      'budget': (data['budget'] ?? '').toString(),
+      'status': (data['status'] ?? 'Open').toString(),
+      'info': (data['info'] ?? '').toString(),
+      'action': (data['action'] ?? (data['status'] == 'Open' ? 'View Offers' : 'View')).toString(),
+      'location': (data['location'] ?? '').toString(),
+      'deadline': (data['deadline'] ?? '').toString(),
+      'workType': (data['workType'] ?? '').toString(),
+      'imagePath': (data['imagePath'] ?? '').toString(),
+      'workerId': (data['workerId'] ?? '').toString(),
+      'clientId': (data['clientId'] ?? data['ownerId'] ?? '').toString(),
+      'jobId': (data['jobId'] ?? '').toString(),
+    };
+  }
+
+  Map<String, String> _jobFromDoc(DocumentSnapshot<Map<String, dynamic>> d) {
+    final data = d.data() ?? {};
+    final nested = (data['data'] is Map) ? Map<String, dynamic>.from(data['data'] as Map) : const <String, dynamic>{};
+    return {
+      'id': d.id,
+      'jobId': d.id,
+      'docId': d.id,
+      'taskId': (data['taskId'] ?? nested['taskId'] ?? '').toString(),
+      'offerId': (data['offerId'] ?? '').toString(),
+      'clientId': (data['clientId'] ?? '').toString(),
+      'ownerId': (data['ownerId'] ?? data['clientId'] ?? '').toString(),
+      'workerId': (data['workerId'] ?? '').toString(),
+      'title': (data['title'] ?? data['taskTitle'] ?? nested['title'] ?? '').toString(),
+      'worker': (data['workerName'] ?? nested['worker'] ?? '').toString(),
+      'client': (data['clientName'] ?? nested['client'] ?? '').toString(),
+      'status': (data['status'] ?? nested['status'] ?? 'In Progress').toString(),
+      'price': (data['price'] ?? '').toString(),
+      'amount': (data['amount'] ?? nested['amount'] ?? '').toString(),
+      'info': (data['info'] ?? nested['info'] ?? '').toString(),
+      'subtitle': (data['subtitle'] ?? nested['subtitle'] ?? '').toString(),
+      'action': (data['action'] ?? nested['action'] ?? '').toString(),
+      'rating': (data['rating'] ?? nested['rating'] ?? '').toString(),
+      'review': (data['review'] ?? nested['review'] ?? '').toString(),
+      'imagePath': (data['imagePath'] ?? nested['imagePath'] ?? '').toString(),
+    };
+  }
+
+  @override
+  Future<List<Map<String, String>>> getMyTasks() async {
+    final uid = _uid;
+    if (uid == null) return [];
+    final snap = await _db.collection('tasks').where('ownerId', isEqualTo: uid).get();
+    final items = snap.docs.map(_taskFromDoc).toList();
+    items.sort((a, b) => b['id']!.compareTo(a['id']!));
+    return items;
+  }
+
+  @override
+  Future<List<Map<String, String>>> getOpenTasksForWorker() async {
+    final uid = _uid;
+    if (uid == null) return [];
+    final snap = await _db.collection('tasks').where('status', isEqualTo: 'Open').get();
+    final items = snap.docs.map(_taskFromDoc).where((t) => (t['ownerId'] ?? '') != uid).toList();
+    items.sort((a, b) => b['id']!.compareTo(a['id']!));
+    return items;
+  }
+
+  @override
+  Future<List<Map<String, String>>> getMyOffers() async {
+    final uid = _uid;
+    if (uid == null) return [];
+    final snap = await _db.collection('offers').where('workerId', isEqualTo: uid).get();
+    final items = snap.docs.map(_offerFromDoc).toList();
+    items.sort((a, b) => (b['id'] ?? '').compareTo(a['id'] ?? ''));
+    return items;
+  }
+
+  @override
+  Future<List<Map<String, String>>> getMyJobs() async {
+    final uid = _uid;
+    if (uid == null) return [];
+    final snap = await _db.collection('jobs').where('workerId', isEqualTo: uid).get();
+    final items = snap.docs.map(_jobFromDoc).toList();
+    items.sort((a, b) => b['id']!.compareTo(a['id']!));
+    return items;
+  }
+
+  @override
+  Future<Map<String, String>?> getJobForTask(String taskId) async {
+    final uid = _uid;
+    if (uid == null || taskId.trim().isEmpty) return null;
+    final snap = await _db
+        .collection('jobs')
+        .where('taskId', isEqualTo: taskId.trim())
+        .where('clientId', isEqualTo: uid)
+        .limit(2)
+        .get();
+    if (snap.docs.isEmpty) return null;
+    if (snap.docs.length > 1) return {'__error__': 'duplicate'};
+    return _jobFromDoc(snap.docs.first);
+  }
+
+  @override
   Future<List<Map<String, String>>> getOffersForTask(String taskTitle) async {
     final uid = _uid;
     if (uid == null) return [];
@@ -986,13 +1187,17 @@ class FirestoreDatabaseService implements DatabaseService {
           .collection('offers')
           .where('taskOwnerId', isEqualTo: uid)
           .get();
+      final needle = taskTitle.trim();
       final items = <Map<String, String>>[];
       for (final doc in snapshot.docs) {
         final data = doc.data();
-        if ((data['taskTitle'] ?? '').toString() != taskTitle) continue;
+        final title = (data['taskTitle'] ?? '').toString();
+        final tid = (data['taskId'] ?? '').toString();
+        if (title != taskTitle && tid != needle) continue;
         items.add({
           'id': doc.id,
-          'taskTitle': (data['taskTitle'] ?? '').toString(),
+          'taskId': tid,
+          'taskTitle': title,
           'taskOwnerId': (data['taskOwnerId'] ?? '').toString(),
           'workerId': (data['workerId'] ?? '').toString(),
           'workerName': (data['workerName'] ?? '').toString(),

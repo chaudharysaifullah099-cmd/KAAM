@@ -1,0 +1,17 @@
+[33m396cef4[m[33m ([m[1;36mHEAD[m[33m -> [m[1;32msaif-ui[m[33m, [m[1;31morigin/saif-ui[m[33m)[m Add secuirty rules
+ docs/PHASE_2_10_TRUSTED_IDENTITY_REMEDIATION.md    | 189 [32m++++++++[m
+ docs/PHASE_2_11_1_INDEPENDENT_SECURITY_AUDIT.md    | 178 [32m+++++++[m
+ docs/PHASE_2_11_2_RECONCILIATION_FAIL_CLOSED.md    | 147 [32m++++++[m
+ docs/PHASE_2_11_3_INDEPENDENT_REMEDIATION_AUDIT.md | 133 [32m++++++[m
+ docs/PHASE_2_11_AUTHORIZATION_INTEGRITY.md         | 190 [32m++++++++[m
+ docs/PHASE_2_12A_STAGING_READINESS.md              | 211 [32m++++++++[m
+ firestore.rules                                    |  43 [32m+[m[31m-[m
+ functions/index.js                                 | 528 [32m++++++++++++++++++++[m[31m-[m
+ lib/admin/admin_service.dart                       |  52 [32m+[m[31m-[m
+ lib/database/database_service.dart                 |   6 [32m+[m
+ lib/database/firestore_database_service.dart       |  33 [32m+[m[31m-[m
+ rules_tests/fail_point_guard.test.mjs              |  12 [32m+[m
+ rules_tests/firestore.rules.test.mjs               |  36 [32m+[m[31m-[m
+ rules_tests/functions.integration.test.mjs         | 433 [32m++++++++++++++++[m[31m-[m
+ .../functions.reconcile_fault_injection.test.mjs   |  73 [32m+++[m
+ 15 files changed, 2233 insertions(+), 31 deletions(-)

@@ -1,5 +1,6 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 
+import '../database/database_service.dart';
 import '../state/app_state.dart';
 import '../widgets/widgets.dart';
 import 'worker_sample_data.dart';
@@ -28,6 +29,11 @@ class _BrowseTasksScreenState extends State<BrowseTasksScreen> {
   late String? category = widget.category;
   late String? mode = widget.mode;
   bool skillMatchOnly = false;
+  bool _loading = true;
+  String? _error;
+  List<Map<String, String>> _tasks = const [];
+  bool _canSubmitOffers = true;
+  String _approvalMessage = '';
 
   static const filterCategories = [
     'All',
@@ -36,6 +42,40 @@ class _BrowseTasksScreenState extends State<BrowseTasksScreen> {
     'Home Services',
     'Marketing',
   ];
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final tasks = await DatabaseService.instance.getOpenTasksForWorker();
+      // Keep legacy list in sync for any remaining local readers.
+      openTasks
+        ..clear()
+        ..addAll(tasks.map((e) => Map<String, String>.from(e)));
+      if (!mounted) return;
+      setState(() {
+        _tasks = tasks;
+        // Server-side submitOffer enforces approval/reconciliation; UI shows generic note.
+        _canSubmitOffers = true;
+        _approvalMessage = '';
+        _loading = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _error = 'Could not load open tasks. Please try again.';
+        _loading = false;
+      });
+    }
+  }
 
   @override
   void dispose() {
@@ -84,7 +124,7 @@ class _BrowseTasksScreenState extends State<BrowseTasksScreen> {
   List<Map<String, String>> get visibleTasks {
     final query = searchController.text.trim().toLowerCase();
 
-    return openTasks.where((task) {
+    return _tasks.where((task) {
       if (category != null && category != 'All' && _groupForTask(task) != category) return false;
       if (mode != null && task['mode'] != mode) return false;
       if (skillMatchOnly && !_matchesSkill(task)) return false;
@@ -96,6 +136,7 @@ class _BrowseTasksScreenState extends State<BrowseTasksScreen> {
         task['description'] ?? '',
         task['client'] ?? '',
         task['where'] ?? '',
+        task['location'] ?? '',
       ].join(' ').toLowerCase();
 
       return searchable.contains(query);
@@ -109,98 +150,95 @@ class _BrowseTasksScreenState extends State<BrowseTasksScreen> {
       backgroundColor: kSurface,
       appBar: kaamAppBar('Browse Tasks'),
       body: SafeArea(
-        child: SingleChildScrollView(
-          child: ResponsiveWrapper(
-            child: AnimatedBuilder(
-              animation: appState,
-              builder: (context, _) {
-                final tasks = visibleTasks;
-                return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                SearchBox(
-                  hint: 'Search jobs by title or description',
-                  controller: searchController,
-                  onChanged: (_) => setState(() {}),
-                  onSubmitted: (_) => setState(() {}),
-                ),
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: filterCategories.map((c) {
-                    final selected = (category ?? 'All') == c;
-                    return SelectChip(
-                      label: c,
-                      selected: selected,
-                      onTap: () => setState(() {
-                        category = c == 'All' ? null : c;
-                      }),
-                    );
-                  }).toList(),
-                ),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: ['Nearby', 'Remote'].map((m) {
-                    return SelectChip(
-                      label: m,
-                      selected: mode == m,
-                      onTap: () => setState(() {
-                        mode = mode == m ? null : m;
-                      }),
-                    );
-                  }).toList(),
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(
-                      child: SelectChip(
-                        label: 'Match my skills',
-                        selected: skillMatchOnly,
-                        onTap: () => setState(() => skillMatchOnly = !skillMatchOnly),
+        child: RefreshIndicator(
+          onRefresh: _load,
+          child: SingleChildScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            child: ResponsiveWrapper(
+              child: AnimatedBuilder(
+                animation: appState,
+                builder: (context, _) {
+                  final tasks = visibleTasks;
+                  return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SearchBox(
+                    hint: 'Search jobs by title or description',
+                    controller: searchController,
+                    onChanged: (_) => setState(() {}),
+                    onSubmitted: (_) => setState(() {}),
+                  ),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: filterCategories.map((c) {
+                      final selected = (category ?? 'All') == c;
+                      return SelectChip(
+                        label: c,
+                        selected: selected,
+                        onTap: () => setState(() {
+                          category = c == 'All' ? null : c;
+                        }),
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      const Icon(Icons.tune, size: 16, color: kGreen),
+                      const SizedBox(width: 6),
+                      Text('Skill match', style: TextStyle(fontSize: 13, color: kGrey)),
+                      const Spacer(),
+                      Switch(
+                        value: skillMatchOnly,
+                        activeThumbColor: kGreen,
+                        onChanged: (v) => setState(() => skillMatchOnly = v),
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    TextButton(
-                      onPressed: () => setState(() {
-                        category = null;
-                        mode = null;
-                        skillMatchOnly = false;
-                        searchController.clear();
-                      }),
-                      child: const Text('Show all jobs', style: TextStyle(color: kGreen, fontWeight: FontWeight.w600)),
+                    ],
+                  ),
+                  if (!_canSubmitOffers && _approvalMessage.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(color: const Color(0xFFFFF8E7), borderRadius: BorderRadius.circular(10), border: Border.all(color: const Color(0xFFF0D48A))),
+                      child: Text(_approvalMessage, style: const TextStyle(fontSize: 12, color: Color(0xFF7A5A00))),
                     ),
                   ],
-                ),
-                const SizedBox(height: 12),
-                SectionHeader(
-                  title: tasks.length == 1
-                      ? '${tasks.length} job found'
-                      : '${tasks.length} jobs found',
-                ),
-                const SizedBox(height: 12),
-                if (tasks.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 40),
-                    child: Center(
-                      child: Text(
-                        'No jobs match your search',
-                        style: TextStyle(fontSize: 13, color: kGrey),
+                  const SizedBox(height: 12),
+                  if (_loading)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 40),
+                      child: Center(child: CircularProgressIndicator()),
+                    )
+                  else if (_error != null)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 30),
+                      child: Center(
+                        child: Column(
+                          children: [
+                            Text(_error!, style: TextStyle(color: kGrey)),
+                            const SizedBox(height: 10),
+                            SmallButton(text: 'Retry', filled: true, onPressed: _load),
+                          ],
+                        ),
                       ),
-                    ),
-                  )
-                else
-                  ...tasks.map((t) => WorkerTaskCard(task: t)),
-              ],
-            );
-              },
-            ),
+                    )
+                  else if (tasks.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 40),
+                      child: Center(child: Text('No open tasks available right now.', style: TextStyle(color: kGrey))),
+                    )
+                  else
+                    ...tasks.map((t) => WorkerTaskCard(task: t)),
+                  const SizedBox(height: 24),
+                ],
+              );
+            },
           ),
         ),
       ),
-    );
+    )));
   }
 }

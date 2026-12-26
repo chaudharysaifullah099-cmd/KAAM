@@ -113,6 +113,11 @@ class AdminService {
     return _db.collection('admin_logs').orderBy('createdAtMs', descending: true).limit(100).snapshots();
   }
 
+  Stream<QuerySnapshot<Map<String, dynamic>>> reportsStream() {
+    _guard();
+    return _db.collection('reports').orderBy('createdAt', descending: true).limit(100).snapshots();
+  }
+
   Future<void> setVerificationStatus({required String userId, required String status}) async {
     _guard();
     final action = switch (status) {
