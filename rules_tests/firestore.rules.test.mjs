@@ -149,6 +149,13 @@ test('unauthenticated access denied for protected resources', async () => {
   await assertFails(getDoc(doc(db, 'chats/chat1')));
 });
 
+test('chat create rejects missing/invalid participants', async () => {
+  const db = authed('client1');
+  await assertFails(setDoc(doc(db, 'chats/bad1'), { participants: ['client1'], updatedAt: 1 })); // only 1
+  await assertFails(setDoc(doc(db, 'chats/bad2'), { participants: ['client1', 'client1'], updatedAt: 1 })); // duplicate
+  await assertFails(setDoc(doc(db, 'chats/bad3'), { participants: ['worker1', 'other1'], updatedAt: 1 })); // missing self
+});
+
 test('legacy chat without participants is denied (no insecure fallback)', async () => {
   await seed(async (db) => {
     await setDoc(doc(db, 'chats/legacy1'), { updatedAt: 1 });

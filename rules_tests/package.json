@@ -4,7 +4,10 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "test": "node --test --test-timeout=120000 firestore.rules.test.mjs"
+    "test": "node --test --test-timeout=120000 firestore.rules.test.mjs",
+    "test:firestore": "node --test --test-timeout=120000 firestore.rules.test.mjs",
+    "test:storage": "node --test --test-timeout=120000 storage.rules.test.mjs",
+    "test:functions": "node --test --test-timeout=180000 functions.integration.test.mjs"
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^3.0.4",

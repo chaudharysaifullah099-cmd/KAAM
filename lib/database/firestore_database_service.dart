@@ -773,29 +773,43 @@ class FirestoreDatabaseService implements DatabaseService {
     }
   }
 
+  static String deterministicChatIdForParticipants(List<String> participantIds) {
+    final ids = participantIds
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toSet()
+        .toList()
+      ..sort();
+    return 'chat_${ids.join('_')}';
+  }
+
   @override
   Future<void> addChatMessage(String key, Map<String, String> message, {List<String> participantIds = const []}) => _run(() async {
         final uid = _uid;
-        if (uid == null) return;
+        if (uid == null) {
+          throw FirebaseException(plugin: 'cloud_firestore', code: 'unauthenticated', message: 'You must be signed in.');
+        }
         final participants = <String>{
           uid,
           ...participantIds.where((e) => e.trim().isNotEmpty),
-        }.toList();
+        }.map((e) => e.trim()).toSet().toList()..sort();
         // Security: do not create/write chats without explicit participant membership.
-        if (participants.length < 2) {
+        if (participants.length != 2 || !participants.contains(uid)) {
           throw FirebaseException(
             plugin: 'cloud_firestore',
             code: 'failed-precondition',
-            message: 'Chat participant IDs are required.',
+            message: 'A valid other participant is required to start chat.',
           );
         }
-        final chat = _db.collection('chats').doc(Uri.encodeComponent(key));
+        // Deterministic UID-based chat identity prevents duplicate conversations.
+        final chat = _db.collection('chats').doc(deterministicChatIdForParticipants(participants));
         final chatData = <String, Object?>{
           'updatedAt': DateTime.now().millisecondsSinceEpoch,
-          'lastMessage': message['text'] ?? '',
+          'lastMessage': (message['text'] ?? '').toString(),
           'lastSenderId': uid,
           'participants': participants,
           'participantIds': participants, // compatibility alias
+          'chatType': 'direct',
         };
         await chat.set(chatData, SetOptions(merge: true));
         await chat.collection('messages').add({
