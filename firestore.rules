@@ -91,9 +91,9 @@ service cloud.firestore {
 
     // =====================================================================
     // PRIVATE NOTIFICATIONS  (notifications/{uid}/items/{id} + any nested)
-    // Owner can read/manage own notifications. Other signed-in users may
-    // create a notification for a target user only when senderId is their own
-    // UID (cross-user delivery for offers/messages/job events).
+    // Owner can read/manage own notifications. Cross-user business-event
+    // notifications must be created by trusted backend (Cloud Functions/Admin SDK).
+    // Clients cannot fabricate notifications for other users.
     // =====================================================================
     match /notifications/{userId} {
       allow read: if isOwner(userId) || isAdmin();
@@ -103,9 +103,9 @@ service cloud.firestore {
       match /items/{itemId} {
         allow read: if isOwner(userId) || isAdmin();
         allow create: if isOwner(userId)
-          || (isSignedIn()
-              && request.resource.data.senderId == request.auth.uid
-              && request.resource.data.recipientId == userId);
+                      && (!('recipientId' in request.resource.data) || request.resource.data.recipientId == userId)
+                      && (!('senderId' in request.resource.data) || request.resource.data.senderId == request.auth.uid);
+        // Recipient may mark read/update own notifications; no cross-user client create.
         allow update, delete: if isOwner(userId) || isAdmin();
       }
 
@@ -139,13 +139,8 @@ service cloud.firestore {
     // =====================================================================
     match /jobs/{jobId} {
       allow read: if isSignedIn();
-      allow create: if isSignedIn()
-                    && request.resource.data.ownerId == request.auth.uid;
-      allow update: if isAdmin() || (isSignedIn()
-                    && resource.data.ownerId == request.auth.uid
-                    && request.resource.data.ownerId == resource.data.ownerId);
-      allow delete: if isAdmin() || (isSignedIn()
-                    && resource.data.ownerId == request.auth.uid);
+      // Direct client job creation/mutation is blocked for trusted workflows.
+      allow create, update, delete: if isAdmin();
     }
 
     // =====================================================================
@@ -178,53 +173,54 @@ service cloud.firestore {
     // =====================================================================
     match /reviews/{reviewId} {
       allow read: if isSignedIn();
-      allow create: if isSignedIn()
-                    && request.resource.data.authorId == request.auth.uid
-                    && request.resource.data.reviewerId == request.auth.uid
-                    && isNonEmptyString(request.resource.data.reviewedUserId)
-                    && request.resource.data.reviewedUserId != request.auth.uid
-                    && isNonEmptyString(request.resource.data.jobId)
-                    && request.resource.data.rating is int
-                    && request.resource.data.rating >= 1
-                    && request.resource.data.rating <= 5
-                    && exists(/databases/$(database)/documents/jobs/$(request.resource.data.jobId))
-                    && get(/databases/$(database)/documents/jobs/$(request.resource.data.jobId)).data.workerId == request.resource.data.reviewedUserId
-                    && (
-                      get(/databases/$(database)/documents/jobs/$(request.resource.data.jobId)).data.clientId == request.auth.uid
-                      || get(/databases/$(database)/documents/jobs/$(request.resource.data.jobId)).data.ownerId == request.auth.uid
-                    )
-                    && get(/databases/$(database)/documents/jobs/$(request.resource.data.jobId)).data.status == 'Completed';
+      // Direct client review creation is blocked; use trusted callable submitReview.
+      allow create: if false;
       allow update: if false;
       allow delete: if isAdmin();
     }
 
     // =====================================================================
     // CHATS  (chats/{chatId} + nested .../messages/{messageId})
-    // New chats are membership-restricted via participants. Legacy chats
-    // without participants remain signed-in accessible for backward compat.
+    // Participant-only access. No legacy signed-in fallback.
+    // Legacy chats without participants are denied until migrated by an
+    // authorized admin process using trustworthy relationships (no guesses).
     // =====================================================================
+    function validParticipants(data) {
+      return data.keys().hasAny(['participants'])
+        && data.participants is list
+        && data.participants.size() >= 2
+        && data.participants.size() <= 20
+        && request.auth.uid in data.participants;
+    }
+    function participantsUnchanged() {
+      return request.resource.data.participants == resource.data.participants;
+    }
+
     match /chats/{chatId} {
-      allow read: if canAccessChat(resource.data);
-      allow create: if isSignedIn() && (
-        !chatHasParticipants(request.resource.data)
-        || request.auth.uid in request.resource.data.participants
-      );
-      allow update: if isSignedIn() && (
-        (resource.data.keys().hasAny(['participants']) == false && (!chatHasParticipants(request.resource.data) || request.auth.uid in request.resource.data.participants))
-        || isChatParticipant(resource.data)
-      );
+      allow read: if isSignedIn()
+                  && chatHasParticipants(resource.data)
+                  && request.auth.uid in resource.data.participants;
+      allow create: if isSignedIn() && validParticipants(request.resource.data);
+      allow update: if isSignedIn()
+                    && chatHasParticipants(resource.data)
+                    && request.auth.uid in resource.data.participants
+                    && chatHasParticipants(request.resource.data)
+                    && participantsUnchanged();
       allow delete: if isAdmin();
 
       match /messages/{messageId} {
-        allow read: if canAccessChat(get(/databases/$(database)/documents/chats/$(chatId)).data);
+        allow read: if isSignedIn()
+                    && chatHasParticipants(get(/databases/$(database)/documents/chats/$(chatId)).data)
+                    && request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participants;
         allow create: if isSignedIn()
-          && request.resource.data.senderId == request.auth.uid
-          && canAccessChat(get(/databases/$(database)/documents/chats/$(chatId)).data);
+                      && chatHasParticipants(get(/databases/$(database)/documents/chats/$(chatId)).data)
+                      && request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participants
+                      && request.resource.data.senderId == request.auth.uid;
         allow update, delete: if isAdmin();
       }
 
       match /{document=**} {
-        allow read: if canAccessChat(get(/databases/$(database)/documents/chats/$(chatId)).data);
+        allow read: if false;
         allow write: if false;
       }
     }
@@ -243,19 +239,13 @@ service cloud.firestore {
                     && isNonEmptyString(request.resource.data.taskTitle)
                     && isNonEmptyString(request.resource.data.taskOwnerId)
                     && (!('status' in request.resource.data) || request.resource.data.status == 'Pending');
+      // Direct client acceptance/rejection is blocked; use trusted callable acceptOffer.
       allow update: if isSignedIn()
-                    && (
-                      (resource.data.workerId == request.auth.uid
-                        && request.resource.data.workerId == resource.data.workerId
-                        && request.resource.data.taskOwnerId == resource.data.taskOwnerId
-                        && request.resource.data.taskTitle == resource.data.taskTitle
-                        && (!('status' in request.resource.data) || request.resource.data.status == resource.data.status))
-                      || (resource.data.taskOwnerId == request.auth.uid
-                          && request.resource.data.taskOwnerId == resource.data.taskOwnerId
-                          && request.resource.data.workerId == resource.data.workerId
-                          && request.resource.data.taskTitle == resource.data.taskTitle
-                          && request.resource.data.status in ['Accepted', 'Rejected', 'Pending'])
-                    );
+                    && resource.data.workerId == request.auth.uid
+                    && request.resource.data.workerId == resource.data.workerId
+                    && request.resource.data.taskOwnerId == resource.data.taskOwnerId
+                    && request.resource.data.taskTitle == resource.data.taskTitle
+                    && (!('status' in request.resource.data) || request.resource.data.status == resource.data.status);
       allow delete: if isAdmin() || (isSignedIn()
                     && (resource.data.workerId == request.auth.uid
                         || resource.data.taskOwnerId == request.auth.uid));

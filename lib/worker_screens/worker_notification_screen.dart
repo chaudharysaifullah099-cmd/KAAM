@@ -66,7 +66,10 @@ class WorkerNotificationsScreen extends StatelessWidget {
         screen = TaskDetailsScreen(task: task);
         break;
       case 'message':
-        screen = ChatScreen(name: item['target'] ?? 'Client');
+        screen = ChatScreen(
+          name: item['target'] ?? 'Client',
+          otherUserId: item['senderId'] ?? item['otherUserId'] ?? item['userId'] ?? '',
+        );
         break;
       case 'payment':
         screen = const EarningsScreen();

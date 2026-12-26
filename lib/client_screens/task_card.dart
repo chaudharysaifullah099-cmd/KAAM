@@ -17,7 +17,11 @@ void openTaskAction(BuildContext context, Map<String, String> task) {
   Widget screen;
   switch (task['action']) {
     case 'Open Chat':
-      screen = ChatScreen(name: worker, subtitle: title);
+      screen = ChatScreen(
+        name: worker,
+        subtitle: title,
+        otherUserId: task['workerId'] ?? task['acceptedWorkerId'] ?? '',
+      );
       break;
     case 'Leave Review':
       screen = LeaveReviewScreen(

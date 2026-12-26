@@ -10,8 +10,9 @@ import 'sample_data.dart';
 class ChatScreen extends StatefulWidget {
   final String name;
   final String subtitle;
+  final String otherUserId;
 
-  const ChatScreen({super.key, required this.name, this.subtitle = ''});
+  const ChatScreen({super.key, required this.name, this.subtitle = '', this.otherUserId = ''});
 
   @override
   State<ChatScreen> createState() => _ChatScreenState();
@@ -37,10 +38,20 @@ class _ChatScreenState extends State<ChatScreen> {
   void send() {
     final text = controller.text.trim();
     if (text.isEmpty) return;
+    if (widget.otherUserId.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Chat is unavailable for this conversation (missing participant ID).')),
+      );
+      return;
+    }
 
     final message = <String, String>{'from': 'me', 'text': text};
     setState(() => messages.add(message));
-    DatabaseService.instance.addChatMessage(chatKey, message);
+    DatabaseService.instance.addChatMessage(
+      chatKey,
+      message,
+      participantIds: [widget.otherUserId.trim()],
+    );
     appState.markChanged();
     controller.clear();
 

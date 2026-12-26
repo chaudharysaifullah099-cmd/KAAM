@@ -217,6 +217,7 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
                       builder: (_) => ChatScreen(
                         name: task['client'] ?? 'Client',
                         subtitle: task['title'] ?? '',
+                        otherUserId: task['ownerId'] ?? task['clientId'] ?? '',
                       ),
                     ),
                   ),
