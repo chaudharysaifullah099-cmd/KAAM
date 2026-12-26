@@ -23,33 +23,100 @@ class SelectRoleScreen extends StatefulWidget {
 class _SelectRoleScreenState extends State<SelectRoleScreen> {
   String role = UserSession.role;
 
-  Widget roleCard(String value, String title, String subtitle) {
+  Widget _roleCard({
+    required String value,
+    required String title,
+    required String subtitle,
+    required IconData icon,
+    required Color accent,
+    required Color accentSoft,
+  }) {
     final selected = role == value;
+    final Color iconBackground = selected
+        ? accent.withValues(alpha: 0.16)
+        : accentSoft;
+    final Color badgeColor = selected ? accent : Colors.transparent;
+
     return Expanded(
-      child: GestureDetector(
-        onTap: () => setState(() => role = value),
-        child: Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: selected ? kLightGreen : kCard,
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(
-              color: selected ? kGreen : kBorder,
-              width: selected ? 1.5 : 1,
-            ),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                title,
-                style: TextStyle(
-                    fontSize: 13, fontWeight: FontWeight.w600, color: kDark),
+      child: Semantics(
+        button: true,
+        selected: selected,
+        label: '$title role. $subtitle',
+        child: GestureDetector(
+          onTap: () => setState(() => role = value),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 180),
+            curve: Curves.easeOut,
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: selected ? accentSoft : kCard,
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(
+                color: selected ? accent : kBorder,
+                width: selected ? 1.6 : 1,
               ),
-              const SizedBox(height: 2),
-              Text(subtitle,
-                  style: TextStyle(fontSize: 11, color: kGrey)),
-            ],
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: selected ? 0.06 : 0.03),
+                  blurRadius: selected ? 16 : 10,
+                  offset: const Offset(0, 6),
+                ),
+              ],
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      width: 58,
+                      height: 58,
+                      decoration: BoxDecoration(
+                        color: iconBackground,
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                      child: Icon(icon, color: accent, size: 30),
+                    ),
+                    const Spacer(),
+                    AnimatedContainer(
+                      duration: const Duration(milliseconds: 180),
+                      width: 22,
+                      height: 22,
+                      decoration: BoxDecoration(
+                        color: badgeColor,
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: selected ? accent : kBorder,
+                          width: 1.4,
+                        ),
+                      ),
+                      child: selected
+                          ? const Icon(Icons.check, size: 14, color: Colors.white)
+                          : null,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 20),
+                Text(
+                  title,
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w700,
+                    color: kDark,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  subtitle,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    height: 1.45,
+                    color: kGrey,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -89,6 +156,12 @@ class _SelectRoleScreenState extends State<SelectRoleScreen> {
   @override
   Widget build(BuildContext context) {
     KaamThemeScope.watch(context);
+    final bool isDark = Theme.of(context).brightness == Brightness.dark;
+    final Color workerAccent =
+        isDark ? const Color(0xFFF2B45C) : const Color(0xFFD9831F);
+    final Color workerSoft =
+        isDark ? const Color(0xFF3A2E1A) : const Color(0xFFFFF6E8);
+
     return Scaffold(
       backgroundColor: kSurface,
       body: SafeArea(
@@ -97,33 +170,90 @@ class _SelectRoleScreenState extends State<SelectRoleScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const KaamLogo(size: 40),
-                const SizedBox(height: 24),
+                const KaamLogo(size: 42),
+                const SizedBox(height: 28),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                  decoration: BoxDecoration(
+                    color: kLightGreen,
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(color: kGreen.withValues(alpha: 0.18)),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.people_alt_rounded, size: 15, color: kGreen),
+                      const SizedBox(width: 8),
+                      Text(
+                        'Choose your role',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: kGreen,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 16),
                 Text(
                   'Continue as',
                   style: TextStyle(
-                      fontSize: 24, fontWeight: FontWeight.w700, color: kDark),
+                    fontSize: 30,
+                    fontWeight: FontWeight.w700,
+                    color: kDark,
+                    height: 1.15,
+                  ),
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: 8),
                 Text(
-                  'Choose how you want to use KAAM',
-                  style: TextStyle(fontSize: 13, color: kGrey),
+                  'Choose how you want to use KAAM. Select the option that fits you best.',
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    height: 1.5,
+                    color: kGrey,
+                  ),
                 ),
-                const SizedBox(height: 24),
-                Row(
-                  children: [
-                    roleCard('client', 'Client', 'Post tasks'),
-                    const SizedBox(width: 12),
-                    roleCard('worker', 'Worker', 'Find work'),
-                  ],
+                const SizedBox(height: 28),
+                IntrinsicHeight(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _roleCard(
+                        value: 'client',
+                        title: 'Client',
+                        subtitle: 'Find and hire skilled workers.',
+                        icon: Icons.person_search_rounded,
+                        accent: kGreen,
+                        accentSoft: kLightGreen,
+                      ),
+                      const SizedBox(width: 14),
+                      _roleCard(
+                        value: 'worker',
+                        title: 'Worker',
+                        subtitle: 'Find jobs and offer your services.',
+                        icon: Icons.handyman_rounded,
+                        accent: workerAccent,
+                        accentSoft: workerSoft,
+                      ),
+                    ],
+                  ),
                 ),
-                const SizedBox(height: 24),
+                const SizedBox(height: 28),
                 if (widget.preAuth) ...[
-                  PrimaryButton(text: 'Create Account', onPressed: _continuePreAuthToCreateAccount),
-                  const SizedBox(height: 10),
-                  OutlineGreenButton(text: 'Log In', onPressed: _continuePreAuthToLogin),
+                  PrimaryButton(
+                    text: 'Create Account',
+                    onPressed: _continuePreAuthToCreateAccount,
+                  ),
+                  const SizedBox(height: 12),
+                  OutlineGreenButton(
+                    text: 'Log In',
+                    onPressed: _continuePreAuthToLogin,
+                  ),
                 ] else
                   PrimaryButton(text: 'Continue', onPressed: continueToHome),
+                const SizedBox(height: 8),
               ],
             ),
           ),
