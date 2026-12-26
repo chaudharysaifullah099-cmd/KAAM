@@ -897,34 +897,53 @@ class FirestoreDatabaseService implements DatabaseService {
       });
 
   @override
-  Future<void> addOffer(Map<String, String> offer) => _run(() async {
-        final uid = _uid;
-        if (uid == null) return;
-        final taskTitle = offer['taskTitle'] ?? '';
-        final taskOwnerId = offer['taskOwnerId'] ?? '';
-        if (taskTitle.isEmpty) return;
-        // Prevent self-offer.
-        if (taskOwnerId.isNotEmpty && taskOwnerId == uid) return;
-        // Prevent duplicate offer by same worker for same task.
-        // Query by workerId so rules allow the read.
-        final existing = await _db
-            .collection('offers')
-            .where('workerId', isEqualTo: uid)
-            .get();
-        final already = existing.docs.any((d) =>
-            (d.data()['taskTitle'] ?? '').toString() == taskTitle);
-        if (already) return;
-        await _db.collection('offers').add({
-          'taskTitle': taskTitle,
-          'taskOwnerId': taskOwnerId,
-          'workerId': uid,
-          'workerName': offer['workerName'] ?? '',
-          'price': offer['price'] ?? '',
-          'message': offer['message'] ?? '',
-          'status': 'Pending',
-          'createdAt': DateTime.now().millisecondsSinceEpoch,
-        });
+  Future<void> addOffer(Map<String, String> offer) async {
+    // Legacy-compatible wrapper; secure path is submitOffer callable.
+    await submitOffer(offer);
+  }
+
+  @override
+  Future<Map<String, dynamic>> submitOffer(Map<String, String> offer) async {
+    final uid = _uid;
+    if (uid == null) {
+      return {'ok': false, 'message': 'You must be signed in.'};
+    }
+    final taskId = (offer['taskId'] ?? offer['taskID'] ?? '').trim();
+    final price = (offer['price'] ?? '').trim();
+    final message = (offer['message'] ?? '').trim();
+    final workerName = (offer['workerName'] ?? (UserSession.name.isEmpty ? 'Worker' : UserSession.name)).trim();
+    if (taskId.isEmpty) {
+      return {'ok': false, 'message': 'Task reference is missing. Please refresh and try again.'};
+    }
+    if (price.isEmpty) {
+      return {'ok': false, 'message': 'Offer amount is required.'};
+    }
+    if (message.length < 10) {
+      return {'ok': false, 'message': 'Offer message must be at least 10 characters.'};
+    }
+    try {
+      final callable = FirebaseFunctions.instance.httpsCallable('submitOffer');
+      final res = await callable.call(<String, dynamic>{
+        'taskId': taskId,
+        'price': price,
+        'message': message,
+        'workerName': workerName,
       });
+      final data = Map<String, dynamic>.from(res.data as Map);
+      return {
+        'ok': data['ok'] == true,
+        'message': (data['message'] ?? 'Offer submitted.').toString(),
+        'offerId': (data['offerId'] ?? '').toString(),
+        'taskId': (data['taskId'] ?? taskId).toString(),
+        'status': (data['status'] ?? 'Pending').toString(),
+      };
+    } on FirebaseFunctionsException catch (e) {
+      return {'ok': false, 'message': e.message ?? 'Could not submit offer.'};
+    } catch (e, stack) {
+      _report(e, stack);
+      return {'ok': false, 'message': firestoreMessage(e)};
+    }
+  }
 
   @override
   Future<List<Map<String, String>>> getOffersForTask(String taskTitle) async {

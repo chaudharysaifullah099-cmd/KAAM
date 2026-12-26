@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+﻿import { readFileSync } from 'node:fs';
 import { before, after, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { initializeTestEnvironment } from '@firebase/rules-unit-testing';
@@ -210,4 +210,105 @@ test('submitReview: duplicate and concurrent duplicate submissions rejected; onl
   const reviews = (await readCollection('reviews')).filter((r) => r.jobId === 'job_race2');
   assert.equal(successCount, 1, `r1=${errStatus(r1)} r2=${errStatus(r2)}`);
   assert.equal(reviews.length, 1);
+});
+
+test('submitOffer: valid worker offer creates deterministic pending offer', async () => {
+  await seed(async (db) => {
+    await setDoc(doc(db, `users/${worker.uid}`), { role: 'worker', name: 'Worker One' });
+    await setDoc(doc(db, 'tasks/task1'), { taskId: 'task1', ownerId: client.uid, kind: 'client', title: 'Fix sink', status: 'Open', data: { status: 'Open', title: 'Fix sink' } });
+  });
+  const r = await callFn('submitOffer', { taskId: 'task1', price: '500', message: 'I can fix this quickly', workerName: 'Worker One' }, worker.idToken);
+  assert.equal(fnOk(r), true, errStatus(r));
+  const offer = await readDoc(`offers/offer_task1_${worker.uid}`);
+  assert.equal(offer.taskId, 'task1');
+  assert.equal(offer.taskOwnerId, client.uid);
+  assert.equal(offer.workerId, worker.uid);
+  assert.equal(offer.status, 'Pending');
+  assert.equal(offer.price, '500');
+});
+
+test('submitOffer: unauthenticated, client role, own-task, and spoofed identity are rejected', async () => {
+  await seed(async (db) => {
+    await setDoc(doc(db, `users/${client.uid}`), { role: 'client', name: 'Client' });
+    await setDoc(doc(db, `users/${worker.uid}`), { role: 'worker', name: 'Worker One' });
+    await setDoc(doc(db, 'tasks/task1'), { taskId: 'task1', ownerId: client.uid, kind: 'client', title: 'Fix sink', status: 'Open', data: { status: 'Open', title: 'Fix sink' } });
+  });
+  const unauth = await callFn('submitOffer', { taskId: 'task1', price: '500', message: 'I can fix this quickly' }, null);
+  const clientRole = await callFn('submitOffer', { taskId: 'task1', price: '500', message: 'I can fix this quickly' }, client.idToken);
+  // Spoofed workerId/ownerId in payload should be ignored by server-side trusted function.
+  const spoof = await callFn('submitOffer', { taskId: 'task1', price: '500', message: 'I can fix this quickly', workerId: other.uid, taskOwnerId: other.uid, status: 'Accepted' }, worker.idToken);
+  assert.equal(fnErr(unauth), true);
+  assert.equal(fnErr(clientRole), true);
+  assert.equal(fnOk(spoof), true, errStatus(spoof));
+  const offer = await readDoc(`offers/offer_task1_${worker.uid}`);
+  assert.equal(offer.workerId, worker.uid);
+  assert.equal(offer.taskOwnerId, client.uid);
+  assert.equal(offer.status, 'Pending');
+});
+
+test('submitOffer: nonexistent/closed/cancelled/assigned task and invalid amount are rejected', async () => {
+  await seed(async (db) => {
+    await setDoc(doc(db, `users/${worker.uid}`), { role: 'worker', name: 'Worker One' });
+    await setDoc(doc(db, 'tasks/taskClosed'), { taskId: 'taskClosed', ownerId: client.uid, kind: 'client', title: 'Closed', status: 'Closed', data: { status: 'Closed' } });
+    await setDoc(doc(db, 'tasks/taskCancelled'), { taskId: 'taskCancelled', ownerId: client.uid, kind: 'client', title: 'Cancelled', status: 'Cancelled', data: { status: 'Cancelled' } });
+    await setDoc(doc(db, 'tasks/taskAssigned'), { taskId: 'taskAssigned', ownerId: client.uid, kind: 'client', title: 'Assigned', status: 'In Progress', acceptedWorkerId: other.uid, acceptedOfferId: 'offer_x', data: { status: 'In Progress' } });
+  });
+  const missing = await callFn('submitOffer', { taskId: 'missing', price: '500', message: 'I can fix this quickly' }, worker.idToken);
+  const closed = await callFn('submitOffer', { taskId: 'taskClosed', price: '500', message: 'I can fix this quickly' }, worker.idToken);
+  const cancelled = await callFn('submitOffer', { taskId: 'taskCancelled', price: '500', message: 'I can fix this quickly' }, worker.idToken);
+  const assigned = await callFn('submitOffer', { taskId: 'taskAssigned', price: '500', message: 'I can fix this quickly' }, worker.idToken);
+  const badAmount = await callFn('submitOffer', { taskId: 'taskClosed', price: '-5', message: 'I can fix this quickly' }, worker.idToken);
+  assert.equal(fnErr(missing), true);
+  assert.equal(fnErr(closed), true);
+  assert.equal(fnErr(cancelled), true);
+  assert.equal(fnErr(assigned), true);
+  assert.equal(fnErr(badAmount), true);
+});
+
+test('submitOffer: duplicate active offer is rejected (deterministic id)', async () => {
+  await seed(async (db) => {
+    await setDoc(doc(db, `users/${worker.uid}`), { role: 'worker', name: 'Worker One' });
+    await setDoc(doc(db, 'tasks/task1'), { taskId: 'task1', ownerId: client.uid, kind: 'client', title: 'Fix sink', status: 'Open', data: { status: 'Open', title: 'Fix sink' } });
+  });
+  const first = await callFn('submitOffer', { taskId: 'task1', price: '500', message: 'I can fix this quickly' }, worker.idToken);
+  const second = await callFn('submitOffer', { taskId: 'task1', price: '550', message: 'Second attempt' }, worker.idToken);
+  assert.equal(fnOk(first), true, errStatus(first));
+  assert.equal(fnErr(second), true);
+  const offers = (await readCollection('offers')).filter((o) => o.taskId === 'task1' && o.workerId === worker.uid);
+  assert.equal(offers.length, 1);
+});
+
+test('acceptOffer: competing pending offer present at acceptance is rejected transactionally (transactional query)', async () => {
+  await seed(async (db) => {
+    await setDoc(doc(db, 'tasks/taskQ'), { taskId: 'taskQ', ownerId: client.uid, kind: 'client', title: 'Query race', status: 'Open', data: { status: 'Open' } });
+    await setDoc(doc(db, 'offers/offerQ1'), { taskId: 'taskQ', taskTitle: 'Query race', taskOwnerId: client.uid, workerId: worker.uid, workerName: 'Worker One', price: '100', status: 'Pending' });
+    await setDoc(doc(db, 'offers/offerQ2'), { taskId: 'taskQ', taskTitle: 'Query race', taskOwnerId: client.uid, workerId: other.uid, workerName: 'Other', price: '200', status: 'Pending' });
+  });
+  const r = await callFn('acceptOffer', { offerId: 'offerQ1' }, client.idToken);
+  assert.equal(fnOk(r), true, errStatus(r));
+  const o1 = await readDoc('offers/offerQ1');
+  const o2 = await readDoc('offers/offerQ2');
+  const jobs = (await readCollection('jobs')).filter((j) => j.taskId === 'taskQ');
+  assert.equal(o1.status, 'Accepted');
+  assert.equal(o2.status, 'Rejected');
+  assert.equal(jobs.length, 1);
+});
+test('submitOffer: worker cannot submit offer on own task', async () => {
+  await seed(async (db) => {
+    await setDoc(doc(db, `users/${worker.uid}`), { role: 'worker', name: 'Worker One' });
+    await setDoc(doc(db, 'tasks/taskOwn'), { taskId: 'taskOwn', ownerId: worker.uid, kind: 'client', title: 'Own task', status: 'Open', data: { status: 'Open', title: 'Own task' } });
+  });
+  const r = await callFn('submitOffer', { taskId: 'taskOwn', price: '500', message: 'I can fix this quickly' }, worker.idToken);
+  assert.equal(fnErr(r), true);
+});
+test('submitOffer: missing or unknown role is rejected (no missing-role bypass)', async () => {
+  await seed(async (db) => {
+    await setDoc(doc(db, `users/${worker.uid}`), { name: 'No role yet' }); // missing role
+    await setDoc(doc(db, `users/${other.uid}`), { role: 'manager', name: 'Unknown role' });
+    await setDoc(doc(db, 'tasks/task1'), { taskId: 'task1', ownerId: client.uid, kind: 'client', title: 'Fix sink', status: 'Open', data: { status: 'Open', title: 'Fix sink' } });
+  });
+  const missingRole = await callFn('submitOffer', { taskId: 'task1', price: '500', message: 'I can fix this quickly' }, worker.idToken);
+  const unknownRole = await callFn('submitOffer', { taskId: 'task1', price: '500', message: 'I can fix this quickly' }, other.idToken);
+  assert.equal(fnErr(missingRole), true);
+  assert.equal(fnErr(unknownRole), true);
 });

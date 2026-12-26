@@ -17,6 +17,56 @@ function requireAuth(request) {
   return uid;
 }
 
+function asTrimmedString(value, max = 500) {
+  if (typeof value !== 'string') return '';
+  const trimmed = value.trim();
+  return trimmed.length > max ? trimmed.slice(0, max) : trimmed;
+}
+
+function parseAmount(value) {
+  const raw = typeof value === 'number' ? String(value) : String(value || '');
+  const cleaned = raw.replace(/,/g, '').trim();
+  if (!/^\d+(\.\d{1,2})?$/.test(cleaned)) return null;
+  const num = Number(cleaned);
+  if (!Number.isFinite(num) || num <= 0 || num > 100000000) return null;
+  return { num, normalized: cleaned };
+}
+
+function isTaskOpenStatus(status) {
+  const s = String(status || 'Open').trim().toLowerCase();
+  return s === 'open';
+}
+
+async function getTrustedUserRole(uid) {
+  const snap = await db.collection('users').doc(uid).get();
+  if (!snap.exists) return { exists: false, role: '', data: {} };
+  const data = snap.data() || {};
+  return { exists: true, role: String(data.role || '').trim().toLowerCase(), data };
+}
+
+function assertCanSubmitOfferRole(roleInfo, authToken) {
+  // Trusted role source: Firestore users/{uid}.role. Phase 2.9 closes the
+  // missing-role compatibility bypass: only explicit worker role is accepted.
+  // Admin custom-claim holders are not treated as workers for marketplace actions.
+  if (authToken && authToken.admin === true) {
+    throw new HttpsError('permission-denied', 'Admin accounts cannot submit worker offers.');
+  }
+  const role = roleInfo.role;
+  if (role !== 'worker') {
+    throw new HttpsError(
+      'permission-denied',
+      'Only verified worker accounts can submit offers. Please select/confirm a worker account role.',
+    );
+  }
+  if (!roleInfo.exists) {
+    throw new HttpsError('failed-precondition', 'User profile not found.');
+  }
+}
+
+function deterministicOfferId(taskId, workerId) {
+  return `offer_${taskId}_${workerId}`;
+}
+
 exports.acceptOffer = onCall(async (request) => {
   const uid = requireAuth(request);
   const offerId = String((request.data && request.data.offerId) || '').trim();
@@ -60,15 +110,6 @@ exports.acceptOffer = onCall(async (request) => {
   taskRefs = taskRefs.filter((r) => { if (seen.has(r.path)) return false; seen.add(r.path); return true; });
   if (taskRefs.length === 0) throw new HttpsError('not-found', 'Task not found.');
 
-  // Discover competing offer refs (pre-read only; revalidated in tx).
-  const offersByOwner = await db.collection('offers').where('taskOwnerId', '==', uid).get();
-  const competingRefs = offersByOwner.docs
-    .filter((d) => {
-      const data = d.data() || {};
-      return taskId ? String(data.taskId || '') === taskId : String(data.taskTitle || '') === taskTitle;
-    })
-    .map((d) => d.ref);
-
   const result = await db.runTransaction(async (tx) => {
     // ---- READS (all before any write) ----
     const freshOfferSnap = await tx.get(offerRef);
@@ -105,11 +146,13 @@ exports.acceptOffer = onCall(async (request) => {
     const existingJob = await tx.get(jobRef);
     if (existingJob.exists) throw new HttpsError('already-exists', 'A job has already been created for this task.');
 
-    const competingSnaps = [];
-    for (const ref of competingRefs) {
-      if (ref.path === offerRef.path) continue;
-      competingSnaps.push(await tx.get(ref));
-    }
+    // Transactional competing-offer discovery: avoids TOCTOU where a new offer is
+    // created after a pre-transaction query but before the transaction writes.
+    const competingQuery = resolvedTaskId
+      ? db.collection('offers').where('taskOwnerId', '==', uid).where('taskId', '==', resolvedTaskId)
+      : db.collection('offers').where('taskOwnerId', '==', uid).where('taskTitle', '==', freshTaskTitle);
+    const competingSnap = await tx.get(competingQuery);
+    const competingSnaps = competingSnap.docs.filter((d) => d.ref.path !== offerRef.path);
 
     // ---- WRITES (after all reads) ----
     const now = Date.now();
@@ -120,7 +163,7 @@ exports.acceptOffer = onCall(async (request) => {
       if (!snap.exists) continue;
       const fd = snap.data() || {};
       // Safety: only reject offers for same owner+task relationship and still pending.
-      const sameTask = freshTaskId ? String(fd.taskId || '') === freshTaskId : String(fd.taskTitle || '') === freshTaskTitle;
+      const sameTask = resolvedTaskId ? String(fd.taskId || '') === resolvedTaskId : String(fd.taskTitle || '') === freshTaskTitle;
       if (String(fd.taskOwnerId || '') === uid && sameTask && String(fd.status || 'Pending') === 'Pending') {
         tx.update(snap.ref, { status: 'Rejected', rejectedAt: now, updatedAt: now });
       }
@@ -166,6 +209,133 @@ exports.acceptOffer = onCall(async (request) => {
     }, { merge: true });
 
     return { ok: true, jobId, taskId: resolvedTaskId, workerId: freshWorkerId, workerName: freshWorkerName, taskTitle: freshTaskTitle, price: freshPrice };
+  });
+
+  return result;
+});
+
+exports.submitOffer = onCall(async (request) => {
+  const uid = requireAuth(request);
+  const data = request.data || {};
+
+  const taskId = asTrimmedString(data.taskId, 120);
+  const workerName = asTrimmedString(data.workerName, 80) || 'Worker';
+  const message = asTrimmedString(data.message, 1000);
+  const amount = parseAmount(data.price ?? data.amount);
+
+  if (!taskId) throw new HttpsError('invalid-argument', 'taskId is required.');
+  if (!amount) throw new HttpsError('invalid-argument', 'A valid offer amount is required.');
+  if (!message || message.length < 10) {
+    throw new HttpsError('invalid-argument', 'Offer message must be at least 10 characters.');
+  }
+
+  // Trusted role validation.
+  const roleInfo = await getTrustedUserRole(uid);
+  assertCanSubmitOfferRole(roleInfo, request.auth && request.auth.token);
+
+  // Read task (authoritative). Prefer canonical task doc; fall back to _open.
+  let taskSnap = await db.collection('tasks').doc(taskId).get();
+  let taskData = taskSnap.exists ? (taskSnap.data() || {}) : null;
+  if (!taskSnap.exists || String(taskData?.kind || '') === 'open') {
+    // Try to find canonical client task by taskId field.
+    const byField = await db.collection('tasks').where('taskId', '==', taskId).where('kind', '==', 'client').limit(1).get();
+    if (!byField.empty) {
+      taskSnap = byField.docs[0];
+      taskData = taskSnap.data() || {};
+    } else if (!taskSnap.exists) {
+      // try open doc to recover owner/title but require canonical data later
+      const openSnap = await db.collection('tasks').doc(`${taskId}_open`).get();
+      if (openSnap.exists) {
+        taskSnap = openSnap;
+        taskData = openSnap.data() || {};
+      }
+    }
+  }
+  if (!taskSnap.exists || !taskData) throw new HttpsError('not-found', 'Task not found.');
+
+  const taskOwnerId = String(taskData.ownerId || '');
+  const taskTitle = asTrimmedString(String(taskData.title || (taskData.data && taskData.data.title) || ''), 200);
+  const taskStatus = String(taskData.status || (taskData.data && taskData.data.status) || 'Open');
+
+  if (!taskOwnerId) throw new HttpsError('failed-precondition', 'Task owner is missing.');
+  if (!taskTitle) throw new HttpsError('failed-precondition', 'Task title is missing.');
+  if (taskOwnerId === uid) throw new HttpsError('permission-denied', 'You cannot submit an offer on your own task.');
+  if (!isTaskOpenStatus(taskStatus)) throw new HttpsError('failed-precondition', 'This task is not open for offers.');
+  // Guard against already-assigned tasks.
+  if (String(taskData.acceptedWorkerId || '') || String(taskData.acceptedOfferId || '') || String(taskData.assignedWorkerId || '')) {
+    throw new HttpsError('failed-precondition', 'This task is already assigned.');
+  }
+
+  const offerId = deterministicOfferId(taskId, uid);
+  const offerRef = db.collection('offers').doc(offerId);
+
+  const result = await db.runTransaction(async (tx) => {
+    // Re-read task and offer inside transaction for consistency.
+    const freshTaskSnap = await tx.get(db.collection('tasks').doc(taskId));
+    let freshTask = freshTaskSnap.exists ? (freshTaskSnap.data() || {}) : null;
+    let freshTaskRefSnap = freshTaskSnap;
+    if (!freshTaskSnap.exists || String(freshTask?.kind || '') === 'open') {
+      // Use the discovered task ref from pre-read when canonical doc id differs.
+      const altRef = db.collection('tasks').doc(taskSnap.id);
+      const altSnap = await tx.get(altRef);
+      if (altSnap.exists) {
+        freshTaskRefSnap = altSnap;
+        freshTask = altSnap.data() || {};
+      }
+    }
+    if (!freshTaskRefSnap.exists || !freshTask) {
+      throw new HttpsError('not-found', 'Task not found.');
+    }
+
+    const freshOwnerId = String(freshTask.ownerId || '');
+    const freshTitle = asTrimmedString(String(freshTask.title || (freshTask.data && freshTask.data.title) || ''), 200);
+    const freshStatus = String(freshTask.status || (freshTask.data && freshTask.data.status) || 'Open');
+    if (!freshOwnerId) throw new HttpsError('failed-precondition', 'Task owner is missing.');
+    if (freshOwnerId === uid) throw new HttpsError('permission-denied', 'You cannot submit an offer on your own task.');
+    if (!isTaskOpenStatus(freshStatus)) throw new HttpsError('failed-precondition', 'This task is not open for offers.');
+    if (String(freshTask.acceptedWorkerId || '') || String(freshTask.acceptedOfferId || '') || String(freshTask.assignedWorkerId || '')) {
+      throw new HttpsError('failed-precondition', 'This task is already assigned.');
+    }
+
+    const existing = await tx.get(offerRef);
+    if (existing.exists) {
+      const existingData = existing.data() || {};
+      const existingStatus = String(existingData.status || 'Pending').toLowerCase();
+      // Idempotent-safe: if same worker already has an active/pending/accepted offer, reject duplicate.
+      if (existingStatus === 'pending' || existingStatus === 'accepted') {
+        throw new HttpsError('already-exists', 'You have already submitted an offer for this task.');
+      }
+      // If previously rejected/cancelled, allow a new submission by replacing with a pending offer.
+      // Preserve deterministic ID and protect identity fields.
+    }
+
+    const now = Date.now();
+    const offerDoc = {
+      offerId,
+      taskId,
+      taskTitle: freshTitle || taskTitle,
+      taskOwnerId: freshOwnerId,
+      workerId: uid,
+      workerName,
+      price: amount.normalized,
+      message,
+      status: 'Pending',
+      createdAt: existing.exists ? (existing.data().createdAt || now) : now,
+      updatedAt: now,
+      // server-owned metadata
+      submittedBy: uid,
+    };
+    tx.set(offerRef, offerDoc, { merge: false });
+
+    return {
+      ok: true,
+      offerId,
+      taskId,
+      taskTitle: offerDoc.taskTitle,
+      taskOwnerId: freshOwnerId,
+      workerId: uid,
+      status: 'Pending',
+    };
   });
 
   return result;
