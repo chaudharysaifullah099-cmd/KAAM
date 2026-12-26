@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart'
-    show debugPrint, kDebugMode;
+    show debugPrint, kDebugMode, kIsWeb;
 import 'package:google_sign_in/google_sign_in.dart';
 
 /// Google "Web application" OAuth client ID (OAuth 2.0 Client ID of type
@@ -93,6 +93,10 @@ class FirebaseAuthService implements AuthService {
   Future<void> initialize() => _ensureGoogleInitialized();
 
   Future<void> _ensureGoogleInitialized() {
+    // Web uses FirebaseAuth popup/redirect flow; the google_sign_in plugin's
+    // web implementation (v7) requires a Web clientId/meta-tag and does not
+    // support authenticate(), so we skip plugin initialization on Web.
+    if (kIsWeb) return Future<void>.value();
     if (_googleInitialized) return Future<void>.value();
     return _googleInitFuture ??= _initializeGoogle();
   }
@@ -187,6 +191,49 @@ class FirebaseAuthService implements AuthService {
 
   @override
   Future<AuthUser> signInWithGoogle() async {
+    if (kIsWeb) {
+      return _signInWithGoogleWeb();
+    }
+    return _signInWithGoogleMobile();
+  }
+
+  Future<AuthUser> _signInWithGoogleWeb() async {
+    try {
+      final provider = GoogleAuthProvider();
+      // Firebase Auth web popup flow. This uses the Firebase Web app/OAuth
+      // configuration (authDomain/authorized domains/provider) rather than the
+      // mobile google_sign_in plugin flow.
+      final userCredential = await _auth.signInWithPopup(provider);
+
+      final user = userCredential.user;
+      if (user == null) {
+        throw const AuthFailure(
+          'Google sign-in failed. Please try again.',
+          code: 'missing-user',
+        );
+      }
+
+      authDebugLog(
+        'Google web sign-in succeeded; isNewUser=${userCredential.additionalUserInfo?.isNewUser}',
+      );
+      return _authUserFrom(userCredential);
+    } on AuthFailure {
+      rethrow;
+    } on FirebaseAuthException catch (e, stack) {
+      authDebugLog('Web Google sign-in failed: ${e.code} ${e.message}\n$stack');
+      throw AuthFailure(
+        firebaseAuthMessage(e),
+        code: e.code,
+        canceled: e.code == 'popup-closed-by-user' ||
+            e.code == 'cancelled-popup-request',
+      );
+    } catch (e, stack) {
+      authDebugLog('Web Google sign-in failed: $e\n$stack');
+      throw AuthFailure(friendlyAuthMessage(e));
+    }
+  }
+
+  Future<AuthUser> _signInWithGoogleMobile() async {
     // google_sign_in 7.x: `GoogleSignIn.instance.initialize()` must complete
     // exactly once before `authenticate()`. Retry if a previous attempt failed.
     await _ensureGoogleInitialized();
@@ -389,6 +436,18 @@ String firebaseAuthMessage(FirebaseAuthException error) {
       return 'Your session expired. Please try again.';
     case 'requires-recent-login':
       return 'Please sign in again to complete this action.';
+    case 'popup-closed-by-user':
+      return 'Google sign-in was cancelled.';
+    case 'cancelled-popup-request':
+      return 'Google sign-in was interrupted. Please try again.';
+    case 'popup-blocked':
+      return 'Google sign-in popup was blocked by the browser. Allow popups for this site and try again.';
+    case 'unauthorized-domain':
+      return 'This domain is not authorized for Google sign-in. Please check Firebase Authentication authorized domains.';
+    case 'web-context-cancelled':
+      return 'Google sign-in was cancelled. Please try again.';
+    case 'operation-not-supported-in-this-environment':
+      return 'Google sign-in is not supported in this browser environment.';
     default:
       return error.message ?? 'Authentication failed. Please try again.';
   }
@@ -404,11 +463,15 @@ String googleSignInMessage(GoogleSignInException error) {
       return 'Google sign-in screen could not be opened. Please try again.';
     case GoogleSignInExceptionCode.clientConfigurationError:
     case GoogleSignInExceptionCode.providerConfigurationError:
+      final d = error.description?.trim();
+      if (d != null && d.isNotEmpty) {
+        return '$googleConfigurationMessage ($d)';
+      }
       return googleConfigurationMessage;
     case GoogleSignInExceptionCode.userMismatch:
       return 'Sign in with the Google account used for this app.';
     case GoogleSignInExceptionCode.unknownError:
-      final d = error.description;
+      final d = error.description?.trim();
       if (d != null && d.isNotEmpty) return d;
       return 'Google sign-in failed. Please try again.';
   }
