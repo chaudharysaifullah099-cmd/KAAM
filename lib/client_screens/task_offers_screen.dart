@@ -1,18 +1,22 @@
 ﻿import 'package:flutter/material.dart';
 
+import '../auth/session.dart';
 import '../database/database_service.dart';
 import '../state/app_state.dart';
 import '../widgets/widgets.dart';
+import '../worker_screens/worker_sample_data.dart';
 import 'sample_data.dart';
 import 'worker_profile_screen.dart';
 
 class TaskOffersScreen extends StatefulWidget {
   final String taskTitle;
+  final String taskId;
   final int offerCount;
 
   const TaskOffersScreen({
     super.key,
     required this.taskTitle,
+    this.taskId = '',
     required this.offerCount,
   });
 
@@ -22,6 +26,7 @@ class TaskOffersScreen extends StatefulWidget {
 
 class _TaskOffersScreenState extends State<TaskOffersScreen> {
   bool _loading = true;
+  bool _accepting = false;
   List<Map<String, String>> _offers = [];
   int? acceptedIndex;
 
@@ -34,16 +39,28 @@ class _TaskOffersScreenState extends State<TaskOffersScreen> {
   Future<void> _load() async {
     final offers = await DatabaseService.instance.getOffersForTask(widget.taskTitle);
     if (!mounted) return;
+    final accepted = offers.indexWhere((o) => (o['status'] ?? '') == 'Accepted');
     setState(() {
       _offers = offers;
+      acceptedIndex = accepted >= 0 ? accepted : null;
       _loading = false;
     });
   }
 
   Future<void> accept(int index) async {
+    if (_accepting || acceptedIndex != null) return;
     final offer = _offers[index];
     final workerName = offer['workerName']?.isNotEmpty == true ? offer['workerName']! : 'Worker';
     final price = offer['price']?.isNotEmpty == true ? offer['price']! : '0';
+    final offerId = offer['id'] ?? '';
+    if (offerId.isEmpty) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('This offer cannot be accepted because it is missing an ID.')),
+      );
+      return;
+    }
+
     final ok = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -63,50 +80,94 @@ class _TaskOffersScreenState extends State<TaskOffersScreen> {
     );
 
     if (ok != true || !mounted) return;
+    setState(() => _accepting = true);
 
-    DatabaseService.instance.updateTask(widget.taskTitle, {
-      'status': 'In Progress',
-      'info': 'Rs. $price - Hired: $workerName',
-      'action': 'Open Chat',
-      'worker': workerName,
-    });
-    // Update offer statuses (accepted + reject others) when IDs are available.
-    final acceptedId = offer['id'] ?? '';
-    for (final o in _offers) {
-      final id = o['id'] ?? '';
-      if (id.isEmpty) continue;
-      DatabaseService.instance.updateOfferStatus(
-        offerId: id,
-        status: id == acceptedId ? 'Accepted' : 'Rejected',
+    final result = await DatabaseService.instance.acceptOfferTransaction(offerId);
+    if (!mounted) return;
+
+    if (result['ok'] != true) {
+      setState(() => _accepting = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text((result['message'] ?? 'Could not accept offer.').toString())),
       );
+      await _load();
+      return;
     }
-    appState.addNotification(
-      client: false,
-      type: 'accepted',
-      title: 'Your offer for "${widget.taskTitle}" was accepted',
-    );
-    setState(() {
-      acceptedIndex = index;
-      for (var i = 0; i < myTasks.length; i++) {
-        if (myTasks[i]['title'] == widget.taskTitle) {
-          final updated = Map<String, String>.from(myTasks[i]);
-          updated['status'] = 'In Progress';
-          updated['info'] = 'Rs. $price - Hired: $workerName';
-          updated['action'] = 'Open Chat';
-          updated['worker'] = workerName;
-          myTasks[i] = updated;
-          break;
-        }
+
+    final resolvedTaskId = (result['taskId'] ?? widget.taskId).toString();
+    final resolvedWorkerId = (result['workerId'] ?? offer['workerId'] ?? '').toString();
+    final resolvedWorkerName = (result['workerName'] ?? workerName).toString();
+    final resolvedPrice = (result['price'] ?? price).toString();
+    final jobId = (result['jobId'] ?? '').toString();
+
+    // Update local task/job state for immediate UI consistency.
+    for (var i = 0; i < myTasks.length; i++) {
+      final t = myTasks[i];
+      final same = (resolvedTaskId.isNotEmpty && (t['docId'] == resolvedTaskId || t['taskId'] == resolvedTaskId))
+          || t['title'] == widget.taskTitle;
+      if (same) {
+        final updated = Map<String, String>.from(t);
+        updated['status'] = 'In Progress';
+        updated['info'] = 'Rs. $resolvedPrice - Hired: $resolvedWorkerName';
+        updated['action'] = 'Open Chat';
+        updated['worker'] = resolvedWorkerName;
+        updated['taskId'] = resolvedTaskId;
+        updated['docId'] = resolvedTaskId;
+        myTasks[i] = updated;
+        break;
       }
-    });
+    }
+
+    final job = <String, String>{
+      'title': widget.taskTitle,
+      'client': UserSession.name.isEmpty ? 'Client' : UserSession.name,
+      'worker': resolvedWorkerName,
+      'status': 'In Progress',
+      'amount': 'Rs. $resolvedPrice',
+      'taskTitle': widget.taskTitle,
+      'taskId': resolvedTaskId,
+      'offerId': offerId,
+      'jobId': jobId,
+      'workerId': resolvedWorkerId,
+      'clientId': UserSession.email, // local reference only; Firestore stores UID
+    };
+    final existingJob = myJobs.indexWhere((j) =>
+        (jobId.isNotEmpty && j['jobId'] == jobId) ||
+        (resolvedTaskId.isNotEmpty && j['taskId'] == resolvedTaskId) ||
+        j['title'] == widget.taskTitle);
+    if (existingJob >= 0) {
+      final updated = Map<String, String>.from(myJobs[existingJob])..addAll(job);
+      myJobs[existingJob] = updated;
+    } else {
+      myJobs.insert(0, job);
+    }
+
+    // Local client-side notification (worker notification is created atomically in Firestore).
+    appState.addNotification(
+      client: true,
+      type: 'accepted',
+      title: 'You accepted $resolvedWorkerName\'s offer for "${widget.taskTitle}"',
+      extra: {
+        'taskTitle': widget.taskTitle,
+        'taskId': resolvedTaskId,
+        'workerName': resolvedWorkerName,
+      },
+    );
+
+    appState.markChanged();
+    await _load();
+    if (!mounted) return;
+    setState(() => _accepting = false);
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('Offer from $workerName accepted')),
+      SnackBar(content: Text('Offer from $resolvedWorkerName accepted')),
     );
   }
 
   Widget offerCard(int index) {
     final offer = _offers[index];
-    final accepted = acceptedIndex == index;
+    final status = (offer['status'] ?? 'Pending').toString();
+    final accepted = status == 'Accepted' || acceptedIndex == index;
+    final rejected = status == 'Rejected';
     final name = offer['workerName']?.isNotEmpty == true ? offer['workerName']! : 'Worker';
     final initials = initialsOf(name);
     final price = offer['price']?.isNotEmpty == true ? offer['price']! : '0';
@@ -199,11 +260,15 @@ class _TaskOffersScreenState extends State<TaskOffersScreen> {
               SmallButton(
                 text: accepted
                     ? 'Accepted'
-                    : acceptedIndex != null
-                        ? 'Not available'
-                        : 'Accept',
+                    : rejected
+                        ? 'Rejected'
+                        : acceptedIndex != null
+                            ? 'Not available'
+                            : (_accepting ? 'Accepting...' : 'Accept'),
                 filled: accepted,
-                onPressed: acceptedIndex == null ? () => accept(index) : null,
+                onPressed: (!accepted && !rejected && acceptedIndex == null && !_accepting)
+                    ? () => accept(index)
+                    : null,
               ),
             ],
           ),

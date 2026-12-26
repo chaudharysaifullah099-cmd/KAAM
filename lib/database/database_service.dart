@@ -15,6 +15,8 @@ abstract class DatabaseService {
 
   void updateTask(String title, Map<String, String> changes);
 
+  void updateTaskById(String taskId, Map<String, String> changes);
+
   void addJob(Map<String, String> job);
 
   void updateJob(String title, Map<String, String> changes);
@@ -23,9 +25,9 @@ abstract class DatabaseService {
 
   void addEarning(Map<String, String> earning);
 
-  void addReview(Map<String, String> review);
+  Future<Map<String, dynamic>> addReview(Map<String, String> review);
 
-  void addChatMessage(String key, Map<String, String> message);
+  void addChatMessage(String key, Map<String, String> message, {List<String> participantIds = const []});
 
   void addNotification({
     required bool client,
@@ -34,11 +36,22 @@ abstract class DatabaseService {
     Map<String, String> extra = const {},
   });
 
+  Future<void> addNotificationForUser({
+    required String targetUserId,
+    required String type,
+    required String title,
+    Map<String, String> extra = const {},
+  });
+
   Future<void> deleteTask(String title);
+
+  Future<void> deleteTaskById(String taskId);
 
   Future<void> addOffer(Map<String, String> offer);
 
   Future<List<Map<String, String>>> getOffersForTask(String taskTitle);
+
+  Future<Map<String, dynamic>> acceptOfferTransaction(String offerId);
 
   Future<void> updateOfferStatus({
     required String offerId,
@@ -81,6 +94,9 @@ class NoOpDatabaseService implements DatabaseService {
   void updateTask(String title, Map<String, String> changes) {}
 
   @override
+  void updateTaskById(String taskId, Map<String, String> changes) {}
+
+  @override
   void addJob(Map<String, String> job) {}
 
   @override
@@ -93,10 +109,11 @@ class NoOpDatabaseService implements DatabaseService {
   void addEarning(Map<String, String> earning) {}
 
   @override
-  void addReview(Map<String, String> review) {}
+  Future<Map<String, dynamic>> addReview(Map<String, String> review) async =>
+      const {'ok': false, 'message': 'Not implemented'};
 
   @override
-  void addChatMessage(String key, Map<String, String> message) {}
+  void addChatMessage(String key, Map<String, String> message, {List<String> participantIds = const []}) {}
 
   @override
   void addNotification({
@@ -107,13 +124,28 @@ class NoOpDatabaseService implements DatabaseService {
   }) {}
 
   @override
+  Future<void> addNotificationForUser({
+    required String targetUserId,
+    required String type,
+    required String title,
+    Map<String, String> extra = const {},
+  }) async {}
+
+  @override
   Future<void> deleteTask(String title) async {}
+
+  @override
+  Future<void> deleteTaskById(String taskId) async {}
 
   @override
   Future<void> addOffer(Map<String, String> offer) async {}
 
   @override
   Future<List<Map<String, String>>> getOffersForTask(String taskTitle) async => [];
+
+  @override
+  Future<Map<String, dynamic>> acceptOfferTransaction(String offerId) async =>
+      const {'ok': false, 'message': 'Not implemented'};
 
   @override
   Future<void> updateOfferStatus({required String offerId, required String status}) async {}
