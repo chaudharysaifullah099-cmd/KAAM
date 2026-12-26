@@ -1,0 +1,42 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+    function isAdmin() {
+      return isSignedIn() && request.auth.token.admin == true;
+    }
+    function isImage() {
+      return request.resource.contentType.matches('image/.*');
+    }
+    function under10MB() {
+      return request.resource.size < 10 * 1024 * 1024;
+    }
+
+    // Public profile images (readable by signed-in users; writable by owner).
+    match /profile_images/{userId}/{fileName} {
+      allow read: if isSignedIn();
+      allow write: if isOwner(userId) && isImage() && under10MB();
+      allow delete: if isOwner(userId) || isAdmin();
+    }
+
+    // Private verification documents (owner + admin only).
+    match /verification_docs/{userId}/{fileName} {
+      allow read: if isOwner(userId) || isAdmin();
+      allow write: if isOwner(userId)
+                   && (isImage() || request.resource.contentType == 'application/pdf')
+                   && under10MB();
+      allow delete: if isOwner(userId) || isAdmin();
+    }
+
+    // Deny everything else by default.
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -8,11 +8,17 @@ import 'sample_data.dart';
 class LeaveReviewScreen extends StatefulWidget {
   final String taskTitle;
   final String workerName;
+  final String workerId;
+  final String jobId;
+  final String taskId;
 
   const LeaveReviewScreen({
     super.key,
     required this.taskTitle,
     required this.workerName,
+    this.workerId = '',
+    this.jobId = '',
+    this.taskId = '',
   });
 
   @override
@@ -30,9 +36,23 @@ class _LeaveReviewScreenState extends State<LeaveReviewScreen> {
     super.dispose();
   }
 
-  void submit() {
-    if (rating == 0) {
+  Future<void> submit() async {
+    if (rating < 1 || rating > 5) {
       setState(() => ratingError = true);
+      return;
+    }
+    if (widget.workerId.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Cannot submit review: worker identity is missing for this job.')),
+      );
+      return;
+    }
+
+    final jobId = widget.jobId.isNotEmpty ? widget.jobId : (widget.taskId.isNotEmpty ? 'job_${widget.taskId}' : '');
+    if (jobId.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Cannot submit review: completed job reference is missing.')),
+      );
       return;
     }
 
@@ -43,14 +63,36 @@ class _LeaveReviewScreenState extends State<LeaveReviewScreen> {
           ? 'Great work, thank you!'
           : commentController.text.trim(),
       'rating': '$rating',
+      'reviewedUserId': widget.workerId,
+      'jobId': jobId,
+      'taskId': widget.taskId,
+      'taskTitle': widget.taskTitle,
     };
-    appState.reviews.add(review);
-    DatabaseService.instance.addReview(review);
-    DatabaseService.instance.updateTask(widget.taskTitle, {
-      'action': 'Reviewed',
+
+    final result = await DatabaseService.instance.addReview(review);
+    if (!mounted) return;
+    if (result['ok'] != true) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text((result['message'] ?? 'Could not submit review.').toString())),
+      );
+      return;
+    }
+
+    appState.reviews.add({
+      'name': widget.workerName,
+      'task': widget.taskTitle,
+      'text': review['text'] ?? '',
+      'rating': '$rating',
     });
+    if (widget.taskId.isNotEmpty) {
+      DatabaseService.instance.updateTaskById(widget.taskId, {'action': 'Reviewed'});
+    } else {
+      DatabaseService.instance.updateTask(widget.taskTitle, {'action': 'Reviewed'});
+    }
     for (final task in myTasks) {
-      if (task['title'] == widget.taskTitle) task['action'] = 'Reviewed';
+      final same = (widget.taskId.isNotEmpty && (task['docId'] == widget.taskId || task['taskId'] == widget.taskId))
+          || task['title'] == widget.taskTitle;
+      if (same) task['action'] = 'Reviewed';
     }
     appState.markChanged();
     final messenger = ScaffoldMessenger.of(context);

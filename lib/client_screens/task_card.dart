@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 
 import '../database/database_service.dart';
 import '../state/app_state.dart';
@@ -12,6 +12,7 @@ import 'task_offers_screen.dart';
 void openTaskAction(BuildContext context, Map<String, String> task) {
   final title = task['title'] ?? '';
   final worker = task['worker'] ?? 'Worker';
+  final taskId = task['docId'] ?? task['taskId'] ?? task['id'] ?? '';
 
   Widget screen;
   switch (task['action']) {
@@ -19,12 +20,18 @@ void openTaskAction(BuildContext context, Map<String, String> task) {
       screen = ChatScreen(name: worker, subtitle: title);
       break;
     case 'Leave Review':
-      screen = LeaveReviewScreen(taskTitle: title, workerName: worker);
+      screen = LeaveReviewScreen(
+        taskTitle: title,
+        workerName: worker,
+        workerId: task['workerId'] ?? '',
+        taskId: taskId,
+        jobId: task['jobId'] ?? (taskId.isNotEmpty ? 'job_$taskId' : ''),
+      );
       break;
     default:
       final match = RegExp(r'(\d+) offer').firstMatch(task['info'] ?? '');
       final offerCount = match == null ? 0 : int.parse(match.group(1)!);
-      screen = TaskOffersScreen(taskTitle: title, offerCount: offerCount);
+      screen = TaskOffersScreen(taskTitle: title, taskId: taskId, offerCount: offerCount);
   }
 
   Navigator.push(context, MaterialPageRoute(builder: (_) => screen));
@@ -42,7 +49,8 @@ class TaskCard extends StatelessWidget {
     );
     if (result == null) return;
     final title = task['title'] ?? '';
-    DatabaseService.instance.updateTask(title, {
+    final taskId = task['docId'] ?? task['taskId'] ?? task['id'] ?? '';
+    final changes = <String, String>{
       'title': result['title'] ?? title,
       'category': result['category'] ?? task['category'] ?? '',
       'description': result['description'] ?? task['description'] ?? '',
@@ -50,21 +58,19 @@ class TaskCard extends StatelessWidget {
       'location': result['location'] ?? task['location'] ?? '',
       'deadline': result['deadline'] ?? task['deadline'] ?? '',
       'workType': result['workType'] ?? task['workType'] ?? '',
-      'info': 'Rs. ${result['budget'] ?? ''} • updated',
-    });
-    final idx = myTasks.indexWhere((t) => t['title'] == title);
+      'info': 'Rs. ${result['budget'] ?? ''} - updated',
+    };
+    if (taskId.isNotEmpty) {
+      DatabaseService.instance.updateTaskById(taskId, changes);
+    } else {
+      DatabaseService.instance.updateTask(title, changes);
+    }
+    final idx = myTasks.indexWhere((t) =>
+        (taskId.isNotEmpty && (t['docId'] == taskId || t['taskId'] == taskId)) ||
+        t['title'] == title);
     if (idx != -1) {
       final updated = Map<String, String>.from(myTasks[idx]);
-      updated.addAll({
-        'title': result['title'] ?? updated['title'] ?? '',
-        'category': result['category'] ?? updated['category'] ?? '',
-        'description': result['description'] ?? updated['description'] ?? '',
-        'budget': result['budget'] ?? updated['budget'] ?? '',
-        'location': result['location'] ?? updated['location'] ?? '',
-        'deadline': result['deadline'] ?? updated['deadline'] ?? '',
-        'workType': result['workType'] ?? updated['workType'] ?? '',
-        'info': 'Rs. ${result['budget'] ?? ''} • updated',
-      });
+      updated.addAll(changes);
       myTasks[idx] = updated;
     }
     appState.markChanged();
@@ -84,8 +90,15 @@ class TaskCard extends StatelessWidget {
     );
     if (ok != true) return;
     final title = task['title'] ?? '';
-    myTasks.removeWhere((t) => t['title'] == title);
-    await DatabaseService.instance.deleteTask(title);
+    final taskId = task['docId'] ?? task['taskId'] ?? task['id'] ?? '';
+    myTasks.removeWhere((t) =>
+        (taskId.isNotEmpty && (t['docId'] == taskId || t['taskId'] == taskId)) ||
+        t['title'] == title);
+    if (taskId.isNotEmpty) {
+      await DatabaseService.instance.deleteTaskById(taskId);
+    } else {
+      await DatabaseService.instance.deleteTask(title);
+    }
     appState.markChanged();
   }
 

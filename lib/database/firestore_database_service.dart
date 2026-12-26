@@ -500,19 +500,33 @@ class FirestoreDatabaseService implements DatabaseService {
   Future<void> addTask(Map<String, String> task) => _run(() async {
         final uid = _uid;
         if (uid == null) return;
+        final taskId = (task['taskId'] ?? task['docId'] ?? '').isNotEmpty
+            ? (task['taskId'] ?? task['docId']!)
+            : _db.collection('tasks').doc().id;
+        final now = DateTime.now().millisecondsSinceEpoch;
+        final clientRef = _db.collection('tasks').doc(taskId);
+        final openRef = _db.collection('tasks').doc('${taskId}_open');
         final batch = _db.batch();
-        batch.set(_db.collection('tasks').doc(), {
+        batch.set(clientRef, {
           'kind': 'client',
-          'ownerId': uid,
-          'data': task,
-          'title': task['title'] ?? '',
-          'status': task['status'] ?? 'Open',
-          'createdAt': DateTime.now().millisecondsSinceEpoch,
-        });
-        batch.set(_db.collection('tasks').doc(), {
-          'kind': 'open',
+          'taskId': taskId,
           'ownerId': uid,
           'data': {
+            ...task,
+            'taskId': taskId,
+            'docId': taskId,
+          },
+          'title': task['title'] ?? '',
+          'status': task['status'] ?? 'Open',
+          'createdAt': now,
+          'updatedAt': now,
+        }, SetOptions(merge: true));
+        batch.set(openRef, {
+          'kind': 'open',
+          'taskId': taskId,
+          'ownerId': uid,
+          'data': {
+            'taskId': taskId,
             'title': task['title'] ?? '',
             'category': task['category'] ?? 'Other',
             'due': task['deadline'] != null
@@ -529,8 +543,9 @@ class FirestoreDatabaseService implements DatabaseService {
           },
           'title': task['title'] ?? '',
           'status': 'Open',
-          'createdAt': DateTime.now().millisecondsSinceEpoch,
-        });
+          'createdAt': now,
+          'updatedAt': now,
+        }, SetOptions(merge: true));
         await batch.commit();
       });
 
@@ -591,6 +606,90 @@ class FirestoreDatabaseService implements DatabaseService {
         await batch.commit();
       });
 
+  @override
+  Future<void> updateTaskById(String taskId, Map<String, String> changes) => _run(() async {
+        final uid = _uid;
+        if (uid == null || taskId.isEmpty) return;
+        final byField = await _db.collection('tasks').where('taskId', isEqualTo: taskId).get();
+        final docs = <DocumentSnapshot<Map<String, dynamic>>>[...byField.docs];
+        if (docs.isEmpty) {
+          final clientDoc = await _db.collection('tasks').doc(taskId).get();
+          if (clientDoc.exists) docs.add(clientDoc);
+          final openDoc = await _db.collection('tasks').doc('${taskId}_open').get();
+          if (openDoc.exists) docs.add(openDoc);
+        }
+        if (docs.isEmpty) {
+          // Legacy fallback: no stable ID match.
+          return;
+        }
+        final batch = _db.batch();
+        for (final doc in docs) {
+          final data = doc.data();
+          if (data == null) continue;
+          if (data['ownerId'] != uid) continue;
+          final kind = data['kind'];
+          final update = <String, Object?>{'updatedAt': DateTime.now().millisecondsSinceEpoch};
+          if (kind == 'client') {
+            for (final entry in changes.entries) {
+              update['data.${entry.key}'] = entry.value;
+            }
+            if (changes.containsKey('status')) update['status'] = changes['status'];
+            if (changes.containsKey('title')) update['title'] = changes['title'];
+          } else if (kind == 'open') {
+            if (changes.containsKey('title')) {
+              update['data.title'] = changes['title'];
+              update['title'] = changes['title'];
+            }
+            if (changes.containsKey('category')) update['data.category'] = changes['category'];
+            if (changes.containsKey('description')) update['data.description'] = changes['description'];
+            if (changes.containsKey('budget')) {
+              update['data.price'] = (changes['budget'] ?? '').replaceAll(RegExp(r'[^0-9]'), '');
+            }
+            if (changes.containsKey('location')) update['data.where'] = changes['location'];
+            if (changes.containsKey('workType')) update['data.mode'] = changes['workType'];
+            if (changes.containsKey('deadline')) {
+              final d = changes['deadline'] ?? '';
+              update['data.due'] = d.isEmpty ? 'Due soon' : 'Due $d';
+            }
+            if (changes.containsKey('status')) update['status'] = changes['status'];
+          } else {
+            continue;
+          }
+          batch.update(doc.reference, update);
+        }
+        await batch.commit();
+      });
+
+  @override
+  Future<void> deleteTaskById(String taskId) => _run(() async {
+        final uid = _uid;
+        if (uid == null || taskId.isEmpty) return;
+        final byField = await _db.collection('tasks').where('taskId', isEqualTo: taskId).get();
+        final docs = <DocumentSnapshot<Map<String, dynamic>>>[...byField.docs];
+        if (docs.isEmpty) {
+          final clientDoc = await _db.collection('tasks').doc(taskId).get();
+          if (clientDoc.exists) docs.add(clientDoc);
+          final openDoc = await _db.collection('tasks').doc('${taskId}_open').get();
+          if (openDoc.exists) docs.add(openDoc);
+        }
+        final batch = _db.batch();
+        var deletedTitle = '';
+        for (final doc in docs) {
+          final data = doc.data();
+          if (data == null) continue;
+          if (data['ownerId'] != uid) continue;
+          deletedTitle = (data['title'] ?? deletedTitle).toString();
+          batch.delete(doc.reference);
+        }
+        await batch.commit();
+        if (deletedTitle.isNotEmpty) {
+          await deleteOffersForTask(deletedTitle);
+          try {
+            await _db.collection('savedJobs').doc(_savedJobDocId(deletedTitle)).delete();
+          } catch (_) {}
+        }
+      });
+
   Future<DocumentReference<Map<String, dynamic>>?> _jobFor(
     String title,
   ) async {
@@ -648,24 +747,101 @@ class FirestoreDatabaseService implements DatabaseService {
       });
 
   @override
-  Future<void> addReview(Map<String, String> review) => _run(() async {
-        final uid = _uid;
-        if (uid == null) return;
-        await _db.collection('reviews').add({
-          'data': review,
-          'authorId': uid,
-          'createdAt': DateTime.now().millisecondsSinceEpoch,
-        });
+  Future<Map<String, dynamic>> addReview(Map<String, String> review) async {
+    final uid = _uid;
+    if (uid == null) return {'ok': false, 'message': 'You must be signed in.'};
+    final reviewedUserId = (review['reviewedUserId'] ?? '').trim();
+    final jobId = (review['jobId'] ?? '').trim();
+    final taskId = (review['taskId'] ?? '').trim();
+    final rating = int.tryParse((review['rating'] ?? '').trim()) ?? 0;
+    if (reviewedUserId.isEmpty) {
+      return {'ok': false, 'message': 'Reviewed worker is missing.'};
+    }
+    if (reviewedUserId == uid) {
+      return {'ok': false, 'message': 'You cannot review yourself.'};
+    }
+    if (jobId.isEmpty) {
+      return {'ok': false, 'message': 'Job reference is required for a review.'};
+    }
+    if (rating < 1 || rating > 5) {
+      return {'ok': false, 'message': 'Rating must be between 1 and 5.'};
+    }
+
+    try {
+      // Verify job exists and belongs to this client/reviewed worker, and is completed.
+      final jobSnap = await _db.collection('jobs').doc(jobId).get();
+      if (!jobSnap.exists) {
+        return {'ok': false, 'message': 'Completed job not found. Review cannot be submitted.'};
+      }
+      final job = jobSnap.data() ?? <String, dynamic>{};
+      final jobClientId = (job['clientId'] ?? job['ownerId'] ?? '').toString();
+      final jobWorkerId = (job['workerId'] ?? '').toString();
+      final jobStatus = (job['status'] ?? (job['data'] is Map ? (job['data'] as Map)['status'] : '') ?? '').toString();
+      if (jobClientId.isNotEmpty && jobClientId != uid) {
+        return {'ok': false, 'message': 'You are not allowed to review this job.'};
+      }
+      if (jobWorkerId.isNotEmpty && jobWorkerId != reviewedUserId) {
+        return {'ok': false, 'message': 'Review target does not match the job worker.'};
+      }
+      if (jobStatus.isNotEmpty && jobStatus != 'Completed') {
+        return {'ok': false, 'message': 'Reviews are allowed only after job completion.'};
+      }
+
+      // Prevent duplicate review per job.
+      final existing = await _db.collection('reviews').where('jobId', isEqualTo: jobId).get();
+      final duplicate = existing.docs.any((d) {
+        final data = d.data();
+        return (data['authorId'] ?? '').toString() == uid;
       });
+      if (duplicate) {
+        return {'ok': false, 'message': 'You have already submitted a review for this job.'};
+      }
+
+      final now = DateTime.now().millisecondsSinceEpoch;
+      await _db.collection('reviews').add({
+        'data': {
+          ...review,
+          'rating': '$rating',
+        },
+        'authorId': uid,
+        'reviewerId': uid,
+        'reviewedUserId': reviewedUserId,
+        'jobId': jobId,
+        'taskId': taskId,
+        'taskTitle': (review['taskTitle'] ?? review['task'] ?? '').toString(),
+        'rating': rating,
+        'createdAt': now,
+        'updatedAt': now,
+      });
+      return {'ok': true, 'message': 'Review submitted.'};
+    } catch (e, stack) {
+      _report(e, stack);
+      return {'ok': false, 'message': firestoreMessage(e)};
+    }
+  }
 
   @override
-  Future<void> addChatMessage(String key, Map<String, String> message) => _run(() async {
-        if (_uid == null) return;
+  Future<void> addChatMessage(String key, Map<String, String> message, {List<String> participantIds = const []}) => _run(() async {
+        final uid = _uid;
+        if (uid == null) return;
         final chat = _db.collection('chats').doc(Uri.encodeComponent(key));
-        await chat.set({'updatedAt': DateTime.now().millisecondsSinceEpoch},
-            SetOptions(merge: true));
+        final participants = <String>{
+          uid,
+          ...participantIds.where((e) => e.isNotEmpty),
+        }.toList();
+        final chatData = <String, Object?>{
+          'updatedAt': DateTime.now().millisecondsSinceEpoch,
+          'lastMessage': message['text'] ?? '',
+          'lastSenderId': uid,
+        };
+        // Only set participants when known; do not fabricate unknown IDs.
+        if (participants.length > 1) {
+          chatData['participants'] = participants;
+        }
+        await chat.set(chatData, SetOptions(merge: true));
         await chat.collection('messages').add({
           'data': message,
+          'senderId': uid,
           'createdAt': DateTime.now().millisecondsSinceEpoch,
         });
       });
@@ -693,6 +869,36 @@ class FirestoreDatabaseService implements DatabaseService {
             .add({
           'data': data,
           'audience': client ? 'client' : 'worker',
+          'senderId': uid,
+          'createdAt': DateTime.now().millisecondsSinceEpoch,
+        });
+      });
+
+  @override
+  Future<void> addNotificationForUser({
+    required String targetUserId,
+    required String type,
+    required String title,
+    Map<String, String> extra = const {},
+  }) =>
+      _run(() async {
+        final uid = _uid;
+        if (uid == null || targetUserId.isEmpty) return;
+        final data = <String, String>{
+          'type': type,
+          'title': title,
+          'time': 'Just now',
+          ...extra,
+        };
+        await _db
+            .collection('notifications')
+            .doc(targetUserId)
+            .collection('items')
+            .add({
+          'data': data,
+          'audience': 'user',
+          'senderId': uid,
+          'recipientId': targetUserId,
           'createdAt': DateTime.now().millisecondsSinceEpoch,
         });
       });
@@ -777,6 +983,275 @@ class FirestoreDatabaseService implements DatabaseService {
     } catch (e, stack) {
       _report(e, stack);
       return [];
+    }
+  }
+
+  @override
+  Future<Map<String, dynamic>> acceptOfferTransaction(String offerId) async {
+    final uid = _uid;
+    if (uid == null) {
+      return {'ok': false, 'message': 'You must be signed in.'};
+    }
+    if (offerId.isEmpty) {
+      return {'ok': false, 'message': 'Offer not found.'};
+    }
+
+    try {
+      final offerRef = _db.collection('offers').doc(offerId);
+      final offerSnap = await offerRef.get();
+      if (!offerSnap.exists) {
+        return {'ok': false, 'message': 'Offer not found.'};
+      }
+      final offer = offerSnap.data() ?? <String, dynamic>{};
+      final taskOwnerId = (offer['taskOwnerId'] ?? '').toString();
+      final workerId = (offer['workerId'] ?? '').toString();
+      final taskId = (offer['taskId'] ?? '').toString();
+      final taskTitle = (offer['taskTitle'] ?? '').toString();
+      final workerName = (offer['workerName'] ?? 'Worker').toString();
+      final price = (offer['price'] ?? '0').toString();
+      final status = (offer['status'] ?? 'Pending').toString();
+
+      if (taskOwnerId != uid) {
+        return {'ok': false, 'message': 'You do not have permission to accept this offer.'};
+      }
+      if (status != 'Pending') {
+        return {'ok': false, 'message': 'This offer is no longer pending.'};
+      }
+      if (workerId.isEmpty || taskTitle.isEmpty) {
+        return {'ok': false, 'message': 'Offer data is incomplete.'};
+      }
+
+      // Resolve task docs (prefer stable taskId; fallback to legacy title-owned docs).
+      final taskDocs = <DocumentSnapshot<Map<String, dynamic>>>[];
+      if (taskId.isNotEmpty) {
+        final byField = await _db.collection('tasks').where('taskId', isEqualTo: taskId).get();
+        taskDocs.addAll(byField.docs);
+        if (taskDocs.isEmpty) {
+          final main = await _db.collection('tasks').doc(taskId).get();
+          if (main.exists) taskDocs.add(main);
+          final open = await _db.collection('tasks').doc('${taskId}_open').get();
+          if (open.exists) taskDocs.add(open);
+        }
+      } else {
+        final legacy = await _db.collection('tasks').where('title', isEqualTo: taskTitle).get();
+        for (final d in legacy.docs) {
+          if ((d.data()['ownerId'] ?? '').toString() == uid) taskDocs.add(d);
+        }
+      }
+      if (taskDocs.isEmpty) {
+        return {'ok': false, 'message': 'Task not found.'};
+      }
+
+      // Find the client task doc to validate status.
+      DocumentSnapshot<Map<String, dynamic>>? clientTaskDoc;
+      for (final d in taskDocs) {
+        final data = d.data();
+        if (data == null) continue;
+        if (data['kind'] == 'client') {
+          clientTaskDoc = d;
+          break;
+        }
+      }
+      clientTaskDoc ??= taskDocs.first;
+      final clientTaskData = clientTaskDoc.data() ?? <String, dynamic>{};
+      if ((clientTaskData['ownerId'] ?? '').toString() != uid) {
+        return {'ok': false, 'message': 'You do not have permission to accept offers for this task.'};
+      }
+      final taskStatus = (clientTaskData['status'] ?? 'Open').toString();
+      if (taskStatus != 'Open') {
+        return {'ok': false, 'message': 'This task is not open for acceptance.'};
+      }
+
+      // Pre-read competing offers (queries cannot run inside transaction).
+      final offersByOwner = await _db.collection('offers').where('taskOwnerId', isEqualTo: uid).get();
+      final competing = <QueryDocumentSnapshot<Map<String, dynamic>>>[];
+      for (final d in offersByOwner.docs) {
+        final data = d.data();
+        final sameTask = taskId.isNotEmpty
+            ? ((data['taskId'] ?? '').toString() == taskId)
+            : ((data['taskTitle'] ?? '').toString() == taskTitle);
+        if (sameTask) competing.add(d);
+      }
+
+      final resolvedTaskId = taskId.isNotEmpty
+          ? taskId
+          : ((clientTaskData['taskId'] ?? clientTaskDoc.id).toString());
+      final jobId = 'job_$resolvedTaskId';
+      final jobRef = _db.collection('jobs').doc(jobId);
+      final notificationId = 'offer_accept_${offerId}_$workerId';
+      final notificationRef = _db
+          .collection('notifications')
+          .doc(workerId)
+          .collection('items')
+          .doc(notificationId);
+
+      await _db.runTransaction((tx) async {
+        final freshOfferSnap = await tx.get(offerRef);
+        if (!freshOfferSnap.exists) {
+          throw Exception('Offer not found.');
+        }
+        final freshOffer = freshOfferSnap.data() ?? <String, dynamic>{};
+        if ((freshOffer['taskOwnerId'] ?? '').toString() != uid) {
+          throw Exception('You do not have permission to accept this offer.');
+        }
+        if ((freshOffer['status'] ?? 'Pending').toString() != 'Pending') {
+          throw Exception('This offer is no longer pending.');
+        }
+
+        final freshTaskSnaps = <DocumentSnapshot<Map<String, dynamic>>>[];
+        for (final d in taskDocs) {
+          freshTaskSnaps.add(await tx.get(d.reference));
+        }
+        DocumentSnapshot<Map<String, dynamic>>? freshClientTask;
+        for (final d in freshTaskSnaps) {
+          final data = d.data();
+          if (data == null) continue;
+          if ((data['kind'] ?? '') == 'client') {
+            freshClientTask = d;
+            break;
+          }
+        }
+        freshClientTask ??= freshTaskSnaps.isNotEmpty ? freshTaskSnaps.first : null;
+        if (freshClientTask == null || !freshClientTask.exists) {
+          throw Exception('Task not found.');
+        }
+        final freshTaskData = freshClientTask.data() ?? <String, dynamic>{};
+        if ((freshTaskData['ownerId'] ?? '').toString() != uid) {
+          throw Exception('You do not have permission to accept offers for this task.');
+        }
+        final freshTaskStatus = (freshTaskData['status'] ?? 'Open').toString();
+        if (freshTaskStatus != 'Open') {
+          throw Exception('This task is not open for acceptance.');
+        }
+
+        final existingJob = await tx.get(jobRef);
+        if (existingJob.exists) {
+          throw Exception('A job has already been created for this task.');
+        }
+
+        final now = DateTime.now().millisecondsSinceEpoch;
+
+        // Accept selected offer.
+        tx.update(offerRef, {
+          'status': 'Accepted',
+          'acceptedAt': now,
+          'updatedAt': now,
+        });
+
+        // Reject competing pending offers.
+        for (final d in competing) {
+          if (d.id == offerId) continue;
+          final fresh = await tx.get(d.reference);
+          if (!fresh.exists) continue;
+          final freshData = fresh.data() ?? <String, dynamic>{};
+          if ((freshData['status'] ?? 'Pending').toString() == 'Pending') {
+            tx.update(d.reference, {
+              'status': 'Rejected',
+              'rejectedAt': now,
+              'updatedAt': now,
+            });
+          }
+        }
+
+        // Update task docs (client + open).
+        for (final d in freshTaskSnaps) {
+          if (!d.exists) continue;
+          final data = d.data() ?? <String, dynamic>{};
+          final kind = (data['kind'] ?? '').toString();
+          if (kind == 'client') {
+            tx.update(d.reference, {
+              'status': 'In Progress',
+              'title': taskTitle,
+              'taskId': resolvedTaskId,
+              'acceptedOfferId': offerId,
+              'acceptedWorkerId': workerId,
+              'acceptedWorkerName': workerName,
+              'data.status': 'In Progress',
+              'data.info': 'Rs. $price - Hired: $workerName',
+              'data.action': 'Open Chat',
+              'data.worker': workerName,
+              'data.workerId': workerId,
+              'data.taskId': resolvedTaskId,
+              'updatedAt': now,
+            });
+          } else if (kind == 'open') {
+            tx.update(d.reference, {
+              'status': 'In Progress',
+              'taskId': resolvedTaskId,
+              'title': taskTitle,
+              'data.status': 'In Progress',
+              'data.taskId': resolvedTaskId,
+              'updatedAt': now,
+            });
+          }
+        }
+
+        // Create exactly one job (deterministic ID prevents duplicates).
+        tx.set(jobRef, {
+          'jobId': jobId,
+          'taskId': resolvedTaskId,
+          'offerId': offerId,
+          'ownerId': uid, // client owner
+          'clientId': uid,
+          'workerId': workerId,
+          'workerName': workerName,
+          'taskTitle': taskTitle,
+          'title': taskTitle,
+          'status': 'In Progress',
+          'amount': 'Rs. $price',
+          'price': price,
+          'createdAt': now,
+          'updatedAt': now,
+          'data': {
+            'title': taskTitle,
+            'client': (freshTaskData['data'] is Map ? ((freshTaskData['data'] as Map)['client'] ?? '') : '').toString().isNotEmpty
+                ? ((freshTaskData['data'] as Map)['client']).toString()
+                : (UserSession.name.isEmpty ? 'Client' : UserSession.name),
+            'worker': workerName,
+            'status': 'In Progress',
+            'amount': 'Rs. $price',
+            'taskId': resolvedTaskId,
+            'offerId': offerId,
+            'clientId': uid,
+            'workerId': workerId,
+            'jobId': jobId,
+          },
+        });
+
+        // Notification (deterministic ID prevents duplicates on retry).
+        tx.set(notificationRef, {
+          'data': {
+            'type': 'accepted',
+            'title': 'Your offer for "$taskTitle" was accepted',
+            'time': 'Just now',
+            'taskTitle': taskTitle,
+            'taskId': resolvedTaskId,
+            'offerId': offerId,
+            'jobId': jobId,
+            'status': 'Accepted',
+          },
+          'audience': 'worker',
+          'senderId': uid,
+          'recipientId': workerId,
+          'createdAt': now,
+          'updatedAt': now,
+        }, SetOptions(merge: true));
+      });
+
+      return {
+        'ok': true,
+        'message': 'Offer accepted.',
+        'jobId': jobId,
+        'taskId': resolvedTaskId,
+        'workerId': workerId,
+        'workerName': workerName,
+        'taskTitle': taskTitle,
+        'price': price,
+      };
+    } catch (e, stack) {
+      _report(e, stack);
+      final msg = e.toString().replaceFirst('Exception: ', '');
+      return {'ok': false, 'message': msg.isEmpty ? firestoreMessage(e) : msg};
     }
   }
 
