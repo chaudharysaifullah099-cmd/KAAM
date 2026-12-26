@@ -994,6 +994,189 @@ exports.createReport = onCall(async (request) => {
   return { ok: true, reportId: ref.id, status: 'open' };
 });
 
+exports.updateReportStatus = onCall(async (request) => {
+  const adminUid = requireAuth(request);
+  await enforceRateLimit(adminUid, 'updateReportStatus');
+  const token = request.auth && request.auth.token ? request.auth.token : {};
+  if (!isAdminToken(token)) {
+    throw new HttpsError('permission-denied', 'Admin access required.');
+  }
+  const data = request.data || {};
+  const reportId = String(data.reportId || '').trim();
+  const status = String(data.status || '').trim().toLowerCase();
+  const resolution = String(data.resolution || '').trim();
+  const allowed = ['open', 'reviewing', 'resolved', 'rejected'];
+  if (!reportId) throw new HttpsError('invalid-argument', 'reportId is required.');
+  if (!allowed.includes(status)) throw new HttpsError('invalid-argument', 'Invalid status.');
+  if (resolution.length > 2000) throw new HttpsError('invalid-argument', 'resolution too long.');
+  const ref = db.collection('reports').doc(reportId);
+  const now = Date.now();
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new HttpsError('not-found', 'Report not found.');
+    const before = snap.data() || {};
+    const beforeStatus = String(before.status || 'open').toLowerCase();
+    // basic lifecycle: open/reviewing -> reviewing/resolved/rejected; resolved/rejected are terminal
+    if ((beforeStatus === 'resolved' || beforeStatus === 'rejected') && status !== beforeStatus) {
+      throw new HttpsError('failed-precondition', 'Resolved/rejected reports cannot be reopened.');
+    }
+    const history = Array.isArray(before.statusHistory) ? before.statusHistory.slice() : [];
+    history.push({
+      from: beforeStatus,
+      to: status,
+      by: adminUid,
+      at: now,
+      resolution: resolution.slice(0, 500),
+    });
+    tx.update(ref, {
+      status,
+      resolution: resolution.slice(0, 2000),
+      updatedAt: now,
+      reviewedBy: adminUid,
+      reviewedAt: now,
+      statusHistory: history,
+    });
+    const logRef = db.collection('admin_logs').doc();
+    tx.set(logRef, {
+      action: 'update_report_status',
+      targetType: 'report',
+      targetId: reportId,
+      meta: { from: beforeStatus, to: status, resolution: resolution.slice(0, 500) },
+      adminUid,
+      adminEmail: (request.auth.token && request.auth.token.email) || null,
+      createdAt: now,
+      createdAtMs: now,
+    });
+  });
+  return { ok: true, reportId, status };
+});
+
+async function adminAudit(adminUid, request, action, targetType, targetId, meta) {
+  const now = Date.now();
+  await db.collection('admin_logs').doc().set({
+    action,
+    targetType,
+    targetId,
+    meta: meta || {},
+    adminUid,
+    adminEmail: (request && request.auth && request.auth.token && request.auth.token.email) || null,
+    createdAt: now,
+    createdAtMs: now,
+  });
+}
+
+exports.adminSetAccountStatus = onCall(async (request) => {
+  const adminUid = requireAuth(request);
+  await enforceRateLimit(adminUid, 'adminSetAccountStatus');
+  const token = request.auth && request.auth.token ? request.auth.token : {};
+  if (!isAdminToken(token)) throw new HttpsError('permission-denied', 'Admin access required.');
+  const data = request.data || {};
+  const targetUserId = asTrimmedString(data.targetUserId, 128);
+  const status = asTrimmedString(data.status, 30).toLowerCase();
+  if (!targetUserId) throw new HttpsError('invalid-argument', 'targetUserId is required.');
+  if (!['active', 'suspended'].includes(status)) throw new HttpsError('invalid-argument', 'Invalid status.');
+  if (targetUserId === adminUid) throw new HttpsError('failed-precondition', 'You cannot change your own account status.');
+  const ref = db.collection('users').doc(targetUserId);
+  const snap = await ref.get();
+  if (!snap.exists) throw new HttpsError('not-found', 'Target user not found.');
+  await ref.set({ accountStatus: status, updatedAt: Date.now(), accountStatusUpdatedAt: Date.now(), accountStatusUpdatedBy: adminUid }, { merge: true });
+  await adminAudit(adminUid, request, 'set_account_status', 'user', targetUserId, { status });
+  return { ok: true, targetUserId, status };
+});
+
+exports.adminDeleteContent = onCall(async (request) => {
+  const adminUid = requireAuth(request);
+  await enforceRateLimit(adminUid, 'adminDeleteContent');
+  const token = request.auth && request.auth.token ? request.auth.token : {};
+  if (!isAdminToken(token)) throw new HttpsError('permission-denied', 'Admin access required.');
+  const data = request.data || {};
+  const targetType = asTrimmedString(data.targetType, 30).toLowerCase();
+  const targetId = asTrimmedString(data.targetId, 128);
+  const allowed = { task: 'tasks', job: 'jobs', review: 'reviews', offer: 'offers' };
+  if (!allowed[targetType]) throw new HttpsError('invalid-argument', 'Invalid targetType.');
+  if (!targetId) throw new HttpsError('invalid-argument', 'targetId is required.');
+  const ref = db.collection(allowed[targetType]).doc(targetId);
+  const snap = await ref.get();
+  if (!snap.exists) throw new HttpsError('not-found', 'Target not found.');
+  await ref.delete();
+  await adminAudit(adminUid, request, `delete_${targetType}`, targetType, targetId, {});
+  return { ok: true, targetType, targetId, deleted: true };
+});
+
+exports.createDispute = onCall(async (request) => {
+  const uid = requireAuth(request);
+  await enforceRateLimit(uid, 'createDispute');
+  const data = request.data || {};
+  const taskId = asTrimmedString(data.taskId, 128);
+  const reason = asTrimmedString(data.reason, 200);
+  const details = asTrimmedString(data.details, 2000);
+  if (!taskId) throw new HttpsError('invalid-argument', 'taskId is required.');
+  if (!reason) throw new HttpsError('invalid-argument', 'reason is required.');
+  const taskRef = db.collection('tasks').doc(taskId);
+  const taskSnap = await taskRef.get();
+  if (!taskSnap.exists) throw new HttpsError('not-found', 'Task not found.');
+  const task = taskSnap.data() || {};
+  const clientId = asTrimmedString(task.ownerId || task.clientId, 128);
+  const workerId = asTrimmedString(task.workerId, 128);
+  if (uid !== clientId && uid !== workerId) {
+    throw new HttpsError('permission-denied', 'Only task participants can create a dispute.');
+  }
+  // prevent duplicate open dispute by same reporter for same task
+  const existing = await db.collection('disputes')
+    .where('taskId', '==', taskId)
+    .where('reporterId', '==', uid)
+    .where('status', 'in', ['open', 'reviewing'])
+    .limit(1).get();
+  if (!existing.empty) throw new HttpsError('already-exists', 'An open dispute already exists for this task.');
+  const now = Date.now();
+  const ref = db.collection('disputes').doc();
+  await ref.set({
+    reporterId: uid,
+    taskId,
+    jobId: asTrimmedString(task.jobId, 128),
+    clientId,
+    workerId,
+    reason,
+    details,
+    status: 'open',
+    createdAt: now,
+    updatedAt: now,
+    statusHistory: [{ from: null, to: 'open', by: uid, at: now, note: reason.slice(0, 500) }],
+  });
+  return { ok: true, disputeId: ref.id, status: 'open' };
+});
+
+exports.updateDisputeStatus = onCall(async (request) => {
+  const adminUid = requireAuth(request);
+  await enforceRateLimit(adminUid, 'updateDisputeStatus');
+  const token = request.auth && request.auth.token ? request.auth.token : {};
+  if (!isAdminToken(token)) throw new HttpsError('permission-denied', 'Admin access required.');
+  const data = request.data || {};
+  const disputeId = asTrimmedString(data.disputeId, 128);
+  const status = asTrimmedString(data.status, 30).toLowerCase();
+  const resolution = asTrimmedString(data.resolution, 2000);
+  const allowed = ['open', 'reviewing', 'resolved', 'rejected'];
+  if (!disputeId) throw new HttpsError('invalid-argument', 'disputeId is required.');
+  if (!allowed.includes(status)) throw new HttpsError('invalid-argument', 'Invalid status.');
+  const ref = db.collection('disputes').doc(disputeId);
+  const now = Date.now();
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new HttpsError('not-found', 'Dispute not found.');
+    const before = snap.data() || {};
+    const beforeStatus = String(before.status || 'open').toLowerCase();
+    if ((beforeStatus === 'resolved' || beforeStatus === 'rejected') && status !== beforeStatus) {
+      throw new HttpsError('failed-precondition', 'Resolved/rejected disputes cannot be reopened.');
+    }
+    const history = Array.isArray(before.statusHistory) ? before.statusHistory.slice() : [];
+    history.push({ from: beforeStatus, to: status, by: adminUid, at: now, note: resolution.slice(0, 500) });
+    tx.update(ref, { status, resolution: resolution.slice(0, 2000), updatedAt: now, reviewedBy: adminUid, reviewedAt: now, statusHistory: history });
+    const logRef = db.collection('admin_logs').doc();
+    tx.set(logRef, { action: 'update_dispute_status', targetType: 'dispute', targetId: disputeId, meta: { from: beforeStatus, to: status, resolution: resolution.slice(0, 500) }, adminUid, adminEmail: (request.auth.token && request.auth.token.email) || null, createdAt: now, createdAtMs: now });
+  });
+  return { ok: true, disputeId, status };
+});
+
 exports.requestJobCompletion = onCall(async (request) => {
   const uid = requireAuth(request);
   await enforceRateLimit(uid, 'requestJobCompletion');

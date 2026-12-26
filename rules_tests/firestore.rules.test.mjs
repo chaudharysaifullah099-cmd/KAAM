@@ -393,3 +393,20 @@ test('Phase3 reports: clients cannot create/update/delete reports directly', asy
   await assertFails(setDoc(doc(adminDb, 'reports/r_admin'), { reporterId: 'admin1', targetType: 'task', targetId: 'task1', reason: 'x', status: 'open', createdAt: 1 }));
   await assertFails(updateDoc(doc(adminDb, 'reports/r2'), { status: 'closed' }));
 });
+
+test('Phase3 disputes: participant/admin can read; unrelated denied; no client writes', async () => {
+  await seed(async (db) => {
+    await setDoc(doc(db, 'disputes/d1'), { reporterId: 'client1', clientId: 'client1', workerId: 'worker1', taskId: 't1', reason: 'issue', status: 'open', createdAt: 1 });
+  });
+  await assertSucceeds(getDoc(doc(authed('client1'), 'disputes/d1')));
+  await assertSucceeds(getDoc(doc(authed('worker1'), 'disputes/d1')));
+  await assertFails(getDoc(doc(authed('other1'), 'disputes/d1')));
+  await assertSucceeds(getDoc(doc(authed('admin1', { admin: true }), 'disputes/d1')));
+
+  const clientDb = authed('client1');
+  const adminDb = authed('admin1', { admin: true });
+  await assertFails(setDoc(doc(clientDb, 'disputes/d_client'), { reporterId: 'client1', clientId: 'client1', workerId: 'worker1', taskId: 't1', reason: 'x', status: 'open', createdAt: 1 }));
+  await assertFails(updateDoc(doc(clientDb, 'disputes/d1'), { status: 'resolved' }));
+  await assertFails(deleteDoc(doc(clientDb, 'disputes/d1')));
+  await assertFails(updateDoc(doc(adminDb, 'disputes/d1'), { status: 'resolved' }));
+});

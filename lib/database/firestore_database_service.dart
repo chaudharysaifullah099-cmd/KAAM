@@ -1025,6 +1025,22 @@ class FirestoreDatabaseService implements DatabaseService {
   }
 
   @override
+  Future<Map<String, dynamic>> createDispute({required String taskId, required String reason, String details = ''}) async {
+    if (_uid == null) return {'ok': false, 'message': 'You must be signed in.'};
+    try {
+      final callable = FirebaseFunctions.instance.httpsCallable('createDispute');
+      final res = await callable.call(<String, dynamic>{'taskId': taskId, 'reason': reason, 'details': details});
+      final data = Map<String, dynamic>.from(res.data as Map);
+      return {'ok': data['ok'] == true, 'message': (data['message'] ?? 'Dispute submitted.').toString(), 'disputeId': (data['disputeId'] ?? '').toString()};
+    } on FirebaseFunctionsException catch (e) {
+      return {'ok': false, 'message': e.message ?? 'Could not submit dispute.'};
+    } catch (e, stack) {
+      _report(e, stack);
+      return {'ok': false, 'message': firestoreMessage(e)};
+    }
+  }
+
+  @override
   Future<Map<String, dynamic>> requestJobCompletion(String jobId) async {
     if (_uid == null) return {'ok': false, 'message': 'You must be signed in.'};
     try {

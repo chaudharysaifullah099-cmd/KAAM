@@ -175,6 +175,46 @@ class _TaskCardState extends State<TaskCard> {
     }
   }
 
+  Future<void> _raiseDispute(BuildContext context) async {
+    if (_busy) return;
+    final taskId = (task['docId'] ?? task['taskId'] ?? task['id'] ?? '').toString().trim();
+    if (taskId.isEmpty) {
+      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Task ID missing.')));
+      return;
+    }
+    final reasonCtrl = TextEditingController();
+    final detailsCtrl = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Raise dispute'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(controller: reasonCtrl, decoration: const InputDecoration(labelText: 'Reason (required)')),
+          TextField(controller: detailsCtrl, decoration: const InputDecoration(labelText: 'Details (optional)')),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Submit')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    final reason = reasonCtrl.text.trim();
+    if (reason.isEmpty) {
+      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Reason is required.')));
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      final res = await DatabaseService.instance.createDispute(taskId: taskId, reason: reason, details: detailsCtrl.text.trim());
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text((res['message'] ?? (res['ok'] == true ? 'Dispute submitted.' : 'Could not submit dispute.')).toString())));
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<String?> _resolveJobId(BuildContext context, String taskId) async {
     final direct = (task['jobId'] ?? '').toString().trim();
     if (direct.isNotEmpty) return direct;
@@ -247,6 +287,8 @@ class _TaskCardState extends State<TaskCard> {
     final status = task['status'] ?? 'Open';
     final reviewed = task['action'] == 'Reviewed';
     final canCancel = status == 'Open';
+    final statusLower = status.toLowerCase();
+    final canDispute = !_busy && statusLower != 'open' && statusLower != 'completed' && statusLower != 'cancelled';
     final canConfirm = status == 'CompletionRequested';
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
@@ -278,10 +320,12 @@ class _TaskCardState extends State<TaskCard> {
                         if (v == 'edit') _edit(context);
                         if (v == 'delete') _delete(context);
                         if (v == 'cancel') _cancelTask(context);
+                        if (v == 'dispute') _raiseDispute(context);
                       },
                 itemBuilder: (_) => [
                   const PopupMenuItem(value: 'edit', child: Text('Edit')),
                   if (canCancel) const PopupMenuItem(value: 'cancel', child: Text('Cancel Task')),
+                  if (canDispute) const PopupMenuItem(value: 'dispute', child: Text('Raise dispute')),
                   const PopupMenuItem(value: 'delete', child: Text('Delete')),
                 ],
                 icon: Icon(Icons.more_vert, size: 18, color: _busy ? kBorder : kGrey),
