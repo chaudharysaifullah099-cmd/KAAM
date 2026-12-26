@@ -41,12 +41,30 @@ void openTaskAction(BuildContext context, Map<String, String> task) {
   Navigator.push(context, MaterialPageRoute(builder: (_) => screen));
 }
 
-class TaskCard extends StatelessWidget {
+class TaskCard extends StatefulWidget {
   final Map<String, String> task;
+  final Future<void> Function()? onChanged;
 
-  const TaskCard({super.key, required this.task});
+  const TaskCard({super.key, required this.task, this.onChanged});
+
+  @override
+  State<TaskCard> createState() => _TaskCardState();
+}
+
+class _TaskCardState extends State<TaskCard> {
+  bool _busy = false;
+
+  Map<String, String> get task => widget.task;
+
+  Future<void> _notifyChanged() async {
+    appState.markChanged();
+    if (widget.onChanged != null) {
+      await widget.onChanged!();
+    }
+  }
 
   Future<void> _edit(BuildContext context) async {
+    if (_busy) return;
     final result = await Navigator.push<Map<String, String>>(
       context,
       MaterialPageRoute(builder: (_) => PostTaskScreen(initialTask: task)),
@@ -64,23 +82,29 @@ class TaskCard extends StatelessWidget {
       'workType': result['workType'] ?? task['workType'] ?? '',
       'info': 'Rs. ${result['budget'] ?? ''} - updated',
     };
-    if (taskId.isNotEmpty) {
-      DatabaseService.instance.updateTaskById(taskId, changes);
-    } else {
-      DatabaseService.instance.updateTask(title, changes);
+    setState(() => _busy = true);
+    try {
+      if (taskId.isNotEmpty) {
+        DatabaseService.instance.updateTaskById(taskId, changes);
+      } else {
+        DatabaseService.instance.updateTask(title, changes);
+      }
+      final idx = myTasks.indexWhere((t) =>
+          (taskId.isNotEmpty && (t['docId'] == taskId || t['taskId'] == taskId)) ||
+          t['title'] == title);
+      if (idx != -1) {
+        final updated = Map<String, String>.from(myTasks[idx]);
+        updated.addAll(changes);
+        myTasks[idx] = updated;
+      }
+      await _notifyChanged();
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
-    final idx = myTasks.indexWhere((t) =>
-        (taskId.isNotEmpty && (t['docId'] == taskId || t['taskId'] == taskId)) ||
-        t['title'] == title);
-    if (idx != -1) {
-      final updated = Map<String, String>.from(myTasks[idx]);
-      updated.addAll(changes);
-      myTasks[idx] = updated;
-    }
-    appState.markChanged();
   }
 
   Future<void> _delete(BuildContext context) async {
+    if (_busy) return;
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -95,15 +119,126 @@ class TaskCard extends StatelessWidget {
     if (ok != true) return;
     final title = task['title'] ?? '';
     final taskId = task['docId'] ?? task['taskId'] ?? task['id'] ?? '';
-    myTasks.removeWhere((t) =>
-        (taskId.isNotEmpty && (t['docId'] == taskId || t['taskId'] == taskId)) ||
-        t['title'] == title);
-    if (taskId.isNotEmpty) {
-      await DatabaseService.instance.deleteTaskById(taskId);
-    } else {
-      await DatabaseService.instance.deleteTask(title);
+    setState(() => _busy = true);
+    try {
+      myTasks.removeWhere((t) =>
+          (taskId.isNotEmpty && (t['docId'] == taskId || t['taskId'] == taskId)) ||
+          t['title'] == title);
+      if (taskId.isNotEmpty) {
+        await DatabaseService.instance.deleteTaskById(taskId);
+      } else {
+        await DatabaseService.instance.deleteTask(title);
+      }
+      await _notifyChanged();
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
-    appState.markChanged();
+  }
+
+  Future<void> _cancelTask(BuildContext context) async {
+    if (_busy) return;
+    final taskId = task['docId'] ?? task['taskId'] ?? task['id'] ?? '';
+    if (taskId.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Task ID missing.')));
+      return;
+    }
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Cancel task?'),
+        content: Text('Cancel "${task['title'] ?? 'this task'}"? Pending offers will be rejected.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Back')),
+          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Cancel Task')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    setState(() => _busy = true);
+    try {
+      final res = await DatabaseService.instance.cancelTask(taskId);
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text((res['message'] ?? (res['ok'] == true ? 'Task cancelled.' : 'Could not cancel task.')).toString())));
+      }
+      if (res['ok'] == true) {
+        final idx = myTasks.indexWhere((t) => (t['docId'] == taskId || t['taskId'] == taskId || t['id'] == taskId));
+        if (idx != -1) {
+          final updated = Map<String, String>.from(myTasks[idx]);
+          updated['status'] = 'Cancelled';
+          updated['info'] = 'Cancelled';
+          myTasks[idx] = updated;
+        }
+      }
+      await _notifyChanged();
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<String?> _resolveJobId(BuildContext context, String taskId) async {
+    final direct = (task['jobId'] ?? '').toString().trim();
+    if (direct.isNotEmpty) return direct;
+    if (taskId.isEmpty) return null;
+    final job = await DatabaseService.instance.getJobForTask(taskId);
+    if (job == null) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('No matching job found for this task yet. Please refresh.')));
+      }
+      return null;
+    }
+    if (job['__error__'] == 'duplicate') {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Multiple job records found for this task. Please contact support/admin.')));
+      }
+      return null;
+    }
+    final id = (job['jobId'] ?? job['id'] ?? '').toString().trim();
+    if (id.isEmpty) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Job record is missing an ID. Please refresh.')));
+      }
+      return null;
+    }
+    return id;
+  }
+
+  Future<void> _confirmCompletion(BuildContext context) async {
+    if (_busy) return;
+    final taskId = task['docId'] ?? task['taskId'] ?? task['id'] ?? '';
+    setState(() => _busy = true);
+    try {
+      final jobId = await _resolveJobId(context, taskId);
+      if (jobId == null || jobId.isEmpty) return;
+      if (!context.mounted) return;
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Confirm completion?'),
+          content: Text('Confirm "${task['title'] ?? 'this job'}" is completed?'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Not yet')),
+            TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Confirm')),
+          ],
+        ),
+      );
+      if (ok != true) return;
+      final res = await DatabaseService.instance.confirmJobCompletion(jobId);
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text((res['message'] ?? (res['ok'] == true ? 'Job completed.' : 'Could not confirm completion.')).toString())));
+      }
+      if (res['ok'] == true) {
+        final idx = myTasks.indexWhere((t) => (t['docId'] == taskId || t['taskId'] == taskId || t['id'] == taskId) || (taskId.isEmpty && t['title'] == task['title']));
+        if (idx != -1) {
+          final updated = Map<String, String>.from(myTasks[idx]);
+          updated['status'] = 'Completed';
+          updated['action'] = 'Leave Review';
+          myTasks[idx] = updated;
+        }
+      }
+      await _notifyChanged();
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   @override
@@ -111,6 +246,8 @@ class TaskCard extends StatelessWidget {
     KaamThemeScope.watch(context);
     final status = task['status'] ?? 'Open';
     final reviewed = task['action'] == 'Reviewed';
+    final canCancel = status == 'Open';
+    final canConfirm = status == 'CompletionRequested';
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(14),
@@ -130,17 +267,24 @@ class TaskCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 8),
-              StatusBadge(status: status),
+              if (_busy)
+                const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+              else
+                StatusBadge(status: status),
               PopupMenuButton<String>(
-                onSelected: (v) {
-                  if (v == 'edit') _edit(context);
-                  if (v == 'delete') _delete(context);
-                },
-                itemBuilder: (_) => const [
-                  PopupMenuItem(value: 'edit', child: Text('Edit')),
-                  PopupMenuItem(value: 'delete', child: Text('Delete')),
+                onSelected: _busy
+                    ? null
+                    : (v) {
+                        if (v == 'edit') _edit(context);
+                        if (v == 'delete') _delete(context);
+                        if (v == 'cancel') _cancelTask(context);
+                      },
+                itemBuilder: (_) => [
+                  const PopupMenuItem(value: 'edit', child: Text('Edit')),
+                  if (canCancel) const PopupMenuItem(value: 'cancel', child: Text('Cancel Task')),
+                  const PopupMenuItem(value: 'delete', child: Text('Delete')),
                 ],
-                icon: Icon(Icons.more_vert, size: 18, color: kGrey),
+                icon: Icon(Icons.more_vert, size: 18, color: _busy ? kBorder : kGrey),
               ),
             ],
           ),
@@ -154,11 +298,18 @@ class TaskCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 8),
-              SmallButton(
-                text: reviewed ? 'Reviewed' : (task['action'] ?? 'View'),
-                filled: status == 'Open' && !reviewed,
-                onPressed: reviewed ? null : () => openTaskAction(context, task),
-              ),
+              if (canConfirm)
+                SmallButton(
+                  text: 'Confirm Completion',
+                  filled: true,
+                  onPressed: _busy ? null : () => _confirmCompletion(context),
+                )
+              else
+                SmallButton(
+                  text: reviewed ? 'Reviewed' : (task['action'] ?? 'View'),
+                  filled: status == 'Open' && !reviewed,
+                  onPressed: (_busy || reviewed) ? null : () => openTaskAction(context, task),
+                ),
             ],
           ),
         ],

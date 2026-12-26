@@ -371,3 +371,25 @@ test('F6: admin client cannot fabricate admin audit logs (server-controlled only
     action: 'fake', targetType: 'user', targetId: 'worker1', actorUid: 'client1', createdAtMs: Date.now()
   }));
 });
+
+test('Phase3 reports: reporter can read own report; unrelated user denied; admin can read', async () => {
+  await seed(async (db) => {
+    await setDoc(doc(db, 'reports/r1'), { reporterId: 'client1', targetType: 'user', targetId: 'worker1', reason: 'spam', status: 'open', createdAt: 1 });
+  });
+  await assertSucceeds(getDoc(doc(authed('client1'), 'reports/r1')));
+  await assertFails(getDoc(doc(authed('other1'), 'reports/r1')));
+  await assertSucceeds(getDoc(doc(authed('admin1', { admin: true }), 'reports/r1')));
+});
+
+test('Phase3 reports: clients cannot create/update/delete reports directly', async () => {
+  await seed(async (db) => {
+    await setDoc(doc(db, 'reports/r2'), { reporterId: 'client1', targetType: 'task', targetId: 'task1', reason: 'bad', status: 'open', createdAt: 1 });
+  });
+  const clientDb = authed('client1');
+  const adminDb = authed('admin1', { admin: true });
+  await assertFails(setDoc(doc(clientDb, 'reports/r_client'), { reporterId: 'client1', targetType: 'task', targetId: 'task1', reason: 'x', status: 'open', createdAt: 1 }));
+  await assertFails(updateDoc(doc(clientDb, 'reports/r2'), { status: 'closed' }));
+  await assertFails(deleteDoc(doc(clientDb, 'reports/r2')));
+  await assertFails(setDoc(doc(adminDb, 'reports/r_admin'), { reporterId: 'admin1', targetType: 'task', targetId: 'task1', reason: 'x', status: 'open', createdAt: 1 }));
+  await assertFails(updateDoc(doc(adminDb, 'reports/r2'), { status: 'closed' }));
+});

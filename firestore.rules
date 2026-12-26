@@ -428,6 +428,14 @@ service cloud.firestore {
     }
 
     // =====================================================================
+    // REPORTS (reports/{reportId}) - created by trusted callable only.
+    // =====================================================================
+    match /reports/{reportId} {
+      allow read: if isAdmin() || (isSignedIn() && resource.data.reporterId == request.auth.uid);
+      allow create, update, delete: if false;
+    }
+
+    // =====================================================================
     // PLATFORM CONFIG (platform_config/{docId}) - admin only.
     // Used for single-admin lock/config. Clients/workers cannot read or write.
     // =====================================================================

@@ -1,0 +1,169 @@
+import 'package:flutter/material.dart';
+
+import '../database/database_service.dart';
+import '../state/app_state.dart';
+import '../widgets/widgets.dart';
+
+class MyOffersScreen extends StatefulWidget {
+  const MyOffersScreen({super.key});
+
+  @override
+  State<MyOffersScreen> createState() => _MyOffersScreenState();
+}
+
+class _MyOffersScreenState extends State<MyOffersScreen> {
+  final filters = ['All', 'Pending', 'Accepted', 'Rejected', 'Withdrawn'];
+  String filter = 'All';
+  bool _loading = true;
+  String? _error;
+  bool _busy = false;
+  List<Map<String, String>> _offers = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final items = await DatabaseService.instance.getMyOffers();
+      if (!mounted) return;
+      setState(() {
+        _offers = items;
+        _loading = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _error = 'Could not load your offers. Please try again.';
+        _loading = false;
+      });
+    }
+  }
+
+  List<Map<String, String>> get visible {
+    if (filter == 'All') return _offers;
+    return _offers.where((o) => (o['status'] ?? '') == filter).toList();
+  }
+
+  Future<void> _withdraw(Map<String, String> offer) async {
+    if (_busy) return;
+    final offerId = (offer['id'] ?? offer['offerId'] ?? '').toString();
+    if (offerId.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Offer ID missing. Refresh and try again.')));
+      return;
+    }
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Withdraw offer?'),
+        content: Text('Withdraw your offer for "${offer['taskTitle'] ?? 'this task'}"?'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Withdraw')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      final res = await DatabaseService.instance.withdrawOffer(offerId);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text((res['message'] ?? (res['ok'] == true ? 'Offer withdrawn.' : 'Could not withdraw offer.')).toString())));
+      await _load();
+      appState.markChanged();
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    KaamThemeScope.watch(context);
+    final items = visible;
+    return Scaffold(
+      backgroundColor: kSurface,
+      appBar: kaamAppBar('My Offers'),
+      body: SafeArea(
+        child: RefreshIndicator(
+          onRefresh: _load,
+          child: SingleChildScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            child: ResponsiveWrapper(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: filters.map((f) => SelectChip(label: f, selected: filter == f, onTap: () => setState(() => filter = f))).toList(),
+                  ),
+                  const SizedBox(height: 16),
+                  if (_loading)
+                    const Padding(padding: EdgeInsets.symmetric(vertical: 40), child: Center(child: CircularProgressIndicator()))
+                  else if (_error != null)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 30),
+                      child: Center(child: Column(children: [
+                        Text(_error!, style: TextStyle(color: kGrey)),
+                        const SizedBox(height: 10),
+                        SmallButton(text: 'Retry', filled: true, onPressed: _load),
+                      ])),
+                    )
+                  else if (items.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 40),
+                      child: Center(child: Text('No offers found.', style: TextStyle(fontSize: 13, color: kGrey))),
+                    )
+                  else
+                    ...items.map((o) {
+                      final status = (o['status'] ?? 'Pending').toString();
+                      final title = (o['taskTitle'] ?? '').toString().trim();
+                      final missingTask = title.isEmpty;
+                      return Container(
+                        margin: const EdgeInsets.only(bottom: 12),
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(color: kCard, borderRadius: BorderRadius.circular(12), border: Border.all(color: kBorder)),
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Row(children: [
+                            Expanded(child: Text(missingTask ? 'Task (unavailable)' : title, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: kDark))),
+                            const SizedBox(width: 8),
+                            StatusBadge(status: status),
+                          ]),
+                          const SizedBox(height: 6),
+                          Text('Your offer: Rs. ${(o['price'] ?? '').toString()}', style: TextStyle(fontSize: 12, color: kGrey)),
+                          if ((o['message'] ?? '').toString().trim().isNotEmpty)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 4),
+                              child: Text((o['message'] ?? '').toString(), style: TextStyle(fontSize: 12, color: kGrey)),
+                            ),
+                          if (missingTask)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 6),
+                              child: Text('Task details are unavailable or were deleted.', style: TextStyle(fontSize: 12, color: kGrey)),
+                            ),
+                          if (status == 'Pending')
+                            Align(
+                              alignment: Alignment.centerRight,
+                              child: Padding(
+                                padding: const EdgeInsets.only(top: 10),
+                                child: SmallButton(text: 'Withdraw', onPressed: _busy ? null : () => _withdraw(o)),
+                              ),
+                            ),
+                        ]),
+                      );
+                    }),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

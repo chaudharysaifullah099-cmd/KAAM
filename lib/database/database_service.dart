@@ -53,7 +53,27 @@ abstract class DatabaseService {
 
   Future<Map<String, dynamic>> requestWorkerVerification();
 
+  Future<Map<String, dynamic>> withdrawOffer(String offerId);
+
+  Future<Map<String, dynamic>> cancelTask(String taskId);
+
+  Future<Map<String, dynamic>> createReport({required String targetType, required String targetId, required String reason, String details = ''});
+
+  Future<Map<String, dynamic>> requestJobCompletion(String jobId);
+
+  Future<Map<String, dynamic>> confirmJobCompletion(String jobId);
+
   Future<List<Map<String, String>>> getOffersForTask(String taskTitle);
+
+  Future<List<Map<String, String>>> getMyTasks();
+
+  Future<List<Map<String, String>>> getOpenTasksForWorker();
+
+  Future<List<Map<String, String>>> getMyOffers();
+
+  Future<List<Map<String, String>>> getMyJobs();
+
+  Future<Map<String, String>?> getJobForTask(String taskId);
 
   Future<Map<String, dynamic>> acceptOfferTransaction(String offerId);
 
@@ -153,7 +173,37 @@ class NoOpDatabaseService implements DatabaseService {
       const {'ok': false, 'message': 'Not implemented'};
 
   @override
+  Future<Map<String, dynamic>> withdrawOffer(String offerId) async => const {'ok': false, 'message': 'Not implemented'};
+
+  @override
+  Future<Map<String, dynamic>> cancelTask(String taskId) async => const {'ok': false, 'message': 'Not implemented'};
+
+  @override
+  Future<Map<String, dynamic>> createReport({required String targetType, required String targetId, required String reason, String details = ''}) async => const {'ok': false, 'message': 'Not implemented'};
+
+  @override
+  Future<Map<String, dynamic>> requestJobCompletion(String jobId) async => const {'ok': false, 'message': 'Not implemented'};
+
+  @override
+  Future<Map<String, dynamic>> confirmJobCompletion(String jobId) async => const {'ok': false, 'message': 'Not implemented'};
+
+  @override
   Future<List<Map<String, String>>> getOffersForTask(String taskTitle) async => [];
+
+  @override
+  Future<List<Map<String, String>>> getMyTasks() async => [];
+
+  @override
+  Future<List<Map<String, String>>> getOpenTasksForWorker() async => [];
+
+  @override
+  Future<List<Map<String, String>>> getMyOffers() async => [];
+
+  @override
+  Future<List<Map<String, String>>> getMyJobs() async => [];
+
+  @override
+  Future<Map<String, String>?> getJobForTask(String taskId) async => null;
 
   @override
   Future<Map<String, dynamic>> acceptOfferTransaction(String offerId) async =>

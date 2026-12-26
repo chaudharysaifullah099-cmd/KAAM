@@ -37,7 +37,7 @@ class _TaskOffersScreenState extends State<TaskOffersScreen> {
   }
 
   Future<void> _load() async {
-    final offers = await DatabaseService.instance.getOffersForTask(widget.taskTitle);
+    final offers = await DatabaseService.instance.getOffersForTask(widget.taskId.isNotEmpty ? widget.taskId : widget.taskTitle);
     if (!mounted) return;
     final accepted = offers.indexWhere((o) => (o['status'] ?? '') == 'Accepted');
     setState(() {

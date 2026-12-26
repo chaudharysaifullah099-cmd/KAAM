@@ -733,3 +733,346 @@ test('2.12A: rate limit unauthenticated request is rejected by auth (not limit b
   assert.equal(fnErr(r), true);
   assert.match(errStatus(r), /UNAUTHENTICATED|auth/i);
 });
+
+test('Phase3 withdrawOffer: worker can withdraw own pending offer', async () => {
+  const owner = await signup('p3-owner1@example.com', 'Passw0rd!');
+  const workerU = await signup('p3-worker1@example.com', 'Passw0rd!');
+  await seed(async (db) => {
+    await setDoc(doc(db, `users/${owner.uid}`), { role: 'client', name: 'Owner' });
+    await setDoc(doc(db, `users/${workerU.uid}`), { role: 'worker', name: 'Worker', workerApprovalStatus: 'approved', workerApprovalReconcileRequired: false });
+    await setDoc(doc(db, 'tasks/p3t1'), { ownerId: owner.uid, title: 'T1', status: 'Open' });
+    await setDoc(doc(db, 'offers/p3o1'), { taskId: 'p3t1', taskOwnerId: owner.uid, workerId: workerU.uid, status: 'Pending', price: '100', message: 'hello', taskTitle: 'T1' });
+  });
+  const r = await callFn('withdrawOffer', { offerId: 'p3o1' }, workerU.idToken);
+  assert.equal(fnOk(r), true, errStatus(r));
+  await seed(async (db) => {
+    const snap = await getDoc(doc(db, 'offers/p3o1'));
+    assert.equal(snap.data().status, 'Withdrawn');
+  });
+});
+
+test('Phase3 withdrawOffer: rejects unauthenticated/other worker/client/accepted/rejected/missing', async () => {
+  const owner = await signup('p3-owner2@example.com', 'Passw0rd!');
+  const workerU = await signup('p3-worker2@example.com', 'Passw0rd!');
+  const other = await signup('p3-worker2b@example.com', 'Passw0rd!');
+  await seed(async (db) => {
+    await setDoc(doc(db, `users/${owner.uid}`), { role: 'client', name: 'Owner' });
+    await setDoc(doc(db, `users/${workerU.uid}`), { role: 'worker', name: 'Worker' });
+    await setDoc(doc(db, `users/${other.uid}`), { role: 'worker', name: 'Other' });
+    await setDoc(doc(db, 'offers/p3o2_pending'), { taskId: 'p3t2', taskOwnerId: owner.uid, workerId: workerU.uid, status: 'Pending' });
+    await setDoc(doc(db, 'offers/p3o2_acc'), { taskId: 'p3t2', taskOwnerId: owner.uid, workerId: workerU.uid, status: 'Accepted' });
+    await setDoc(doc(db, 'offers/p3o2_rej'), { taskId: 'p3t2', taskOwnerId: owner.uid, workerId: workerU.uid, status: 'Rejected' });
+  });
+  const unauth = await callFn('withdrawOffer', { offerId: 'p3o2_pending' }, null);
+  const otherWorker = await callFn('withdrawOffer', { offerId: 'p3o2_pending' }, other.idToken);
+  const clientTry = await callFn('withdrawOffer', { offerId: 'p3o2_pending' }, owner.idToken);
+  const accepted = await callFn('withdrawOffer', { offerId: 'p3o2_acc' }, workerU.idToken);
+  const rejected = await callFn('withdrawOffer', { offerId: 'p3o2_rej' }, workerU.idToken);
+  const missing = await callFn('withdrawOffer', { offerId: 'nope' }, workerU.idToken);
+  for (const r of [unauth, otherWorker, clientTry, accepted, rejected, missing]) assert.equal(fnErr(r), true, JSON.stringify(r.body));
+});
+
+test('Phase3 withdrawOffer: concurrent withdraws are safe (one success, state remains Withdrawn)', async () => {
+  const owner = await signup('p3-owner3@example.com', 'Passw0rd!');
+  const workerU = await signup('p3-worker3@example.com', 'Passw0rd!');
+  await seed(async (db) => {
+    await setDoc(doc(db, `users/${owner.uid}`), { role: 'client', name: 'Owner' });
+    await setDoc(doc(db, `users/${workerU.uid}`), { role: 'worker', name: 'Worker' });
+    await setDoc(doc(db, 'offers/p3o3'), { taskId: 'p3t3', taskOwnerId: owner.uid, workerId: workerU.uid, status: 'Pending' });
+  });
+  const [a,b] = await Promise.all([
+    callFn('withdrawOffer', { offerId: 'p3o3' }, workerU.idToken),
+    callFn('withdrawOffer', { offerId: 'p3o3' }, workerU.idToken),
+  ]);
+  const okCount = [a,b].filter(fnOk).length;
+  const errCount = [a,b].filter(fnErr).length;
+  assert.equal(okCount, 1);
+  assert.equal(errCount, 1);
+  await seed(async (db) => {
+    const snap = await getDoc(doc(db, 'offers/p3o3'));
+    assert.equal(snap.data().status, 'Withdrawn');
+  });
+});
+
+test('Phase3 cancelTask: owner cancels open task and pending offers rejected atomically', async () => {
+  const owner = await signup('p3-owner4@example.com', 'Passw0rd!');
+  const workerU = await signup('p3-worker4@example.com', 'Passw0rd!');
+  await seed(async (db) => {
+    await setDoc(doc(db, `users/${owner.uid}`), { role: 'client', name: 'Owner' });
+    await setDoc(doc(db, `users/${workerU.uid}`), { role: 'worker', name: 'Worker' });
+    await setDoc(doc(db, 'tasks/p3t4'), { ownerId: owner.uid, title: 'T4', status: 'Open' });
+    await setDoc(doc(db, 'offers/p3o4a'), { taskId: 'p3t4', taskOwnerId: owner.uid, workerId: workerU.uid, status: 'Pending' });
+    await setDoc(doc(db, 'offers/p3o4b'), { taskId: 'p3t4', taskOwnerId: owner.uid, workerId: 'worker-x', status: 'Pending' });
+  });
+  const r = await callFn('cancelTask', { taskId: 'p3t4' }, owner.idToken);
+  assert.equal(fnOk(r), true, errStatus(r));
+  await seed(async (db) => {
+    assert.equal((await getDoc(doc(db, 'tasks/p3t4'))).data().status, 'Cancelled');
+    assert.equal((await getDoc(doc(db, 'offers/p3o4a'))).data().status, 'Rejected');
+    assert.equal((await getDoc(doc(db, 'offers/p3o4b'))).data().status, 'Rejected');
+  });
+});
+
+test('Phase3 cancelTask: rejects unauthorized/invalid states/missing/unauthenticated', async () => {
+  const owner = await signup('p3-owner5@example.com', 'Passw0rd!');
+  const other = await signup('p3-other5@example.com', 'Passw0rd!');
+  const workerU = await signup('p3-worker5@example.com', 'Passw0rd!');
+  await seed(async (db) => {
+    await setDoc(doc(db, `users/${owner.uid}`), { role: 'client', name: 'Owner' });
+    await setDoc(doc(db, `users/${other.uid}`), { role: 'client', name: 'Other' });
+    await setDoc(doc(db, `users/${workerU.uid}`), { role: 'worker', name: 'Worker' });
+    await setDoc(doc(db, 'tasks/p3t5_open'), { ownerId: owner.uid, title: 'T', status: 'Open' });
+    await setDoc(doc(db, 'tasks/p3t5_assigned'), { ownerId: owner.uid, title: 'T', status: 'Assigned' });
+    await setDoc(doc(db, 'tasks/p3t5_prog'), { ownerId: owner.uid, title: 'T', status: 'In Progress' });
+    await setDoc(doc(db, 'tasks/p3t5_done'), { ownerId: owner.uid, title: 'T', status: 'Completed' });
+  });
+  const unauth = await callFn('cancelTask', { taskId: 'p3t5_open' }, null);
+  const otherClient = await callFn('cancelTask', { taskId: 'p3t5_open' }, other.idToken);
+  const workerTry = await callFn('cancelTask', { taskId: 'p3t5_open' }, workerU.idToken);
+  const assigned = await callFn('cancelTask', { taskId: 'p3t5_assigned' }, owner.idToken);
+  const prog = await callFn('cancelTask', { taskId: 'p3t5_prog' }, owner.idToken);
+  const done = await callFn('cancelTask', { taskId: 'p3t5_done' }, owner.idToken);
+  const missing = await callFn('cancelTask', { taskId: 'nope' }, owner.idToken);
+  for (const r of [unauth, otherClient, workerTry, assigned, prog, done, missing]) assert.equal(fnErr(r), true, JSON.stringify(r.body));
+  await seed(async (db) => {
+    assert.equal((await getDoc(doc(db, 'tasks/p3t5_assigned'))).data().status, 'Assigned');
+  });
+});
+
+test('Phase3 cancelTask: concurrent cancellations are safe (no corruption)', async () => {
+  const owner = await signup('p3-owner6@example.com', 'Passw0rd!');
+  await seed(async (db) => {
+    await setDoc(doc(db, `users/${owner.uid}`), { role: 'client', name: 'Owner' });
+    await setDoc(doc(db, 'tasks/p3t6'), { ownerId: owner.uid, title: 'T6', status: 'Open' });
+    await setDoc(doc(db, 'offers/p3o6'), { taskId: 'p3t6', taskOwnerId: owner.uid, workerId: 'w1', status: 'Pending' });
+  });
+  const [a,b] = await Promise.all([
+    callFn('cancelTask', { taskId: 'p3t6' }, owner.idToken),
+    callFn('cancelTask', { taskId: 'p3t6' }, owner.idToken),
+  ]);
+  const okCount = [a,b].filter(fnOk).length;
+  assert.ok(okCount >= 1);
+  await seed(async (db) => {
+    assert.equal((await getDoc(doc(db, 'tasks/p3t6'))).data().status, 'Cancelled');
+    assert.equal((await getDoc(doc(db, 'offers/p3o6'))).data().status, 'Rejected');
+  });
+});
+
+
+test('Phase3 cancelTask: rate limiting blocks excessive cancellations', async () => {
+  const owner = await signup('p3-cancelrl@example.com', 'Passw0rd!');
+  await seed(async (db) => {
+    await setDoc(doc(db, `users/${owner.uid}`), { role: 'client', name: 'Owner' });
+    for (let i = 0; i < 21; i++) {
+      await setDoc(doc(db, `tasks/p3crl${i}`), { ownerId: owner.uid, title: `T${i}`, status: 'Open' });
+    }
+  });
+  for (let i = 0; i < 20; i++) {
+    const r = await callFn('cancelTask', { taskId: `p3crl${i}` }, owner.idToken);
+    assert.equal(fnOk(r), true, errStatus(r));
+  }
+  const limited = await callFn('cancelTask', { taskId: 'p3crl20' }, owner.idToken);
+  assert.equal(fnErr(limited), true);
+  assert.match(errStatus(limited), /RESOURCE_EXHAUSTED|Rate limit/i);
+});
+
+test('Phase3 withdrawOffer: rate limiting blocks excessive withdrawals', async () => {
+  const workerU = await signup('p3-wdrl@example.com', 'Passw0rd!');
+  await seed(async (db) => {
+    await setDoc(doc(db, `users/${workerU.uid}`), { role: 'worker', name: 'Worker' });
+    for (let i = 0; i < 31; i++) {
+      await setDoc(doc(db, `offers/p3wo${i}`), { taskId: `p3wrl${i}`, taskOwnerId: 'client-x', workerId: workerU.uid, status: 'Pending', price: '10' });
+    }
+  });
+  for (let i = 0; i < 30; i++) {
+    const r = await callFn('withdrawOffer', { offerId: `p3wo${i}` }, workerU.idToken);
+    assert.equal(fnOk(r), true, errStatus(r));
+  }
+  const limited = await callFn('withdrawOffer', { offerId: 'p3wo30' }, workerU.idToken);
+  assert.equal(fnErr(limited), true);
+  assert.match(errStatus(limited), /RESOURCE_EXHAUSTED|Rate limit/i);
+});
+
+test('Phase3 createReport: authenticated user can create report; invalid inputs rejected; unauth rejected', async () => {
+  const reporter = await signup('p3-reporter1@example.com', 'Passw0rd!');
+  await seed(async (db) => {
+    await setDoc(doc(db, `users/${reporter.uid}`), { role: 'client', name: 'Reporter' });
+  });
+  const ok = await callFn('createReport', { targetType: 'user', targetId: 'worker-x', reason: 'spam', details: 'details' }, reporter.idToken);
+  assert.equal(fnOk(ok), true, errStatus(ok));
+  const reportId = ok.body?.result?.reportId;
+  assert.ok(reportId);
+  await seed(async (db) => {
+    const snap = await getDoc(doc(db, `reports/${reportId}`));
+    assert.equal(snap.exists(), true);
+    assert.equal(snap.data().reporterId, reporter.uid);
+    assert.equal(snap.data().status, 'open');
+  });
+  const badType = await callFn('createReport', { targetType: 'secret', targetId: 'x', reason: 'x' }, reporter.idToken);
+  const badReason = await callFn('createReport', { targetType: 'user', targetId: 'x', reason: '' }, reporter.idToken);
+  const missingTarget = await callFn('createReport', { targetType: 'user', targetId: '', reason: 'x' }, reporter.idToken);
+  const unauth = await callFn('createReport', { targetType: 'user', targetId: 'x', reason: 'x' }, null);
+  for (const r of [badType, badReason, missingTarget, unauth]) assert.equal(fnErr(r), true, JSON.stringify(r.body));
+});
+
+test('Phase3 createReport: rate limiting blocks excessive reports', async () => {
+  const reporter = await signup('p3-reporter2@example.com', 'Passw0rd!');
+  await seed(async (db) => {
+    await setDoc(doc(db, `users/${reporter.uid}`), { role: 'client', name: 'Reporter' });
+  });
+  let lastOk = null;
+  for (let i = 0; i < 10; i++) {
+    lastOk = await callFn('createReport', { targetType: 'user', targetId: `target-${i}`, reason: 'spam' }, reporter.idToken);
+    assert.equal(fnOk(lastOk), true, errStatus(lastOk));
+  }
+  const limited = await callFn('createReport', { targetType: 'user', targetId: 'target-11', reason: 'spam' }, reporter.idToken);
+  assert.equal(fnErr(limited), true);
+  assert.match(errStatus(limited), /RESOURCE_EXHAUSTED|Rate limit/i);
+});
+
+test('Phase3.1 requestJobCompletion: worker can request completion; task+job updated atomically', async () => {
+  const owner = await signup('p31-owner1@example.com', 'Passw0rd!');
+  const workerU = await signup('p31-worker1@example.com', 'Passw0rd!');
+  await seed(async (db) => {
+    await setDoc(doc(db, `users/${owner.uid}`), { role: 'client', name: 'Owner' });
+    await setDoc(doc(db, `users/${workerU.uid}`), { role: 'worker', name: 'Worker' });
+    await setDoc(doc(db, 'tasks/p31t1'), { ownerId: owner.uid, title: 'T', status: 'Assigned', workerId: workerU.uid, clientId: owner.uid });
+    await setDoc(doc(db, 'jobs/p31j1'), { taskId: 'p31t1', clientId: owner.uid, workerId: workerU.uid, status: 'In Progress', title: 'T', data: { status: 'In Progress' } });
+  });
+  const r = await callFn('requestJobCompletion', { jobId: 'p31j1' }, workerU.idToken);
+  assert.equal(fnOk(r), true, errStatus(r));
+  await seed(async (db) => {
+    assert.equal((await getDoc(doc(db, 'jobs/p31j1'))).data().status, 'CompletionRequested');
+    assert.equal((await getDoc(doc(db, 'tasks/p31t1'))).data().status, 'CompletionRequested');
+  });
+});
+
+test('Phase3.1 requestJobCompletion: rejects unauth/other worker/client/missing/invalid state; duplicate is idempotent', async () => {
+  const owner = await signup('p31-owner2@example.com', 'Passw0rd!');
+  const workerU = await signup('p31-worker2@example.com', 'Passw0rd!');
+  const other = await signup('p31-other2@example.com', 'Passw0rd!');
+  await seed(async (db) => {
+    await setDoc(doc(db, `users/${owner.uid}`), { role: 'client', name: 'Owner' });
+    await setDoc(doc(db, `users/${workerU.uid}`), { role: 'worker', name: 'Worker' });
+    await setDoc(doc(db, `users/${other.uid}`), { role: 'worker', name: 'Other' });
+    await setDoc(doc(db, 'tasks/p31t2'), { ownerId: owner.uid, title: 'T', status: 'Assigned', workerId: workerU.uid, clientId: owner.uid });
+    await setDoc(doc(db, 'jobs/p31j2'), { taskId: 'p31t2', clientId: owner.uid, workerId: workerU.uid, status: 'In Progress', title: 'T', data: { status: 'In Progress' } });
+    await setDoc(doc(db, 'jobs/p31j2_done'), { taskId: 'p31t2', clientId: owner.uid, workerId: workerU.uid, status: 'Completed', title: 'T', data: { status: 'Completed' } });
+  });
+  const unauth = await callFn('requestJobCompletion', { jobId: 'p31j2' }, null);
+  const otherWorker = await callFn('requestJobCompletion', { jobId: 'p31j2' }, other.idToken);
+  const clientTry = await callFn('requestJobCompletion', { jobId: 'p31j2' }, owner.idToken);
+  const missing = await callFn('requestJobCompletion', { jobId: 'nope' }, workerU.idToken);
+  const badState = await callFn('requestJobCompletion', { jobId: 'p31j2_done' }, workerU.idToken);
+  for (const r of [unauth, otherWorker, clientTry, missing, badState]) assert.equal(fnErr(r), true, JSON.stringify(r.body));
+  const ok = await callFn('requestJobCompletion', { jobId: 'p31j2' }, workerU.idToken);
+  assert.equal(fnOk(ok), true, errStatus(ok));
+  const dup = await callFn('requestJobCompletion', { jobId: 'p31j2' }, workerU.idToken); // idempotent
+  assert.equal(fnOk(dup), true, errStatus(dup));
+  await seed(async (db) => {
+    assert.equal((await getDoc(doc(db, 'jobs/p31j2'))).data().status, 'CompletionRequested');
+  });
+});
+
+test('Phase3.1 confirmJobCompletion: client can confirm; task+job completed atomically', async () => {
+  const owner = await signup('p31-owner3@example.com', 'Passw0rd!');
+  const workerU = await signup('p31-worker3@example.com', 'Passw0rd!');
+  await seed(async (db) => {
+    await setDoc(doc(db, `users/${owner.uid}`), { role: 'client', name: 'Owner' });
+    await setDoc(doc(db, `users/${workerU.uid}`), { role: 'worker', name: 'Worker' });
+    await setDoc(doc(db, 'tasks/p31t3'), { ownerId: owner.uid, title: 'T', status: 'CompletionRequested', workerId: workerU.uid, clientId: owner.uid });
+    await setDoc(doc(db, 'jobs/p31j3'), { taskId: 'p31t3', clientId: owner.uid, workerId: workerU.uid, status: 'CompletionRequested', title: 'T', data: { status: 'CompletionRequested' } });
+  });
+  const r = await callFn('confirmJobCompletion', { jobId: 'p31j3' }, owner.idToken);
+  assert.equal(fnOk(r), true, errStatus(r));
+  await seed(async (db) => {
+    assert.equal((await getDoc(doc(db, 'jobs/p31j3'))).data().status, 'Completed');
+    assert.equal((await getDoc(doc(db, 'tasks/p31t3'))).data().status, 'Completed');
+  });
+});
+
+test('Phase3.1 confirmJobCompletion: rejects unauth/worker/unrelated client/missing/wrong state; duplicate confirm idempotent', async () => {
+  const owner = await signup('p31-owner4@example.com', 'Passw0rd!');
+  const workerU = await signup('p31-worker4@example.com', 'Passw0rd!');
+  const other = await signup('p31-other4@example.com', 'Passw0rd!');
+  await seed(async (db) => {
+    await setDoc(doc(db, `users/${owner.uid}`), { role: 'client', name: 'Owner' });
+    await setDoc(doc(db, `users/${workerU.uid}`), { role: 'worker', name: 'Worker' });
+    await setDoc(doc(db, `users/${other.uid}`), { role: 'client', name: 'Other' });
+    await setDoc(doc(db, 'tasks/p31t4'), { ownerId: owner.uid, title: 'T', status: 'CompletionRequested', workerId: workerU.uid, clientId: owner.uid });
+    await setDoc(doc(db, 'jobs/p31j4'), { taskId: 'p31t4', clientId: owner.uid, workerId: workerU.uid, status: 'CompletionRequested', title: 'T', data: { status: 'CompletionRequested' } });
+    await setDoc(doc(db, 'jobs/p31j4_prog'), { taskId: 'p31t4', clientId: owner.uid, workerId: workerU.uid, status: 'In Progress', title: 'T', data: { status: 'In Progress' } });
+  });
+  const unauth = await callFn('confirmJobCompletion', { jobId: 'p31j4' }, null);
+  const workerTry = await callFn('confirmJobCompletion', { jobId: 'p31j4' }, workerU.idToken);
+  const otherClient = await callFn('confirmJobCompletion', { jobId: 'p31j4' }, other.idToken);
+  const missing = await callFn('confirmJobCompletion', { jobId: 'nope' }, owner.idToken);
+  const wrongState = await callFn('confirmJobCompletion', { jobId: 'p31j4_prog' }, owner.idToken); // must be CompletionRequested
+  for (const r of [unauth, workerTry, otherClient, missing, wrongState]) assert.equal(fnErr(r), true, JSON.stringify(r.body));
+  const ok = await callFn('confirmJobCompletion', { jobId: 'p31j4' }, owner.idToken);
+  assert.equal(fnOk(ok), true, errStatus(ok));
+  const dup = await callFn('confirmJobCompletion', { jobId: 'p31j4' }, owner.idToken); // idempotent
+  assert.equal(fnOk(dup), true, errStatus(dup));
+});
+
+test('Phase3.1 completion flow: concurrent request/confirm do not corrupt state', async () => {
+  const owner = await signup('p31-owner5@example.com', 'Passw0rd!');
+  const workerU = await signup('p31-worker5@example.com', 'Passw0rd!');
+  await seed(async (db) => {
+    await setDoc(doc(db, `users/${owner.uid}`), { role: 'client', name: 'Owner' });
+    await setDoc(doc(db, `users/${workerU.uid}`), { role: 'worker', name: 'Worker' });
+    await setDoc(doc(db, 'tasks/p31t5'), { ownerId: owner.uid, title: 'T', status: 'Assigned', workerId: workerU.uid, clientId: owner.uid });
+    await setDoc(doc(db, 'jobs/p31j5'), { taskId: 'p31t5', clientId: owner.uid, workerId: workerU.uid, status: 'In Progress', title: 'T', data: { status: 'In Progress' } });
+  });
+  const req1 = await callFn('requestJobCompletion', { jobId: 'p31j5' }, workerU.idToken);
+  assert.equal(fnOk(req1), true, errStatus(req1));
+  const [c1,c2] = await Promise.all([
+    callFn('confirmJobCompletion', { jobId: 'p31j5' }, owner.idToken),
+    callFn('confirmJobCompletion', { jobId: 'p31j5' }, owner.idToken),
+  ]);
+  assert.ok([c1,c2].some(fnOk));
+  await seed(async (db) => {
+    assert.equal((await getDoc(doc(db, 'jobs/p31j5'))).data().status, 'Completed');
+    assert.equal((await getDoc(doc(db, 'tasks/p31t5'))).data().status, 'Completed');
+  });
+});
+
+test('Phase3.3 requestJobCompletion: rate limiting blocks excessive requests', async () => {
+  const owner = await signup('p33-rl-owner1@example.com', 'Passw0rd!');
+  const workerU = await signup('p33-rl-worker1@example.com', 'Passw0rd!');
+  await seed(async (db) => {
+    await setDoc(doc(db, `users/${owner.uid}`), { role: 'client', name: 'Owner' });
+    await setDoc(doc(db, `users/${workerU.uid}`), { role: 'worker', name: 'Worker' });
+    for (let i = 0; i < 31; i++) {
+      await setDoc(doc(db, `tasks/p33rjr${i}`), { ownerId: owner.uid, title: `T${i}`, status: 'Assigned', workerId: workerU.uid, clientId: owner.uid });
+      await setDoc(doc(db, `jobs/p33rjr${i}`), { taskId: `p33rjr${i}`, clientId: owner.uid, workerId: workerU.uid, status: 'In Progress', title: `T${i}`, data: { status: 'In Progress' } });
+    }
+  });
+  for (let i = 0; i < 30; i++) {
+    const r = await callFn('requestJobCompletion', { jobId: `p33rjr${i}` }, workerU.idToken);
+    assert.equal(fnOk(r), true, errStatus(r));
+  }
+  const limited = await callFn('requestJobCompletion', { jobId: 'p33rjr30' }, workerU.idToken);
+  assert.equal(fnErr(limited), true);
+  assert.match(errStatus(limited), /RESOURCE_EXHAUSTED|Rate limit/i);
+});
+
+test('Phase3.3 confirmJobCompletion: rate limiting blocks excessive confirmations', async () => {
+  const owner = await signup('p33-rl-owner2@example.com', 'Passw0rd!');
+  const workerU = await signup('p33-rl-worker2@example.com', 'Passw0rd!');
+  await seed(async (db) => {
+    await setDoc(doc(db, `users/${owner.uid}`), { role: 'client', name: 'Owner' });
+    await setDoc(doc(db, `users/${workerU.uid}`), { role: 'worker', name: 'Worker' });
+    for (let i = 0; i < 31; i++) {
+      await setDoc(doc(db, `tasks/p33cjr${i}`), { ownerId: owner.uid, title: `T${i}`, status: 'CompletionRequested', workerId: workerU.uid, clientId: owner.uid });
+      await setDoc(doc(db, `jobs/p33cjr${i}`), { taskId: `p33cjr${i}`, clientId: owner.uid, workerId: workerU.uid, status: 'CompletionRequested', title: `T${i}`, data: { status: 'CompletionRequested' } });
+    }
+  });
+  for (let i = 0; i < 30; i++) {
+    const r = await callFn('confirmJobCompletion', { jobId: `p33cjr${i}` }, owner.idToken);
+    assert.equal(fnOk(r), true, errStatus(r));
+  }
+  const limited = await callFn('confirmJobCompletion', { jobId: 'p33cjr30' }, owner.idToken);
+  assert.equal(fnErr(limited), true);
+  assert.match(errStatus(limited), /RESOURCE_EXHAUSTED|Rate limit/i);
+});

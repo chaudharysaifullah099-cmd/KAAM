@@ -32,6 +32,11 @@ const RATE_LIMITS = Object.freeze({
   setWorkerApproval: { max: envInt('KAAM_RL_SET_APPROVAL_MAX', 60), windowMs: envInt('KAAM_RL_SET_APPROVAL_WINDOW_MS', 60_000) },
   reconcileWorkerApproval: { max: envInt('KAAM_RL_RECONCILE_MAX', 60), windowMs: envInt('KAAM_RL_RECONCILE_WINDOW_MS', 60_000) },
   submitReview: { max: envInt('KAAM_RL_SUBMIT_REVIEW_MAX', 20), windowMs: envInt('KAAM_RL_SUBMIT_REVIEW_WINDOW_MS', 60_000) },
+  withdrawOffer: { max: envInt('KAAM_RL_WITHDRAW_OFFER_MAX', 30), windowMs: envInt('KAAM_RL_WITHDRAW_OFFER_WINDOW_MS', 60_000) },
+  cancelTask: { max: envInt('KAAM_RL_CANCEL_TASK_MAX', 20), windowMs: envInt('KAAM_RL_CANCEL_TASK_WINDOW_MS', 60_000) },
+  createReport: { max: envInt('KAAM_RL_CREATE_REPORT_MAX', 10), windowMs: envInt('KAAM_RL_CREATE_REPORT_WINDOW_MS', 10 * 60_000) },
+  requestJobCompletion: { max: envInt('KAAM_RL_REQUEST_JOB_COMPLETION_MAX', 30), windowMs: envInt('KAAM_RL_REQUEST_JOB_COMPLETION_WINDOW_MS', 60_000) },
+  confirmJobCompletion: { max: envInt('KAAM_RL_CONFIRM_JOB_COMPLETION_MAX', 30), windowMs: envInt('KAAM_RL_CONFIRM_JOB_COMPLETION_WINDOW_MS', 60_000) },
 });
 
 async function enforceRateLimit(uid, action) {
@@ -912,4 +917,145 @@ exports.submitReview = onCall(async (request) => {
   });
 
   return result;
+});
+
+exports.withdrawOffer = onCall(async (request) => {
+  const uid = requireAuth(request);
+  await enforceRateLimit(uid, 'withdrawOffer');
+  const offerId = String((request.data || {}).offerId || '').trim();
+  if (!offerId) throw new HttpsError('invalid-argument', 'offerId is required.');
+  const offerRef = db.collection('offers').doc(offerId);
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(offerRef);
+    if (!snap.exists) throw new HttpsError('not-found', 'Offer not found.');
+    const offer = snap.data() || {};
+    if (String(offer.workerId || '') !== uid) throw new HttpsError('permission-denied', 'You do not own this offer.');
+    const status = String(offer.status || '').trim();
+    if (status !== 'Pending') throw new HttpsError('failed-precondition', 'Only pending offers can be withdrawn.');
+    tx.update(offerRef, { status: 'Withdrawn', updatedAt: Date.now(), withdrawnAt: Date.now() });
+  });
+  return { ok: true, offerId, status: 'Withdrawn' };
+});
+
+exports.cancelTask = onCall(async (request) => {
+  const uid = requireAuth(request);
+  await enforceRateLimit(uid, 'cancelTask');
+  const taskId = String((request.data || {}).taskId || '').trim();
+  if (!taskId) throw new HttpsError('invalid-argument', 'taskId is required.');
+  const taskRef = db.collection('tasks').doc(taskId);
+  const now = Date.now();
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(taskRef);
+    if (!snap.exists) throw new HttpsError('not-found', 'Task not found.');
+    const task = snap.data() || {};
+    if (String(task.ownerId || '') !== uid) throw new HttpsError('permission-denied', 'You do not own this task.');
+    const status = String(task.status || 'Open');
+    if (status === 'Completed' || status === 'Cancelled') {
+      throw new HttpsError('failed-precondition', 'Task cannot be cancelled in its current state.');
+    }
+    if (status === 'In Progress' || status === 'Assigned') {
+      throw new HttpsError('failed-precondition', 'Assigned/in-progress tasks require a supported resolution flow.');
+    }
+    // All reads before writes (transaction requirement).
+    const offersQ = await tx.get(db.collection('offers').where('taskId', '==', taskId).where('status', '==', 'Pending'));
+    tx.update(taskRef, { status: 'Cancelled', cancelledAt: now, updatedAt: now });
+    for (const doc of offersQ.docs) {
+      tx.update(doc.ref, { status: 'Rejected', updatedAt: now, rejectionReason: 'task_cancelled' });
+    }
+  });
+  return { ok: true, taskId, status: 'Cancelled' };
+});
+
+exports.createReport = onCall(async (request) => {
+  const uid = requireAuth(request);
+  await enforceRateLimit(uid, 'createReport');
+  const data = request.data || {};
+  const targetType = String(data.targetType || '').trim(); // user|task|job|offer|review
+  const targetId = String(data.targetId || '').trim();
+  const reason = String(data.reason || '').trim();
+  const details = String(data.details || '').trim();
+  const allowed = ['user','task','job','offer','review'];
+  if (!allowed.includes(targetType)) throw new HttpsError('invalid-argument', 'Invalid targetType.');
+  if (!targetId) throw new HttpsError('invalid-argument', 'targetId is required.');
+  if (!reason) throw new HttpsError('invalid-argument', 'reason is required.');
+  if (details.length > 2000) throw new HttpsError('invalid-argument', 'details too long.');
+  const ref = db.collection('reports').doc();
+  const now = Date.now();
+  await ref.set({
+    reporterId: uid,
+    targetType,
+    targetId,
+    reason: reason.slice(0, 200),
+    details,
+    status: 'open',
+    createdAt: now,
+    updatedAt: now,
+  });
+  return { ok: true, reportId: ref.id, status: 'open' };
+});
+
+exports.requestJobCompletion = onCall(async (request) => {
+  const uid = requireAuth(request);
+  await enforceRateLimit(uid, 'requestJobCompletion');
+  const jobId = String((request.data || {}).jobId || '').trim();
+  if (!jobId) throw new HttpsError('invalid-argument', 'jobId is required.');
+  const jobRef = db.collection('jobs').doc(jobId);
+  const now = Date.now();
+  await db.runTransaction(async (tx) => {
+    const jobSnap = await tx.get(jobRef);
+    if (!jobSnap.exists) throw new HttpsError('not-found', 'Job not found.');
+    const job = jobSnap.data() || {};
+    if (String(job.workerId || '') !== uid) throw new HttpsError('permission-denied', 'You do not own this job.');
+    const status = String(job.status || (job.data && job.data.status) || '');
+    if (status === 'Completed') throw new HttpsError('failed-precondition', 'Job is already completed.');
+    if (status === 'CompletionRequested') {
+      // Idempotent: completion already requested.
+      return;
+    }
+    if (status !== 'In Progress') {
+      throw new HttpsError('failed-precondition', 'Job is not in a completable state.');
+    }
+    const taskId = String(job.taskId || '');
+    let taskRef = null; let taskSnap = null;
+    if (taskId) { taskRef = db.collection('tasks').doc(taskId); taskSnap = await tx.get(taskRef); }
+    tx.update(jobRef, { status: 'CompletionRequested', completionRequestedAt: now, updatedAt: now, 'data.status': 'CompletionRequested' });
+    if (taskRef && taskSnap && taskSnap.exists) {
+      const task = taskSnap.data() || {};
+      if (String(task.ownerId || '') === String(job.clientId || '')) {
+        tx.update(taskRef, { status: 'CompletionRequested', completionRequestedAt: now, updatedAt: now });
+      }
+    }
+  });
+  return { ok: true, jobId, status: 'CompletionRequested' };
+});
+
+exports.confirmJobCompletion = onCall(async (request) => {
+  const uid = requireAuth(request);
+  await enforceRateLimit(uid, 'confirmJobCompletion');
+  const jobId = String((request.data || {}).jobId || '').trim();
+  if (!jobId) throw new HttpsError('invalid-argument', 'jobId is required.');
+  const jobRef = db.collection('jobs').doc(jobId);
+  const now = Date.now();
+  await db.runTransaction(async (tx) => {
+    const jobSnap = await tx.get(jobRef);
+    if (!jobSnap.exists) throw new HttpsError('not-found', 'Job not found.');
+    const job = jobSnap.data() || {};
+    if (String(job.clientId || '') !== uid) throw new HttpsError('permission-denied', 'You do not own this job.');
+    const status = String(job.status || (job.data && job.data.status) || '');
+    if (status === 'Completed') return; // idempotent
+    if (status !== 'CompletionRequested') {
+      throw new HttpsError('failed-precondition', 'Job must be in CompletionRequested state before client confirmation.');
+    }
+    const taskId = String(job.taskId || '');
+    let taskRef = null; let taskSnap = null;
+    if (taskId) { taskRef = db.collection('tasks').doc(taskId); taskSnap = await tx.get(taskRef); }
+    tx.update(jobRef, { status: 'Completed', completedAt: now, updatedAt: now, 'data.status': 'Completed' });
+    if (taskRef && taskSnap && taskSnap.exists) {
+      const task = taskSnap.data() || {};
+      if (String(task.ownerId || '') === uid) {
+        tx.update(taskRef, { status: 'Completed', completedAt: now, updatedAt: now });
+      }
+    }
+  });
+  return { ok: true, jobId, status: 'Completed' };
 });

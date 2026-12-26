@@ -1,0 +1,54 @@
+{
+  "project_info": {
+    "project_number": "744560311694",
+    "project_id": "kaam-efa04",
+    "storage_bucket": "kaam-efa04.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:744560311694:android:a2563c8950e4bfec26f8df",
+        "android_client_info": {
+          "package_name": "com.example.kaam"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "744560311694-tp0j976ujj2rn6qnohqf5050gopplke9.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.example.kaam",
+            "certificate_hash": "972e38ac8d80365411383f52b80d6ca8e5efe5c4"
+          }
+        },
+        {
+          "client_id": "744560311694-ekpmk3vml79s58i65jn89hk2b94vb02l.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDQoMYfSkVWVuZ46EuHZL6Ghejkethy62M"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "744560311694-ekpmk3vml79s58i65jn89hk2b94vb02l.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "744560311694-pbqok3toel7l9s1emu4gtos1vpb9ls73.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.example.kaam"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

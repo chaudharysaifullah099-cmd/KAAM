@@ -30,8 +30,32 @@ class _ClientHomeScreenState extends State<ClientHomeScreen> {
   static const categories = ['Design', 'IT Support', 'Writing', 'Tutoring'];
 
   final scaffoldKey = GlobalKey<ScaffoldState>();
+  bool _loadingTasks = false;
 
   List<Map<String, String>> get tasks => myTasks;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadTasks();
+  }
+
+  Future<void> _loadTasks() async {
+    setState(() => _loadingTasks = true);
+    try {
+      final items = await DatabaseService.instance.getMyTasks();
+      if (!mounted) return;
+      setState(() {
+        myTasks
+          ..clear()
+          ..addAll(items.map((e) => Map<String, String>.from(e)));
+        _loadingTasks = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _loadingTasks = false);
+    }
+  }
 
   String get greetingName =>
       UserSession.name.isEmpty ? userName : UserSession.firstName;
@@ -64,13 +88,24 @@ class _ClientHomeScreenState extends State<ClientHomeScreen> {
       'action': 'View Offers',
     };
 
-    setState(() => tasks.insert(0, task));
-    DatabaseService.instance.addTask(task);
-    appState.markChanged();
-
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('Task "${result['title']}" posted')),
-    );
+    try {
+      DatabaseService.instance.addTask(task);
+      await _loadTasks();
+      // Keep posted task visible if backend source is unavailable (e.g. no-op/tests).
+      if (!myTasks.any((t) => (t['title'] ?? '') == (task['title'] ?? ''))) {
+        if (mounted) setState(() => myTasks.insert(0, task));
+      }
+      appState.markChanged();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Task "${result['title']}" posted')),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not post task. Please try again.')),
+      );
+    }
   }
 
   Widget topBar() {
@@ -252,7 +287,11 @@ class _ClientHomeScreenState extends State<ClientHomeScreen> {
                 AnimatedBuilder(
                   animation: appState,
                   builder: (context, _) => Column(
-                    children: tasks.take(3).map((t) => TaskCard(task: t)).toList(),
+                    children: _loadingTasks
+                        ? [const Padding(padding: EdgeInsets.all(16), child: Center(child: CircularProgressIndicator()))]
+                        : tasks.isEmpty
+                            ? [Padding(padding: const EdgeInsets.symmetric(vertical: 12), child: Text('No tasks yet.', style: TextStyle(color: kGrey)))]
+                            : tasks.take(3).map((t) => TaskCard(task: t, onChanged: _loadTasks)).toList(),
                   ),
                 ),
                 const SizedBox(height: 12),
