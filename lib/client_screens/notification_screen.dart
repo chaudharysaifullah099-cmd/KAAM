@@ -60,7 +60,10 @@ class NotificationsScreen extends StatelessWidget {
     Widget screen;
     switch (item['type']) {
       case 'message':
-        screen = ChatScreen(name: item['target'] ?? 'Client');
+        screen = ChatScreen(
+          name: item['target'] ?? 'Client',
+          otherUserId: item['senderId'] ?? item['otherUserId'] ?? item['userId'] ?? '',
+        );
         break;
       case 'completed':
         screen = LeaveReviewScreen(

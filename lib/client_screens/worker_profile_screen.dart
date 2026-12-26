@@ -212,6 +212,7 @@ class WorkerProfileScreen extends StatelessWidget {
                       builder: (_) => ChatScreen(
                         name: worker['name']!,
                         subtitle: worker['role'] ?? '',
+                        otherUserId: worker['id'] ?? worker['workerId'] ?? worker['uid'] ?? '',
                       ),
                     ),
                   ),

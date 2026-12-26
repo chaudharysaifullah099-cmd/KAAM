@@ -107,6 +107,7 @@ class _MyJobsScreenState extends State<MyJobsScreen> {
                 builder: (_) => ChatScreen(
                   name: job['client'] ?? 'Client',
                   subtitle: job['title'] ?? '',
+                  otherUserId: job['clientId'] ?? job['ownerId'] ?? '',
                 ),
               ),
             ),
