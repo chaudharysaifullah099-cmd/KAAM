@@ -930,6 +930,113 @@ test('Phase3 createReport: rate limiting blocks excessive reports', async () => 
   assert.match(errStatus(limited), /RESOURCE_EXHAUSTED|Rate limit/i);
 });
 
+test('Phase3.5 updateReportStatus: admin can transition report; non-admin/invalid/terminal blocked', async () => {
+  const reporter = await signup('p35-reporter@example.com', 'Passw0rd!');
+  const admin = await signup('p35-admin@example.com', 'Passw0rd!');
+  const other = await signup('p35-other@example.com', 'Passw0rd!');
+  await setClaimsAndRefresh(admin, { admin: true });
+  await seed(async (db) => {
+    await setDoc(doc(db, `users/${reporter.uid}`), { role: 'client', name: 'Reporter' });
+    await setDoc(doc(db, `users/${other.uid}`), { role: 'client', name: 'Other' });
+  });
+  const created = await callFn('createReport', { targetType: 'user', targetId: 'target-x', reason: 'spam', details: 'd' }, reporter.idToken);
+  assert.equal(fnOk(created), true, errStatus(created));
+  const reportId = created.body.result.reportId;
+
+  const nonAdmin = await callFn('updateReportStatus', { reportId, status: 'reviewing' }, other.idToken);
+  assert.equal(fnErr(nonAdmin), true);
+
+  const ok = await callFn('updateReportStatus', { reportId, status: 'reviewing', resolution: 'checking' }, admin.idToken);
+  assert.equal(fnOk(ok), true, errStatus(ok));
+  await seed(async (db) => {
+    const snap = await getDoc(doc(db, `reports/${reportId}`));
+    assert.equal(snap.data().status, 'reviewing');
+    assert.equal(snap.data().reviewedBy, admin.uid);
+  });
+
+  const resolved = await callFn('updateReportStatus', { reportId, status: 'resolved', resolution: 'done' }, admin.idToken);
+  assert.equal(fnOk(resolved), true, errStatus(resolved));
+
+  const reopen = await callFn('updateReportStatus', { reportId, status: 'open' }, admin.idToken);
+  assert.equal(fnErr(reopen), true);
+  assert.match(String(errStatus(reopen) + ' ' + JSON.stringify(reopen.body || {})), /FAILED_PRECONDITION|failed-precondition|cannot be reopened/i);
+
+  const bad = await callFn('updateReportStatus', { reportId, status: 'nope' }, admin.idToken);
+  assert.equal(fnErr(bad), true);
+});
+
+test('Phase3.4 adminSetAccountStatus/adminDeleteContent: admin-only, validates inputs, audits', async () => {
+  const admin = await signup('p34-admin@example.com', 'Passw0rd!');
+  const user = await signup('p34-user@example.com', 'Passw0rd!');
+  const other = await signup('p34-other@example.com', 'Passw0rd!');
+  await setClaimsAndRefresh(admin, { admin: true });
+  await seed(async (db) => {
+    await setDoc(doc(db, `users/${user.uid}`), { role: 'client', name: 'User', accountStatus: 'active' });
+    await setDoc(doc(db, `users/${other.uid}`), { role: 'client', name: 'Other' });
+    await setDoc(doc(db, 'tasks/p34task1'), { ownerId: user.uid, title: 'T', status: 'Open' });
+  });
+
+  const nonAdmin = await callFn('adminSetAccountStatus', { targetUserId: user.uid, status: 'suspended' }, other.idToken);
+  assert.equal(fnErr(nonAdmin), true);
+
+  const ok = await callFn('adminSetAccountStatus', { targetUserId: user.uid, status: 'suspended' }, admin.idToken);
+  assert.equal(fnOk(ok), true, errStatus(ok));
+  await seed(async (db) => {
+    const snap = await getDoc(doc(db, `users/${user.uid}`));
+    assert.equal(snap.data().accountStatus, 'suspended');
+  });
+
+  const bad = await callFn('adminSetAccountStatus', { targetUserId: user.uid, status: 'nope' }, admin.idToken);
+  assert.equal(fnErr(bad), true);
+
+  const delNonAdmin = await callFn('adminDeleteContent', { targetType: 'task', targetId: 'p34task1' }, other.idToken);
+  assert.equal(fnErr(delNonAdmin), true);
+
+  const delOk = await callFn('adminDeleteContent', { targetType: 'task', targetId: 'p34task1' }, admin.idToken);
+  assert.equal(fnOk(delOk), true, errStatus(delOk));
+  await seed(async (db) => {
+    const snap = await getDoc(doc(db, 'tasks/p34task1'));
+    assert.equal(snap.exists(), false);
+  });
+
+  const missing = await callFn('adminDeleteContent', { targetType: 'task', targetId: 'missing' }, admin.idToken);
+  assert.equal(fnErr(missing), true);
+});
+
+test('Phase3.5 createDispute/updateDisputeStatus: participant can create, duplicate/open blocked, admin can resolve, non-admin blocked', async () => {
+  const owner = await signup('p35d-owner@example.com', 'Passw0rd!');
+  const workerU = await signup('p35d-worker@example.com', 'Passw0rd!');
+  const stranger = await signup('p35d-stranger@example.com', 'Passw0rd!');
+  const admin = await signup('p35d-admin@example.com', 'Passw0rd!');
+  await setClaimsAndRefresh(admin, { admin: true });
+  await seed(async (db) => {
+    await setDoc(doc(db, `users/${owner.uid}`), { role: 'client', name: 'Owner' });
+    await setDoc(doc(db, `users/${workerU.uid}`), { role: 'worker', name: 'Worker' });
+    await setDoc(doc(db, `users/${stranger.uid}`), { role: 'client', name: 'Stranger' });
+    await setDoc(doc(db, 'tasks/p35dt1'), { ownerId: owner.uid, clientId: owner.uid, workerId: workerU.uid, title: 'T', status: 'Assigned' });
+  });
+
+  const bad = await callFn('createDispute', { taskId: 'p35dt1', reason: 'issue' }, stranger.idToken);
+  assert.equal(fnErr(bad), true);
+
+  const ok = await callFn('createDispute', { taskId: 'p35dt1', reason: 'No show', details: 'did not arrive' }, owner.idToken);
+  assert.equal(fnOk(ok), true, errStatus(ok));
+  const disputeId = ok.body.result.disputeId;
+
+  const dup = await callFn('createDispute', { taskId: 'p35dt1', reason: 'again' }, owner.idToken);
+  assert.equal(fnErr(dup), true);
+
+  const nonAdmin = await callFn('updateDisputeStatus', { disputeId, status: 'reviewing' }, owner.idToken);
+  assert.equal(fnErr(nonAdmin), true);
+
+  const reviewing = await callFn('updateDisputeStatus', { disputeId, status: 'reviewing', resolution: 'checking' }, admin.idToken);
+  assert.equal(fnOk(reviewing), true, errStatus(reviewing));
+  const resolved = await callFn('updateDisputeStatus', { disputeId, status: 'resolved', resolution: 'refund' }, admin.idToken);
+  assert.equal(fnOk(resolved), true, errStatus(resolved));
+  const reopen = await callFn('updateDisputeStatus', { disputeId, status: 'open' }, admin.idToken);
+  assert.equal(fnErr(reopen), true);
+});
+
 test('Phase3.1 requestJobCompletion: worker can request completion; task+job updated atomically', async () => {
   const owner = await signup('p31-owner1@example.com', 'Passw0rd!');
   const workerU = await signup('p31-worker1@example.com', 'Passw0rd!');

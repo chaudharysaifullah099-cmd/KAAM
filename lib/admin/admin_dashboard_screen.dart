@@ -367,33 +367,88 @@ class _ReportsTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     KaamThemeScope.watch(context);
-    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: AdminService.instance.reportsStream(),
-      builder: (context, snap) {
-        if (snap.hasError) return _err(snap.error);
-        if (!snap.hasData) return const Center(child: CircularProgressIndicator());
-        final docs = snap.data!.docs;
-        if (docs.isEmpty) return _empty('No reports found.');
-        return ListView.separated(
-          padding: const EdgeInsets.all(16),
-          itemCount: docs.length,
-          separatorBuilder: (_, _) => const SizedBox(height: 10),
-          itemBuilder: (context, i) {
-            final d = docs[i];
-            final data = d.data();
-            final targetType = (data['targetType'] ?? '').toString();
-            final targetId = (data['targetId'] ?? '').toString();
-            final reason = (data['reason'] ?? '').toString();
-            final details = (data['details'] ?? '').toString();
-            final reporter = (data['reporterId'] ?? '').toString();
-            final status = (data['status'] ?? 'open').toString();
-            return _adminCard(
-              title: 'Report: $targetType',
-              subtitle: 'Status: $status\nTarget: $targetId\nReporter: $reporter\nReason: $reason\n$details',
-            );
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Text('Reports', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: kDark)),
+        const SizedBox(height: 8),
+        StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+          stream: AdminService.instance.reportsStream(),
+          builder: (context, snap) {
+            if (snap.hasError) return _err(snap.error);
+            if (!snap.hasData) return const Center(child: CircularProgressIndicator());
+            final docs = snap.data!.docs;
+            if (docs.isEmpty) return _empty('No reports found.');
+            return Column(children: docs.map((d) {
+              final data = d.data();
+              final targetType = (data['targetType'] ?? '').toString();
+              final targetId = (data['targetId'] ?? '').toString();
+              final reason = (data['reason'] ?? '').toString();
+              final details = (data['details'] ?? '').toString();
+              final reporter = (data['reporterId'] ?? '').toString();
+              final status = (data['status'] ?? 'open').toString();
+              return Padding(padding: const EdgeInsets.only(bottom: 10), child: _adminCard(
+                title: 'Report: $targetType',
+                subtitle: 'Status: $status\nTarget: $targetId\nReporter: $reporter\nReason: $reason\n$details',
+                trailing: PopupMenuButton<String>(
+                  onSelected: (v) async {
+                    try {
+                      await AdminService.instance.updateReportStatus(reportId: d.id, status: v, resolution: 'Updated by admin from dashboard');
+                      if (context.mounted) showAppToast(context, 'Report marked $v.');
+                    } catch (e) {
+                      if (context.mounted) showAppToast(context, 'Update failed: $e');
+                    }
+                  },
+                  itemBuilder: (_) => const [
+                    PopupMenuItem(value: 'reviewing', child: Text('Mark reviewing')),
+                    PopupMenuItem(value: 'resolved', child: Text('Resolve')),
+                    PopupMenuItem(value: 'rejected', child: Text('Reject')),
+                  ],
+                ),
+              ));
+            }).toList());
           },
-        );
-      },
+        ),
+        const SizedBox(height: 16),
+        Text('Disputes', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: kDark)),
+        const SizedBox(height: 8),
+        StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+          stream: AdminService.instance.disputesStream(),
+          builder: (context, snap) {
+            if (snap.hasError) return _err(snap.error);
+            if (!snap.hasData) return const Center(child: CircularProgressIndicator());
+            final docs = snap.data!.docs;
+            if (docs.isEmpty) return _empty('No disputes found.');
+            return Column(children: docs.map((d) {
+              final data = d.data();
+              final taskId = (data['taskId'] ?? '').toString();
+              final reason = (data['reason'] ?? '').toString();
+              final details = (data['details'] ?? '').toString();
+              final reporter = (data['reporterId'] ?? '').toString();
+              final status = (data['status'] ?? 'open').toString();
+              return Padding(padding: const EdgeInsets.only(bottom: 10), child: _adminCard(
+                title: 'Dispute: $taskId',
+                subtitle: 'Status: $status\nReporter: $reporter\nReason: $reason\n$details',
+                trailing: PopupMenuButton<String>(
+                  onSelected: (v) async {
+                    try {
+                      await AdminService.instance.updateDisputeStatus(disputeId: d.id, status: v, resolution: 'Updated by admin from dashboard');
+                      if (context.mounted) showAppToast(context, 'Dispute marked $v.');
+                    } catch (e) {
+                      if (context.mounted) showAppToast(context, 'Update failed: $e');
+                    }
+                  },
+                  itemBuilder: (_) => const [
+                    PopupMenuItem(value: 'reviewing', child: Text('Mark reviewing')),
+                    PopupMenuItem(value: 'resolved', child: Text('Resolve')),
+                    PopupMenuItem(value: 'rejected', child: Text('Reject')),
+                  ],
+                ),
+              ));
+            }).toList());
+          },
+        ),
+      ],
     );
   }
 }

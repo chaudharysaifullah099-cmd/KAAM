@@ -58,6 +58,7 @@ abstract class DatabaseService {
   Future<Map<String, dynamic>> cancelTask(String taskId);
 
   Future<Map<String, dynamic>> createReport({required String targetType, required String targetId, required String reason, String details = ''});
+  Future<Map<String, dynamic>> createDispute({required String taskId, required String reason, String details = ''});
 
   Future<Map<String, dynamic>> requestJobCompletion(String jobId);
 
@@ -180,6 +181,8 @@ class NoOpDatabaseService implements DatabaseService {
 
   @override
   Future<Map<String, dynamic>> createReport({required String targetType, required String targetId, required String reason, String details = ''}) async => const {'ok': false, 'message': 'Not implemented'};
+  @override
+  Future<Map<String, dynamic>> createDispute({required String taskId, required String reason, String details = ''}) async => const {'ok': false, 'message': 'Not implemented'};
 
   @override
   Future<Map<String, dynamic>> requestJobCompletion(String jobId) async => const {'ok': false, 'message': 'Not implemented'};

@@ -1,6 +1,5 @@
 ﻿import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 
 import '../auth/session.dart';
 
@@ -16,27 +15,6 @@ class AdminService {
     }
   }
 
-  String get _adminUid => FirebaseAuth.instance.currentUser?.uid ?? '';
-  String get _adminEmail => FirebaseAuth.instance.currentUser?.email ?? UserSession.email;
-
-  Future<void> _log(String action, {String? targetType, String? targetId, Map<String, Object?>? meta}) async {
-    // Admin audit logs are server-controlled (Cloud Functions/Admin SDK). Client writes are blocked by rules.
-    // Keep this as a no-op/best-effort placeholder to avoid breaking admin UI flows.
-    try {
-      await _db.collection('admin_logs').add({
-        'action': action,
-        'targetType': targetType,
-        'targetId': targetId,
-        'meta': meta ?? <String, Object?>{},
-        'adminUid': _adminUid,
-        'adminEmail': _adminEmail,
-        'createdAt': FieldValue.serverTimestamp(),
-        'createdAtMs': DateTime.now().millisecondsSinceEpoch,
-      });
-    } catch (_) {
-      // Intentionally ignored: trusted server-side callables write audit records.
-    }
-  }
 
   Future<Map<String, int>> getStats() async {
     _guard();
@@ -118,6 +96,31 @@ class AdminService {
     return _db.collection('reports').orderBy('createdAt', descending: true).limit(100).snapshots();
   }
 
+  Stream<QuerySnapshot<Map<String, dynamic>>> disputesStream() {
+    _guard();
+    return _db.collection('disputes').orderBy('createdAt', descending: true).limit(100).snapshots();
+  }
+
+  Future<void> updateReportStatus({required String reportId, required String status, String resolution = ''}) async {
+    _guard();
+    final callable = FirebaseFunctions.instance.httpsCallable('updateReportStatus');
+    await callable.call(<String, dynamic>{
+      'reportId': reportId,
+      'status': status,
+      'resolution': resolution,
+    });
+  }
+
+  Future<void> updateDisputeStatus({required String disputeId, required String status, String resolution = ''}) async {
+    _guard();
+    final callable = FirebaseFunctions.instance.httpsCallable('updateDisputeStatus');
+    await callable.call(<String, dynamic>{
+      'disputeId': disputeId,
+      'status': status,
+      'resolution': resolution,
+    });
+  }
+
   Future<void> setVerificationStatus({required String userId, required String status}) async {
     _guard();
     final action = switch (status) {
@@ -143,28 +146,25 @@ class AdminService {
 
   Future<void> setAccountStatus({required String userId, required String status}) async {
     _guard();
-    await _db.collection('users').doc(userId).set({
-      'accountStatus': status,
-      'updatedAt': DateTime.now().millisecondsSinceEpoch,
-    }, SetOptions(merge: true));
-    await _log('set_account_status', targetType: 'user', targetId: userId, meta: {'status': status});
+    final callable = FirebaseFunctions.instance.httpsCallable('adminSetAccountStatus');
+    await callable.call(<String, dynamic>{'targetUserId': userId, 'status': status});
   }
 
   Future<void> deleteTask(String taskId) async {
     _guard();
-    await _db.collection('tasks').doc(taskId).delete();
-    await _log('delete_task', targetType: 'task', targetId: taskId);
+    final callable = FirebaseFunctions.instance.httpsCallable('adminDeleteContent');
+    await callable.call(<String, dynamic>{'targetType': 'task', 'targetId': taskId});
   }
 
   Future<void> deleteReview(String reviewId) async {
     _guard();
-    await _db.collection('reviews').doc(reviewId).delete();
-    await _log('delete_review', targetType: 'review', targetId: reviewId);
+    final callable = FirebaseFunctions.instance.httpsCallable('adminDeleteContent');
+    await callable.call(<String, dynamic>{'targetType': 'review', 'targetId': reviewId});
   }
 
   Future<void> deleteJob(String jobId) async {
     _guard();
-    await _db.collection('jobs').doc(jobId).delete();
-    await _log('delete_job', targetType: 'job', targetId: jobId);
+    final callable = FirebaseFunctions.instance.httpsCallable('adminDeleteContent');
+    await callable.call(<String, dynamic>{'targetType': 'job', 'targetId': jobId});
   }
 }
