@@ -105,8 +105,14 @@ service cloud.firestore {
         allow create: if isOwner(userId)
                       && (!('recipientId' in request.resource.data) || request.resource.data.recipientId == userId)
                       && (!('senderId' in request.resource.data) || request.resource.data.senderId == request.auth.uid);
-        // Recipient may mark read/update own notifications; no cross-user client create.
-        allow update, delete: if isOwner(userId) || isAdmin();
+        // Recipient may update only read-state fields; protected identity/event fields are immutable.
+        allow update: if isOwner(userId)
+                      && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read', 'readAt', 'updatedAt'])
+                      && (!('senderId' in resource.data) || request.resource.data.senderId == resource.data.senderId)
+                      && (!('recipientId' in resource.data) || request.resource.data.recipientId == resource.data.recipientId)
+                      && (!('eventType' in resource.data) || request.resource.data.eventType == resource.data.eventType)
+                      && (!('eventKey' in resource.data) || request.resource.data.eventKey == resource.data.eventKey);
+        allow delete: if isOwner(userId) || isAdmin();
       }
 
       match /{document=**} {
@@ -188,9 +194,11 @@ service cloud.firestore {
     function validParticipants(data) {
       return data.keys().hasAny(['participants'])
         && data.participants is list
-        && data.participants.size() >= 2
-        && data.participants.size() <= 20
-        && request.auth.uid in data.participants;
+        && data.participants.size() == 2
+        && request.auth.uid in data.participants
+        && data.participants[0] is string
+        && data.participants[1] is string
+        && data.participants[0] != data.participants[1];
     }
     function participantsUnchanged() {
       return request.resource.data.participants == resource.data.participants;
