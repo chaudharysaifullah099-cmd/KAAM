@@ -1,5 +1,7 @@
 
+import 'package:flutter/foundation.dart' show debugPrint, defaultTargetPlatform, kDebugMode, kIsWeb, TargetPlatform;
 import 'package:flutter/material.dart';
+import 'package:firebase_app_check/firebase_app_check.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 
@@ -18,6 +20,59 @@ import 'widgets/widgets.dart';
 final GlobalKey<ScaffoldMessengerState> scaffoldMessengerKey =
     GlobalKey<ScaffoldMessengerState>();
 
+Future<void> _activateAppCheckSafely() async {
+  const webSiteKey = String.fromEnvironment('APP_CHECK_WEB_SITE_KEY');
+  try {
+    if (kDebugMode) {
+      // Debug-only providers. Debug tokens must be managed in Firebase Console/local
+      // dev environment and must NEVER be committed to source.
+      if (kIsWeb) {
+        if (webSiteKey.isNotEmpty) {
+          await FirebaseAppCheck.instance.activate(
+            providerWeb: ReCaptchaV3Provider(webSiteKey),
+          );
+        }
+        // Web debug without a site key is skipped to avoid hardcoding secrets.
+        return;
+      }
+      await FirebaseAppCheck.instance.activate(
+        providerAndroid: const AndroidDebugProvider(),
+        providerApple: const AppleDebugProvider(),
+      );
+      return;
+    }
+
+    // Release/profile: use production providers. No debug providers here.
+    if (kIsWeb) {
+      if (webSiteKey.isEmpty) {
+        // Do not silently disable security on supported platforms by claiming active.
+        // Missing key means App Check cannot be activated for web release.
+        debugPrint('[KAAM AppCheck] Web release App Check not activated: APP_CHECK_WEB_SITE_KEY missing.');
+        return;
+      }
+      await FirebaseAppCheck.instance.activate(
+        providerWeb: ReCaptchaV3Provider(webSiteKey),
+      );
+      return;
+    }
+
+    if (defaultTargetPlatform == TargetPlatform.android ||
+        defaultTargetPlatform == TargetPlatform.iOS) {
+      await FirebaseAppCheck.instance.activate(
+        providerAndroid: const AndroidPlayIntegrityProvider(),
+        providerApple: const AppleAppAttestProvider(),
+      );
+      return;
+    }
+
+    // Unsupported desktop platforms: no App Check activation; do not claim enforcement.
+    debugPrint('[KAAM AppCheck] No supported App Check provider configured for this platform.');
+  } catch (e) {
+    // Non-fatal for local/dev; production rollout must verify activation before enforcement.
+    debugPrint('[KAAM AppCheck] Activation skipped/failed: $e');
+  }
+}
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
@@ -27,6 +82,12 @@ Future<void> main() async {
   await Firebase.initializeApp(
     options: DefaultFirebaseOptions.currentPlatform,
   );
+
+  // App Check: debug providers in debug builds only. Production providers are
+  // configured for supported platforms, but enforcement is NOT enabled here.
+  // Web release requires --dart-define=APP_CHECK_WEB_SITE_KEY=<reCAPTCHA v3/Enterprise site key>.
+  // Do NOT commit debug tokens. Do NOT enable Firebase Console enforcement until monitored.
+  await _activateAppCheckSafely();
 
   // FCM background handler (no-op until device/FCM is fully configured).
   FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);

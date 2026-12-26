@@ -42,6 +42,38 @@ service cloud.firestore {
         'verificationPrivileges'
       ]);
     }
+    function clientCannotWriteTrustedApprovalFields() {
+      // Trusted worker approval/verification metadata is server-controlled (Admin SDK callables only).
+      // This blocks both owner and admin-client direct Firestore writes.
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+        'workerApprovalStatus',
+        'workerApproved',
+        'workerApprovalReviewedBy',
+        'workerApprovalReviewedAt',
+        'workerApprovalReason',
+        'workerApprovalRequestedAt',
+        'workerApprovalUpdatedAt',
+        'workerApprovedAt',
+        'workerRejectedAt',
+        'verificationStatus',
+        'verifiedAt'
+      ]);
+    }
+    function clientCannotCreateTrustedApprovalFields() {
+      return !request.resource.data.keys().hasAny([
+        'workerApprovalStatus',
+        'workerApproved',
+        'workerApprovalReviewedBy',
+        'workerApprovalReviewedAt',
+        'workerApprovalReason',
+        'workerApprovalRequestedAt',
+        'workerApprovalUpdatedAt',
+        'workerApprovedAt',
+        'workerRejectedAt',
+        'verificationStatus',
+        'verifiedAt'
+      ]);
+    }
     function chatHasParticipants(data) {
       return data.keys().hasAny(['participants']) && data.participants is list;
     }
@@ -55,11 +87,20 @@ service cloud.firestore {
     }
 
     function ownerAllowedUserKeys() {
-      return request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+      // Role is NOT freely editable (prevents client->worker privilege escalation by profile edit).
+      // One-time role selection is allowed only when no valid role was previously set.
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      let roleChangeAllowed = !changed.hasAny(['role'])
+        || (
+          (!('role' in resource.data) || !(resource.data.role in ['client', 'worker']))
+          && ('role' in request.resource.data)
+          && request.resource.data.role in ['client', 'worker']
+        );
+      return changed.hasOnly([
         'name', 'email', 'role', 'city', 'bio', 'skills', 'workPreference',
         'language', 'toggles', 'updatedAt', 'createdAt',
         'lastFcmToken', 'fcmTokens'
-      ]);
+      ]) && roleChangeAllowed;
     }
 
     // =====================================================================
@@ -74,18 +115,20 @@ service cloud.firestore {
       allow create: if (isOwner(userId)
           && notEscalatingToAdmin()
           && ownerSelfRoleAllowed()
+          && clientCannotCreateTrustedApprovalFields()
           && request.resource.data.keys().hasOnly([
             'name','email','role','city','bio','skills','workPreference',
-            'language','toggles','verificationStatus','updatedAt','createdAt',
+            'language','toggles','updatedAt','createdAt',
             'lastFcmToken','fcmTokens'
           ]))
-        || (isAdmin() && notEscalatingToAdmin());
+        || (isAdmin() && notEscalatingToAdmin() && clientCannotCreateTrustedApprovalFields());
       allow update: if (isOwner(userId)
           && notEscalatingToAdmin()
           && ownerSelfRoleAllowed()
           && userProtectedFieldsUnchanged()
+          && clientCannotWriteTrustedApprovalFields()
           && ownerAllowedUserKeys())
-        || (isAdmin() && notEscalatingToAdmin());
+        || (isAdmin() && notEscalatingToAdmin() && clientCannotWriteTrustedApprovalFields());
       allow delete: if isOwner(userId) || isAdmin();
     }
 
@@ -117,25 +160,120 @@ service cloud.firestore {
 
       match /{document=**} {
         allow read: if isOwner(userId) || isAdmin();
-        allow write: if isOwner(userId);
+        allow write: if false;
       }
     }
 
     // =====================================================================
     // SHARED TASKS  (tasks/{taskId})
-    // Signed-in users can read tasks (workers browse open tasks). Writes are
-    // restricted to the owner; ownerId cannot be reassigned.
+    // Signed-in users can read tasks (workers browse open tasks). Owners may
+    // edit only safe content fields; workflow/assignment/status fields are
+    // backend- or admin-controlled.
     // =====================================================================
+    function taskCreateAllowed() {
+      let hasData = request.resource.data.keys().hasAny(['data']);
+      let data = hasData ? request.resource.data.data : {};
+      return request.resource.data.ownerId == request.auth.uid
+        && isNonEmptyString(request.resource.data.title)
+        && (!('status' in request.resource.data) || request.resource.data.status == 'Open')
+        && !request.resource.data.keys().hasAny(['acceptedOfferId','acceptedWorkerId','acceptedWorkerName','assignedWorkerId','workerId','workerName','clientId','completedAt'])
+        && (!('kind' in request.resource.data) || request.resource.data.kind in ['client','open'])
+        && (!('taskId' in request.resource.data) || isString(request.resource.data.taskId))
+        && (!('category' in request.resource.data) || isString(request.resource.data.category))
+        && (!('description' in request.resource.data) || isString(request.resource.data.description))
+        && (!('budget' in request.resource.data) || isString(request.resource.data.budget))
+        && (!('location' in request.resource.data) || isString(request.resource.data.location))
+        && (!('deadline' in request.resource.data) || isString(request.resource.data.deadline))
+        && (!('workType' in request.resource.data) || isString(request.resource.data.workType))
+        && (!('createdAt' in request.resource.data) || request.resource.data.createdAt is int)
+        && (!('updatedAt' in request.resource.data) || request.resource.data.updatedAt is int)
+        && (!hasData || data is map)
+        && (!hasData || data.keys().hasOnly([
+          'title','description','category','budget','location','deadline','workType',
+          'due','price','where','mode','km','posted','info','action','client','docId','taskId','ownerId'
+        ]))
+        && (!hasData || !('taskId' in data) || isString(data.taskId))
+        && (!hasData || !('ownerId' in data) || data.ownerId == request.auth.uid)
+        && (!hasData || !('title' in data) || isString(data.title))
+        && (!hasData || !('description' in data) || isString(data.description))
+        && (!hasData || !('category' in data) || isString(data.category))
+        && (!hasData || !('budget' in data) || isString(data.budget))
+        && (!hasData || !('location' in data) || isString(data.location))
+        && (!hasData || !('deadline' in data) || isString(data.deadline))
+        && (!hasData || !('workType' in data) || isString(data.workType))
+        && (!hasData || !('due' in data) || isString(data.due))
+        && (!hasData || !('price' in data) || isString(data.price))
+        && (!hasData || !('where' in data) || isString(data.where))
+        && (!hasData || !('mode' in data) || isString(data.mode))
+        && (!hasData || !('km' in data) || isString(data.km))
+        && (!hasData || !('posted' in data) || isString(data.posted))
+        && (!hasData || !('info' in data) || isString(data.info))
+        && (!hasData || !('action' in data) || isString(data.action))
+        && (!hasData || !('client' in data) || isString(data.client))
+        && (!hasData || !('docId' in data) || isString(data.docId));
+    }
+
+    function taskOwnerDataUpdateAllowed() {
+      // Strict allowlist for nested task data keys that owners may CHANGE.
+      // Protected workflow/identity keys may remain untouched on legacy docs,
+      // but cannot be changed/added by owners.
+      let oldData = resource.data.get('data', {});
+      let newData = request.resource.data.data;
+      let changedDataKeys = newData.diff(oldData).affectedKeys();
+      return !request.resource.data.keys().hasAny(['data'])
+        || (newData is map
+          && changedDataKeys.hasOnly([
+            'title','description','category','budget','location','deadline','workType',
+            'due','price','where','mode','km','posted','info','action','client','docId'
+          ])
+          && (!('title' in newData) || isString(newData.title))
+          && (!('description' in newData) || isString(newData.description))
+          && (!('category' in newData) || isString(newData.category))
+          && (!('budget' in newData) || isString(newData.budget))
+          && (!('location' in newData) || isString(newData.location))
+          && (!('deadline' in newData) || isString(newData.deadline))
+          && (!('workType' in newData) || isString(newData.workType))
+          && (!('due' in newData) || isString(newData.due))
+          && (!('price' in newData) || isString(newData.price))
+          && (!('where' in newData) || isString(newData.where))
+          && (!('mode' in newData) || isString(newData.mode))
+          && (!('km' in newData) || isString(newData.km))
+          && (!('posted' in newData) || isString(newData.posted))
+          && (!('info' in newData) || isString(newData.info))
+          && (!('action' in newData) || isString(newData.action))
+          && (!('client' in newData) || isString(newData.client))
+          && (!('docId' in newData) || isString(newData.docId))
+        );
+    }
+
+    function taskOwnerUpdateAllowed() {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      return resource.data.ownerId == request.auth.uid
+        && request.resource.data.ownerId == resource.data.ownerId
+        && (!('taskId' in resource.data) || request.resource.data.taskId == resource.data.taskId)
+        && (!('kind' in resource.data) || request.resource.data.kind == resource.data.kind)
+        && (!('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt)
+        && (!('status' in request.resource.data) || request.resource.data.status == resource.data.status)
+        && (!request.resource.data.keys().hasAny(['acceptedOfferId','acceptedWorkerId','acceptedWorkerName','assignedWorkerId','workerId','workerName','clientId','completedAt']))
+        && changed.hasOnly(['title','description','category','budget','location','deadline','workType','info','action','updatedAt','data'])
+        && (!('title' in request.resource.data) || isString(request.resource.data.title))
+        && (!('description' in request.resource.data) || isString(request.resource.data.description))
+        && (!('category' in request.resource.data) || isString(request.resource.data.category))
+        && (!('budget' in request.resource.data) || isString(request.resource.data.budget))
+        && (!('location' in request.resource.data) || isString(request.resource.data.location))
+        && (!('deadline' in request.resource.data) || isString(request.resource.data.deadline))
+        && (!('workType' in request.resource.data) || isString(request.resource.data.workType))
+        && (!('info' in request.resource.data) || isString(request.resource.data.info))
+        && (!('action' in request.resource.data) || isString(request.resource.data.action))
+        && (!('updatedAt' in request.resource.data) || request.resource.data.updatedAt is int)
+        && taskOwnerDataUpdateAllowed();
+    }
+
     match /tasks/{taskId} {
       allow read: if isSignedIn();
-      allow create: if isSignedIn()
-                    && request.resource.data.ownerId == request.auth.uid
-                    && isNonEmptyString(request.resource.data.title);
-      allow update: if isAdmin() || (isSignedIn()
-                    && resource.data.ownerId == request.auth.uid
-                    && request.resource.data.ownerId == resource.data.ownerId);
-      allow delete: if isAdmin() || (isSignedIn()
-                    && resource.data.ownerId == request.auth.uid);
+      allow create: if isSignedIn() && taskCreateAllowed();
+      allow update: if isAdmin() || (isSignedIn() && taskOwnerUpdateAllowed());
+      allow delete: if isAdmin() || (isSignedIn() && resource.data.ownerId == request.auth.uid);
     }
 
     // =====================================================================
@@ -235,25 +373,36 @@ service cloud.firestore {
 
     // =====================================================================
     // OFFERS  (offers/{offerId})
-    // Admin may read for monitoring.
+    // Admin may read for monitoring. Direct client creation is blocked; use
+    // trusted callable submitOffer. Direct accept/reject is blocked; use
+    // trusted callable acceptOffer.
     // =====================================================================
+    function offerWorkerUpdateAllowed() {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      return resource.data.workerId == request.auth.uid
+        && (!('workerId' in resource.data) || request.resource.data.workerId == resource.data.workerId)
+        && (!('taskOwnerId' in resource.data) || request.resource.data.taskOwnerId == resource.data.taskOwnerId)
+        && (!('taskId' in resource.data) || request.resource.data.taskId == resource.data.taskId)
+        && (!('taskTitle' in resource.data) || request.resource.data.taskTitle == resource.data.taskTitle)
+        && (!('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt)
+        && (!('offerId' in resource.data) || request.resource.data.offerId == resource.data.offerId)
+        && (!('status' in request.resource.data) || request.resource.data.status == resource.data.status)
+        && resource.data.get('status', 'Pending') == 'Pending'
+        && changed.hasOnly(['price', 'message', 'updatedAt', 'workerName'])
+        && (!('price' in request.resource.data) || isString(request.resource.data.price))
+        && (!('message' in request.resource.data) || isString(request.resource.data.message))
+        && (!('workerName' in request.resource.data) || isString(request.resource.data.workerName))
+        && (!('updatedAt' in request.resource.data) || request.resource.data.updatedAt is int);
+    }
+
     match /offers/{offerId} {
       allow read: if isSignedIn()
                   && (resource.data.workerId == request.auth.uid
                       || resource.data.taskOwnerId == request.auth.uid) || isAdmin();
-      allow create: if isSignedIn()
-                    && request.resource.data.workerId == request.auth.uid
-                    && request.resource.data.taskOwnerId != request.auth.uid
-                    && isNonEmptyString(request.resource.data.taskTitle)
-                    && isNonEmptyString(request.resource.data.taskOwnerId)
-                    && (!('status' in request.resource.data) || request.resource.data.status == 'Pending');
-      // Direct client acceptance/rejection is blocked; use trusted callable acceptOffer.
-      allow update: if isSignedIn()
-                    && resource.data.workerId == request.auth.uid
-                    && request.resource.data.workerId == resource.data.workerId
-                    && request.resource.data.taskOwnerId == resource.data.taskOwnerId
-                    && request.resource.data.taskTitle == resource.data.taskTitle
-                    && (!('status' in request.resource.data) || request.resource.data.status == resource.data.status);
+      // Direct client offer creation is blocked; use trusted callable submitOffer.
+      allow create: if false;
+      // Worker may edit only safe fields on their own pending offer; no status/identity changes.
+      allow update: if isSignedIn() && offerWorkerUpdateAllowed();
       allow delete: if isAdmin() || (isSignedIn()
                     && (resource.data.workerId == request.auth.uid
                         || resource.data.taskOwnerId == request.auth.uid));
@@ -273,7 +422,8 @@ service cloud.firestore {
     // =====================================================================
     match /admin_logs/{logId} {
       allow read: if isAdmin();
-      allow create: if isAdmin();
+      // Server-controlled (Admin SDK / Cloud Functions) only.
+      allow create: if false;
       allow update, delete: if false;
     }
 

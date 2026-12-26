@@ -1,4 +1,5 @@
 ﻿import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 import '../auth/session.dart';
@@ -19,16 +20,22 @@ class AdminService {
   String get _adminEmail => FirebaseAuth.instance.currentUser?.email ?? UserSession.email;
 
   Future<void> _log(String action, {String? targetType, String? targetId, Map<String, Object?>? meta}) async {
-    await _db.collection('admin_logs').add({
-      'action': action,
-      'targetType': targetType,
-      'targetId': targetId,
-      'meta': meta ?? <String, Object?>{},
-      'adminUid': _adminUid,
-      'adminEmail': _adminEmail,
-      'createdAt': FieldValue.serverTimestamp(),
-      'createdAtMs': DateTime.now().millisecondsSinceEpoch,
-    });
+    // Admin audit logs are server-controlled (Cloud Functions/Admin SDK). Client writes are blocked by rules.
+    // Keep this as a no-op/best-effort placeholder to avoid breaking admin UI flows.
+    try {
+      await _db.collection('admin_logs').add({
+        'action': action,
+        'targetType': targetType,
+        'targetId': targetId,
+        'meta': meta ?? <String, Object?>{},
+        'adminUid': _adminUid,
+        'adminEmail': _adminEmail,
+        'createdAt': FieldValue.serverTimestamp(),
+        'createdAtMs': DateTime.now().millisecondsSinceEpoch,
+      });
+    } catch (_) {
+      // Intentionally ignored: trusted server-side callables write audit records.
+    }
   }
 
   Future<Map<String, int>> getStats() async {
@@ -108,12 +115,25 @@ class AdminService {
 
   Future<void> setVerificationStatus({required String userId, required String status}) async {
     _guard();
-    await _db.collection('users').doc(userId).set({
-      'verificationStatus': status,
-      'verifiedAt': status == 'verified' ? FieldValue.serverTimestamp() : null,
-      'updatedAt': DateTime.now().millisecondsSinceEpoch,
-    }, SetOptions(merge: true));
-    await _log('set_verification', targetType: 'user', targetId: userId, meta: {'status': status});
+    final action = switch (status) {
+      'verified' => 'approve',
+      'rejected' => 'reject',
+      _ => 'reset',
+    };
+    final callable = FirebaseFunctions.instance.httpsCallable('setWorkerApproval');
+    await callable.call(<String, dynamic>{
+      'targetUserId': userId,
+      'action': action,
+      'reason': action == 'reset'
+          ? 'Admin reset from admin dashboard'
+          : 'Admin decision from admin dashboard',
+    });
+  }
+
+  Future<void> reconcileWorkerApproval({required String userId}) async {
+    _guard();
+    final callable = FirebaseFunctions.instance.httpsCallable('reconcileWorkerApproval');
+    await callable.call(<String, dynamic>{'targetUserId': userId});
   }
 
   Future<void> setAccountStatus({required String userId, required String status}) async {

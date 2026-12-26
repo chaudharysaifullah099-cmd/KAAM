@@ -49,6 +49,10 @@ abstract class DatabaseService {
 
   Future<void> addOffer(Map<String, String> offer);
 
+  Future<Map<String, dynamic>> submitOffer(Map<String, String> offer);
+
+  Future<Map<String, dynamic>> requestWorkerVerification();
+
   Future<List<Map<String, String>>> getOffersForTask(String taskTitle);
 
   Future<Map<String, dynamic>> acceptOfferTransaction(String offerId);
@@ -139,6 +143,14 @@ class NoOpDatabaseService implements DatabaseService {
 
   @override
   Future<void> addOffer(Map<String, String> offer) async {}
+
+  @override
+  Future<Map<String, dynamic>> submitOffer(Map<String, String> offer) async =>
+      const {'ok': false, 'message': 'Not implemented'};
+
+  @override
+  Future<Map<String, dynamic>> requestWorkerVerification() async =>
+      const {'ok': false, 'message': 'Not implemented'};
 
   @override
   Future<List<Map<String, String>>> getOffersForTask(String taskTitle) async => [];

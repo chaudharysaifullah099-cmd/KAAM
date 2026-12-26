@@ -11,14 +11,112 @@ const admin = require('firebase-admin');
 admin.initializeApp();
 const db = admin.firestore();
 
+function maybeThrowTestFailPoint(name) {
+  // Test-only seam. Never active in production deployments.
+  const isEmulator = process.env.FUNCTIONS_EMULATOR === 'true';
+  if (!isEmulator) return;
+  const fp = String(process.env.KAAM_TEST_FAIL_POINT || '').trim();
+  if (fp && fp === name) {
+    throw new Error(`TEST_FAIL_POINT:${name}`);
+  }
+}
+
+function envInt(name, fallback) {
+  const n = Number(process.env[name]);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : fallback;
+}
+const RATE_LIMITS = Object.freeze({
+  acceptOffer: { max: envInt('KAAM_RL_ACCEPT_OFFER_MAX', 20), windowMs: envInt('KAAM_RL_ACCEPT_OFFER_WINDOW_MS', 60_000) },
+  submitOffer: { max: envInt('KAAM_RL_SUBMIT_OFFER_MAX', 60), windowMs: envInt('KAAM_RL_SUBMIT_OFFER_WINDOW_MS', 60_000) },
+  requestWorkerVerification: { max: envInt('KAAM_RL_REQUEST_VERIFICATION_MAX', 5), windowMs: envInt('KAAM_RL_REQUEST_VERIFICATION_WINDOW_MS', 10 * 60_000) },
+  setWorkerApproval: { max: envInt('KAAM_RL_SET_APPROVAL_MAX', 60), windowMs: envInt('KAAM_RL_SET_APPROVAL_WINDOW_MS', 60_000) },
+  reconcileWorkerApproval: { max: envInt('KAAM_RL_RECONCILE_MAX', 60), windowMs: envInt('KAAM_RL_RECONCILE_WINDOW_MS', 60_000) },
+  submitReview: { max: envInt('KAAM_RL_SUBMIT_REVIEW_MAX', 20), windowMs: envInt('KAAM_RL_SUBMIT_REVIEW_WINDOW_MS', 60_000) },
+});
+
+async function enforceRateLimit(uid, action) {
+  const cfg = RATE_LIMITS[action];
+  if (!cfg) return;
+  const now = Date.now();
+  const windowStart = Math.floor(now / cfg.windowMs) * cfg.windowMs;
+  const ref = db.collection('rate_limits').doc(`${uid}_${action}_${windowStart}`);
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const count = snap.exists ? Number((snap.data() || {}).count || 0) : 0;
+    if (count >= cfg.max) {
+      throw new HttpsError('resource-exhausted', `Rate limit exceeded for ${action}. Please try again later.`);
+    }
+    tx.set(ref, {
+      uid,
+      action,
+      windowStart,
+      windowMs: cfg.windowMs,
+      count: count + 1,
+      updatedAt: now,
+      expiresAt: windowStart + (cfg.windowMs * 2),
+    }, { merge: true });
+  });
+}
+
 function requireAuth(request) {
   const uid = request.auth && request.auth.uid;
   if (!uid) throw new HttpsError('unauthenticated', 'Authentication required.');
   return uid;
 }
 
+function asTrimmedString(value, max = 500) {
+  if (typeof value !== 'string') return '';
+  const trimmed = value.trim();
+  return trimmed.length > max ? trimmed.slice(0, max) : trimmed;
+}
+
+function parseAmount(value) {
+  const raw = typeof value === 'number' ? String(value) : String(value || '');
+  const cleaned = raw.replace(/,/g, '').trim();
+  if (!/^\d+(\.\d{1,2})?$/.test(cleaned)) return null;
+  const num = Number(cleaned);
+  if (!Number.isFinite(num) || num <= 0 || num > 100000000) return null;
+  return { num, normalized: cleaned };
+}
+
+function isTaskOpenStatus(status) {
+  const s = String(status || 'Open').trim().toLowerCase();
+  return s === 'open';
+}
+
+async function getTrustedUserRole(uid) {
+  const snap = await db.collection('users').doc(uid).get();
+  if (!snap.exists) return { exists: false, role: '', data: {} };
+  const data = snap.data() || {};
+  return { exists: true, role: String(data.role || '').trim().toLowerCase(), data };
+}
+
+function assertCanSubmitOfferRole(roleInfo, authToken) {
+  // Trusted role source: Firestore users/{uid}.role. Phase 2.9 closes the
+  // missing-role compatibility bypass: only explicit worker role is accepted.
+  // Admin custom-claim holders are not treated as workers for marketplace actions.
+  if (authToken && authToken.admin === true) {
+    throw new HttpsError('permission-denied', 'Admin accounts cannot submit worker offers.');
+  }
+  const role = roleInfo.role;
+  if (role !== 'worker') {
+    throw new HttpsError(
+      'permission-denied',
+      'Only verified worker accounts can submit offers. Please select/confirm a worker account role.',
+    );
+  }
+  if (!roleInfo.exists) {
+    throw new HttpsError('failed-precondition', 'User profile not found.');
+  }
+}
+
+function deterministicOfferId(taskId, workerId) {
+  return `offer_${taskId}_${workerId}`;
+}
+
 exports.acceptOffer = onCall(async (request) => {
   const uid = requireAuth(request);
+  await enforceRateLimit(uid, 'acceptOffer');
   const offerId = String((request.data && request.data.offerId) || '').trim();
   if (!offerId) throw new HttpsError('invalid-argument', 'offerId is required.');
 
@@ -60,15 +158,6 @@ exports.acceptOffer = onCall(async (request) => {
   taskRefs = taskRefs.filter((r) => { if (seen.has(r.path)) return false; seen.add(r.path); return true; });
   if (taskRefs.length === 0) throw new HttpsError('not-found', 'Task not found.');
 
-  // Discover competing offer refs (pre-read only; revalidated in tx).
-  const offersByOwner = await db.collection('offers').where('taskOwnerId', '==', uid).get();
-  const competingRefs = offersByOwner.docs
-    .filter((d) => {
-      const data = d.data() || {};
-      return taskId ? String(data.taskId || '') === taskId : String(data.taskTitle || '') === taskTitle;
-    })
-    .map((d) => d.ref);
-
   const result = await db.runTransaction(async (tx) => {
     // ---- READS (all before any write) ----
     const freshOfferSnap = await tx.get(offerRef);
@@ -105,11 +194,13 @@ exports.acceptOffer = onCall(async (request) => {
     const existingJob = await tx.get(jobRef);
     if (existingJob.exists) throw new HttpsError('already-exists', 'A job has already been created for this task.');
 
-    const competingSnaps = [];
-    for (const ref of competingRefs) {
-      if (ref.path === offerRef.path) continue;
-      competingSnaps.push(await tx.get(ref));
-    }
+    // Transactional competing-offer discovery: avoids TOCTOU where a new offer is
+    // created after a pre-transaction query but before the transaction writes.
+    const competingQuery = resolvedTaskId
+      ? db.collection('offers').where('taskOwnerId', '==', uid).where('taskId', '==', resolvedTaskId)
+      : db.collection('offers').where('taskOwnerId', '==', uid).where('taskTitle', '==', freshTaskTitle);
+    const competingSnap = await tx.get(competingQuery);
+    const competingSnaps = competingSnap.docs.filter((d) => d.ref.path !== offerRef.path);
 
     // ---- WRITES (after all reads) ----
     const now = Date.now();
@@ -120,7 +211,7 @@ exports.acceptOffer = onCall(async (request) => {
       if (!snap.exists) continue;
       const fd = snap.data() || {};
       // Safety: only reject offers for same owner+task relationship and still pending.
-      const sameTask = freshTaskId ? String(fd.taskId || '') === freshTaskId : String(fd.taskTitle || '') === freshTaskTitle;
+      const sameTask = resolvedTaskId ? String(fd.taskId || '') === resolvedTaskId : String(fd.taskTitle || '') === freshTaskTitle;
       if (String(fd.taskOwnerId || '') === uid && sameTask && String(fd.status || 'Pending') === 'Pending') {
         tx.update(snap.ref, { status: 'Rejected', rejectedAt: now, updatedAt: now });
       }
@@ -171,8 +262,611 @@ exports.acceptOffer = onCall(async (request) => {
   return result;
 });
 
+exports.submitOffer = onCall(async (request) => {
+  const uid = requireAuth(request);
+  await enforceRateLimit(uid, 'submitOffer');
+  const data = request.data || {};
+
+  const taskId = asTrimmedString(data.taskId, 120);
+  const workerName = asTrimmedString(data.workerName, 80) || 'Worker';
+  const message = asTrimmedString(data.message, 1000);
+  const amount = parseAmount(data.price ?? data.amount);
+
+  if (!taskId) throw new HttpsError('invalid-argument', 'taskId is required.');
+  if (!amount) throw new HttpsError('invalid-argument', 'A valid offer amount is required.');
+  if (!message || message.length < 10) {
+    throw new HttpsError('invalid-argument', 'Offer message must be at least 10 characters.');
+  }
+
+  // Trusted role + admin-approval validation.
+  const roleInfo = await getTrustedUserRole(uid);
+  assertApprovedWorkerForOffer(roleInfo, request.auth && request.auth.token, roleInfo.data);
+
+  // Read task (authoritative). Prefer canonical task doc; fall back to _open.
+  let taskSnap = await db.collection('tasks').doc(taskId).get();
+  let taskData = taskSnap.exists ? (taskSnap.data() || {}) : null;
+  if (!taskSnap.exists || String(taskData?.kind || '') === 'open') {
+    // Try to find canonical client task by taskId field.
+    const byField = await db.collection('tasks').where('taskId', '==', taskId).where('kind', '==', 'client').limit(1).get();
+    if (!byField.empty) {
+      taskSnap = byField.docs[0];
+      taskData = taskSnap.data() || {};
+    } else if (!taskSnap.exists) {
+      // try open doc to recover owner/title but require canonical data later
+      const openSnap = await db.collection('tasks').doc(`${taskId}_open`).get();
+      if (openSnap.exists) {
+        taskSnap = openSnap;
+        taskData = openSnap.data() || {};
+      }
+    }
+  }
+  if (!taskSnap.exists || !taskData) throw new HttpsError('not-found', 'Task not found.');
+
+  const taskOwnerId = String(taskData.ownerId || '');
+  const taskTitle = asTrimmedString(String(taskData.title || (taskData.data && taskData.data.title) || ''), 200);
+  const taskStatus = String(taskData.status || (taskData.data && taskData.data.status) || 'Open');
+
+  if (!taskOwnerId) throw new HttpsError('failed-precondition', 'Task owner is missing.');
+  if (!taskTitle) throw new HttpsError('failed-precondition', 'Task title is missing.');
+  if (taskOwnerId === uid) throw new HttpsError('permission-denied', 'You cannot submit an offer on your own task.');
+  if (!isTaskOpenStatus(taskStatus)) throw new HttpsError('failed-precondition', 'This task is not open for offers.');
+  // Guard against already-assigned tasks.
+  if (String(taskData.acceptedWorkerId || '') || String(taskData.acceptedOfferId || '') || String(taskData.assignedWorkerId || '')) {
+    throw new HttpsError('failed-precondition', 'This task is already assigned.');
+  }
+
+  const offerId = deterministicOfferId(taskId, uid);
+  const offerRef = db.collection('offers').doc(offerId);
+
+  const result = await db.runTransaction(async (tx) => {
+    // Re-read task and offer inside transaction for consistency.
+    const freshTaskSnap = await tx.get(db.collection('tasks').doc(taskId));
+    let freshTask = freshTaskSnap.exists ? (freshTaskSnap.data() || {}) : null;
+    let freshTaskRefSnap = freshTaskSnap;
+    if (!freshTaskSnap.exists || String(freshTask?.kind || '') === 'open') {
+      // Use the discovered task ref from pre-read when canonical doc id differs.
+      const altRef = db.collection('tasks').doc(taskSnap.id);
+      const altSnap = await tx.get(altRef);
+      if (altSnap.exists) {
+        freshTaskRefSnap = altSnap;
+        freshTask = altSnap.data() || {};
+      }
+    }
+    if (!freshTaskRefSnap.exists || !freshTask) {
+      throw new HttpsError('not-found', 'Task not found.');
+    }
+
+    const freshOwnerId = String(freshTask.ownerId || '');
+    const freshTitle = asTrimmedString(String(freshTask.title || (freshTask.data && freshTask.data.title) || ''), 200);
+    const freshStatus = String(freshTask.status || (freshTask.data && freshTask.data.status) || 'Open');
+    if (!freshOwnerId) throw new HttpsError('failed-precondition', 'Task owner is missing.');
+    if (freshOwnerId === uid) throw new HttpsError('permission-denied', 'You cannot submit an offer on your own task.');
+    if (!isTaskOpenStatus(freshStatus)) throw new HttpsError('failed-precondition', 'This task is not open for offers.');
+    if (String(freshTask.acceptedWorkerId || '') || String(freshTask.acceptedOfferId || '') || String(freshTask.assignedWorkerId || '')) {
+      throw new HttpsError('failed-precondition', 'This task is already assigned.');
+    }
+
+    const existing = await tx.get(offerRef);
+    if (existing.exists) {
+      const existingData = existing.data() || {};
+      const existingStatus = String(existingData.status || 'Pending').toLowerCase();
+      // Idempotent-safe: if same worker already has an active/pending/accepted offer, reject duplicate.
+      if (existingStatus === 'pending' || existingStatus === 'accepted') {
+        throw new HttpsError('already-exists', 'You have already submitted an offer for this task.');
+      }
+      // If previously rejected/cancelled, allow a new submission by replacing with a pending offer.
+      // Preserve deterministic ID and protect identity fields.
+    }
+
+    const now = Date.now();
+    const offerDoc = {
+      offerId,
+      taskId,
+      taskTitle: freshTitle || taskTitle,
+      taskOwnerId: freshOwnerId,
+      workerId: uid,
+      workerName,
+      price: amount.normalized,
+      message,
+      status: 'Pending',
+      createdAt: existing.exists ? (existing.data().createdAt || now) : now,
+      updatedAt: now,
+      // server-owned metadata
+      submittedBy: uid,
+    };
+    tx.set(offerRef, offerDoc, { merge: false });
+
+    return {
+      ok: true,
+      offerId,
+      taskId,
+      taskTitle: offerDoc.taskTitle,
+      taskOwnerId: freshOwnerId,
+      workerId: uid,
+      status: 'Pending',
+    };
+  });
+
+  return result;
+});
+
+function isAdminToken(authToken) {
+  return !!(authToken && authToken.admin === true);
+}
+
+function normalizeApprovalStatus(value) {
+  const s = String(value || '').trim().toLowerCase();
+  if (['approved', 'rejected', 'pending', 'not_requested', 'unverified'].includes(s)) return s;
+  return '';
+}
+
+async function getUserDoc(uid) {
+  const snap = await db.collection('users').doc(uid).get();
+  return { snap, data: snap.exists ? (snap.data() || {}) : null };
+}
+
+function assertApprovedWorkerForOffer(roleInfo, authToken, userData) {
+  if (isAdminToken(authToken)) {
+    throw new HttpsError('permission-denied', 'Admin accounts cannot submit worker offers.');
+  }
+  const role = roleInfo.role;
+  if (role !== 'worker') {
+    throw new HttpsError('permission-denied', 'Only approved worker accounts can submit offers.');
+  }
+  if (!roleInfo.exists) {
+    throw new HttpsError('failed-precondition', 'User profile not found.');
+  }
+  const claimApproved = authToken && authToken.workerApproved === true;
+  const trustedDocStatus = String((userData && userData.workerApprovalStatus) || '').trim().toLowerCase();
+  const trustedDocApproved = trustedDocStatus === 'approved';
+  const reconcileRequired = userData && userData.workerApprovalReconcileRequired === true;
+
+  // Authorization invariant (fail closed): explicit Firestore approved state is required.
+  // Custom claim alone NEVER grants access when Firestore is pending/missing/rejected/inconsistent.
+  if (trustedDocStatus === 'rejected' || trustedDocStatus === 'pending' || trustedDocStatus === 'not_requested' || trustedDocStatus === '' || !trustedDocApproved) {
+    throw new HttpsError('permission-denied', 'Worker account is not approved by admin.');
+  }
+  // Reconciliation-required is a mandatory deny barrier until admin/server reconciliation confirms consistency.
+  if (reconcileRequired) {
+    throw new HttpsError('permission-denied', 'Worker approval state requires reconciliation. Contact admin.');
+  }
+  // Claim/Firestore mismatch must be denied (missing/false claim cannot grant privileges).
+  if (!claimApproved) {
+    throw new HttpsError('permission-denied', 'Worker approval state is inconsistent. Please sign in again or contact admin.');
+  }
+  return { claimApproved, trustedDocApproved };
+}
+
+function approvalActionToStatus(action) {
+  switch (action) {
+    case 'approve': return 'approved';
+    case 'reject': return 'rejected';
+    case 'reset': return 'not_requested';
+    default: return '';
+  }
+}
+
+function isIdempotentApprovalNoop(currentStatus, action) {
+  const cur = String(currentStatus || '').trim().toLowerCase() || 'not_requested';
+  if (action === 'approve' && cur === 'approved') return true;
+  if (action === 'reject' && cur === 'rejected') return true;
+  if (action === 'reset' && (cur === 'not_requested' || cur === '')) return true;
+  return false;
+}
+
+async function recordApprovalError(meta) {
+  const now = Date.now();
+  const id = `worker_approval_error_${String(meta.targetUserId || 'unknown')}_${now}`;
+  await db.collection('admin_logs').doc(id).set({
+    action: 'worker_approval_error',
+    targetType: 'user',
+    targetId: meta.targetUserId || null,
+    actorUid: meta.actorUid || null,
+    actorRole: 'admin',
+    createdAtMs: now,
+    meta: {
+      ...meta,
+      visibleToAdmin: true,
+      requiresReconciliation: true,
+    },
+  }, { merge: false });
+}
+
+async function notifyUserVerificationStatus({ targetUserId, senderId, status, reason, eventType, title }) {
+  const now = Date.now();
+  const notificationId = `worker_approval_${targetUserId}_${status}`;
+  await db.collection('notifications').doc(targetUserId).collection('items').doc(notificationId).set({
+    data: {
+      type: 'verification',
+      title,
+      time: 'Just now',
+      status,
+      ...(reason ? { reason } : {}),
+    },
+    audience: 'worker',
+    senderId,
+    recipientId: targetUserId,
+    eventType,
+    eventKey: notificationId,
+    createdAt: now,
+    updatedAt: now,
+  }, { merge: true });
+}
+
+exports.requestWorkerVerification = onCall(async (request) => {
+  const uid = requireAuth(request);
+  await enforceRateLimit(uid, 'requestWorkerVerification');
+  if (isAdminToken(request.auth && request.auth.token)) {
+    throw new HttpsError('permission-denied', 'Admin accounts cannot request worker verification.');
+  }
+  const roleInfo = await getTrustedUserRole(uid);
+  if (!roleInfo.exists) throw new HttpsError('failed-precondition', 'User profile not found.');
+  if (roleInfo.role !== 'worker') {
+    throw new HttpsError('permission-denied', 'Only worker accounts can request worker verification.');
+  }
+  const now = Date.now();
+  const userRef = db.collection('users').doc(uid);
+  const result = await db.runTransaction(async (tx) => {
+    const snap = await tx.get(userRef);
+    if (!snap.exists) throw new HttpsError('failed-precondition', 'User profile not found.');
+    const data = snap.data() || {};
+    const role = String(data.role || '').trim().toLowerCase();
+    if (role !== 'worker') throw new HttpsError('permission-denied', 'Only worker accounts can request worker verification.');
+    const current = String(data.workerApprovalStatus || '').trim().toLowerCase() || 'not_requested';
+    if (current === 'approved') {
+      return { ok: true, status: 'approved', message: 'Worker account is already approved.' };
+    }
+    if (current === 'pending') {
+      return { ok: true, status: 'pending', message: 'Worker verification request is already pending.' };
+    }
+    // Reapplication after rejection is explicitly allowed; worker remains unprivileged until admin approval.
+    tx.set(userRef, {
+      workerApprovalStatus: 'pending',
+      workerApprovalRequestedAt: now,
+      workerApprovalUpdatedAt: now,
+      verificationStatus: 'pending',
+      updatedAt: now,
+    }, { merge: true });
+    tx.set(db.collection('admin_logs').doc(`worker_request_${uid}_${now}`), {
+      action: 'worker_verification_requested',
+      targetType: 'user',
+      targetId: uid,
+      actorUid: uid,
+      actorRole: 'worker',
+      createdAtMs: now,
+      meta: { previousStatus: current, newStatus: 'pending' },
+    }, { merge: false });
+    return { ok: true, status: 'pending', message: 'Worker verification request submitted for admin review.' };
+  });
+  return result;
+});
+
+exports.setWorkerApproval = onCall(async (request) => {
+  const adminUid = requireAuth(request);
+  await enforceRateLimit(adminUid, 'setWorkerApproval');
+  const token = request.auth && request.auth.token ? request.auth.token : {};
+  if (!isAdminToken(token)) {
+    throw new HttpsError('permission-denied', 'Admin access required.');
+  }
+
+  const data = request.data || {};
+  const targetUserId = asTrimmedString(data.targetUserId, 128);
+  const action = asTrimmedString(data.action, 20).toLowerCase();
+  const reason = asTrimmedString(data.reason, 500);
+
+  if (!targetUserId) throw new HttpsError('invalid-argument', 'targetUserId is required.');
+  if (!['approve', 'reject', 'reset'].includes(action)) {
+    throw new HttpsError('invalid-argument', 'action must be approve, reject, or reset.');
+  }
+  if (targetUserId === adminUid) {
+    throw new HttpsError('failed-precondition', 'You cannot review your own account.');
+  }
+
+  const targetRef = db.collection('users').doc(targetUserId);
+  const targetSnap = await targetRef.get();
+  if (!targetSnap.exists) throw new HttpsError('not-found', 'Target user not found.');
+  const target = targetSnap.data() || {};
+  const targetRole = String(target.role || '').trim().toLowerCase();
+  if (targetRole !== 'worker') {
+    throw new HttpsError('failed-precondition', 'Target user is not a worker applicant/account.');
+  }
+
+  const currentStatus = String(target.workerApprovalStatus || '').trim().toLowerCase() || 'not_requested';
+  const newStatus = approvalActionToStatus(action);
+  if (!newStatus) throw new HttpsError('invalid-argument', 'Unsupported approval action.');
+  const approved = action === 'approve';
+  const shouldHaveWorkerClaim = approved === true;
+
+  const currentReconcileRequired = target.workerApprovalReconcileRequired === true;
+  if (isIdempotentApprovalNoop(currentStatus, action) && !currentReconcileRequired) {
+    // Idempotent no-op: do not create duplicate audit records.
+    return { ok: true, targetUserId, status: newStatus, workerApproved: approved, idempotent: true };
+  }
+
+  // Explicit state-machine policy:
+  // - approve/reject allowed from pending, not_requested, rejected (admin override recorded), approved->rejected allowed via reject.
+  // - reset allowed from approved/pending/rejected/not_requested to revoke privileges to not_requested.
+  // - no transition to approved from self/client flows (callable is admin-only).
+  // - reapplication after rejection is handled by requestWorkerVerification (rejected -> pending).
+  const allowed = (
+    (action === 'approve' && ['pending', 'not_requested', 'rejected'].includes(currentStatus)) ||
+    (action === 'reject' && ['pending', 'approved', 'not_requested'].includes(currentStatus)) ||
+    (action === 'reset' && ['approved', 'pending', 'rejected', 'not_requested'].includes(currentStatus))
+  );
+  if (!allowed) {
+    throw new HttpsError('failed-precondition', `Invalid approval transition: ${currentStatus} -> ${newStatus}.`);
+  }
+
+  const now = Date.now();
+  const userRecord = await admin.auth().getUser(targetUserId);
+  const existingClaims = userRecord.customClaims || {};
+  if (existingClaims.admin === true) {
+    throw new HttpsError('failed-precondition', 'Admin account cannot be modified as worker applicant.');
+  }
+
+  // Sequence chosen for fail-closed safety (Auth and Firestore are NOT atomic):
+  // 1) Transaction: persist intended Firestore state + audit AND set workerApprovalReconcileRequired=true (deny barrier).
+  // 2) Update Auth custom claim to match intended state.
+  // 3) Verify claim + Firestore state, then clear reconcile barrier only if still consistent.
+  // If any step fails, keep reconcileRequired=true so privileged access remains denied.
+  const opId = `worker_approval_op_${targetUserId}_${now}_${Math.random().toString(36).slice(2, 10)}`;
+  const logId = `worker_approval_${targetUserId}_${action}_${currentStatus}_${newStatus}_${now}`;
+  let firestoreCommitted = false;
+  try {
+    await db.runTransaction(async (tx) => {
+      const freshSnap = await tx.get(targetRef);
+      if (!freshSnap.exists) throw new HttpsError('not-found', 'Target user not found.');
+      const fresh = freshSnap.data() || {};
+      const freshRole = String(fresh.role || '').trim().toLowerCase();
+      if (freshRole !== 'worker') {
+        throw new HttpsError('failed-precondition', 'Target user is not a worker applicant/account.');
+      }
+      const freshStatus = String(fresh.workerApprovalStatus || '').trim().toLowerCase() || 'not_requested';
+      if (freshStatus !== currentStatus) {
+        // State changed concurrently; require retry to keep transition explicit/idempotent.
+        throw new HttpsError('aborted', `Approval state changed (${freshStatus}). Retry.`);
+      }
+      const freshOp = String(fresh.workerApprovalOpId || '');
+      const freshReconcile = fresh.workerApprovalReconcileRequired === true;
+      // If another operation is already in reconciliation-required state, allow explicit admin retry/reconcile
+      // by taking ownership with a new opId; stale operations cannot clear the barrier because clear step checks opId.
+
+      tx.set(targetRef, {
+        workerApprovalStatus: newStatus,
+        verificationStatus: newStatus, // UI compatibility
+        workerApproved: shouldHaveWorkerClaim,
+        workerApprovalUpdatedAt: now,
+        workerApprovalReviewedAt: now,
+        workerApprovalReviewedBy: adminUid,
+        workerApprovalReason: reason || null,
+        workerApprovalReconcileRequired: true, // mandatory deny barrier until claim+state verified
+        workerApprovalOpId: opId,
+        ...(approved ? { workerApprovedAt: now, workerRejectedAt: null } : {}),
+        ...(action === 'reject' ? { workerRejectedAt: now } : {}),
+        ...(action === 'reset' ? { workerRejectedAt: null } : {}),
+        updatedAt: now,
+      }, { merge: true });
+
+      tx.set(db.collection('admin_logs').doc(logId), {
+        action: action === 'approve' ? 'worker_approved' : (action === 'reject' ? 'worker_rejected' : 'worker_approval_reset'),
+        targetType: 'user',
+        targetId: targetUserId,
+        actorUid: adminUid,
+        actorRole: 'admin',
+        createdAtMs: now,
+        meta: {
+          previousStatus: currentStatus,
+          newStatus,
+          reason: reason || null,
+          claimWorkerApproved: shouldHaveWorkerClaim,
+          transition: `${currentStatus}->${newStatus}`,
+          opId,
+          reconcileRequired: true,
+        },
+      }, { merge: false });
+    });
+    firestoreCommitted = true;
+
+    const nextClaims = { ...existingClaims, workerApproved: shouldHaveWorkerClaim };
+    if (existingClaims.admin === true) nextClaims.admin = true; // preserve (should not happen due to guard)
+    maybeThrowTestFailPoint('before_claim_update');
+    await admin.auth().setCustomUserClaims(targetUserId, nextClaims);
+
+    // Verify resulting state before clearing deny barrier.
+    const verifiedUser = await admin.auth().getUser(targetUserId);
+    const verifiedClaims = verifiedUser.customClaims || {};
+    const claimMatches = verifiedClaims.workerApproved === shouldHaveWorkerClaim;
+    if (!claimMatches) {
+      throw new Error('Post-claim verification failed: workerApproved claim mismatch.');
+    }
+    maybeThrowTestFailPoint('after_claim_before_clear');
+    await db.runTransaction(async (tx) => {
+      const snap = await tx.get(targetRef);
+      if (!snap.exists) throw new HttpsError('not-found', 'Target user not found.');
+      const cur = snap.data() || {};
+      const curStatus = String(cur.workerApprovalStatus || '').trim().toLowerCase() || 'not_requested';
+      const curOp = String(cur.workerApprovalOpId || '');
+      if (curOp !== opId) {
+        throw new HttpsError('aborted', 'Worker approval state changed by another operation; reconciliation required.');
+      }
+      if (curStatus !== newStatus) {
+        throw new HttpsError('aborted', 'Worker approval status changed before barrier clear; reconciliation required.');
+      }
+      tx.set(targetRef, {
+        workerApprovalReconcileRequired: false,
+        workerApprovalUpdatedAt: Date.now(),
+        updatedAt: Date.now(),
+      }, { merge: true });
+    });
+  } catch (e) {
+    if (firestoreCommitted) {
+      // Keep deny barrier enabled. Do NOT clear reconcileRequired on any failure.
+      try {
+        await recordApprovalError({
+          targetUserId,
+          actorUid: adminUid,
+          action,
+          previousStatus: currentStatus,
+          intendedStatus: newStatus,
+          firestoreCommitted: true,
+          claimUpdateOrVerificationFailed: true,
+          reconcileRequired: true,
+          opId,
+          originalError: String(e && e.message ? e.message : e),
+        });
+      } catch (_) {
+        // Best effort only.
+      }
+      try {
+        await db.collection('users').doc(targetUserId).set({
+          workerApprovalReconcileRequired: true,
+          workerApprovalUpdatedAt: Date.now(),
+          workerApprovalOpId: opId,
+          updatedAt: Date.now(),
+        }, { merge: true });
+      } catch (_) {
+        // Best effort; barrier may already be true.
+      }
+      throw new HttpsError('aborted', 'Approval update incomplete; reconciliation required. Worker access remains denied until reconciled.');
+    }
+    throw e;
+  }
+
+  const title = action === 'approve'
+    ? 'Your worker account was approved'
+    : (action === 'reject' ? 'Your worker verification was rejected' : 'Your worker verification status was reset');
+  const eventType = action === 'approve'
+    ? 'worker.approved'
+    : (action === 'reject' ? 'worker.rejected' : 'worker.reset');
+  try {
+    await notifyUserVerificationStatus({
+      targetUserId,
+      senderId: adminUid,
+      status: newStatus,
+      reason,
+      eventType,
+      title,
+    });
+  } catch (_) {
+    // Notification failure does not grant privileges; audit already recorded.
+  }
+
+  return { ok: true, targetUserId, status: newStatus, workerApproved: shouldHaveWorkerClaim, previousStatus: currentStatus, idempotent: false };
+});
+
+exports.reconcileWorkerApproval = onCall(async (request) => {
+  const adminUid = requireAuth(request);
+  await enforceRateLimit(adminUid, 'reconcileWorkerApproval');
+  const token = request.auth && request.auth.token ? request.auth.token : {};
+  if (!isAdminToken(token)) {
+    throw new HttpsError('permission-denied', 'Admin access required.');
+  }
+  const data = request.data || {};
+  const targetUserId = asTrimmedString(data.targetUserId, 128);
+  if (!targetUserId) throw new HttpsError('invalid-argument', 'targetUserId is required.');
+  if (targetUserId === adminUid) {
+    throw new HttpsError('failed-precondition', 'You cannot reconcile your own account.');
+  }
+
+  const targetRef = db.collection('users').doc(targetUserId);
+  const targetSnap = await targetRef.get();
+  if (!targetSnap.exists) throw new HttpsError('not-found', 'Target user not found.');
+  const target = targetSnap.data() || {};
+  const role = String(target.role || '').trim().toLowerCase();
+  if (role !== 'worker') throw new HttpsError('failed-precondition', 'Target user is not a worker applicant/account.');
+
+  const status = String(target.workerApprovalStatus || '').trim().toLowerCase() || 'not_requested';
+  const shouldHaveWorkerClaim = status === 'approved';
+  const reconcileRequired = target.workerApprovalReconcileRequired === true;
+  const opId = String(target.workerApprovalOpId || '');
+
+  const userRecord = await admin.auth().getUser(targetUserId);
+  const existingClaims = userRecord.customClaims || {};
+  if (existingClaims.admin === true) {
+    throw new HttpsError('failed-precondition', 'Admin account cannot be modified as worker applicant.');
+  }
+
+  // Idempotent no-op: already consistent and no reconciliation barrier.
+  const claimMatches = existingClaims.workerApproved === shouldHaveWorkerClaim;
+  if (!reconcileRequired && claimMatches) {
+    return { ok: true, targetUserId, status, workerApproved: shouldHaveWorkerClaim, reconciled: true, idempotent: true };
+  }
+
+  const nextClaims = { ...existingClaims, workerApproved: shouldHaveWorkerClaim };
+  await admin.auth().setCustomUserClaims(targetUserId, nextClaims);
+
+  // Verify claim actually applied before clearing deny barrier.
+  const verifiedUser = await admin.auth().getUser(targetUserId);
+  const verifiedClaims = verifiedUser.customClaims || {};
+  if (verifiedClaims.workerApproved !== shouldHaveWorkerClaim) {
+    try {
+      await recordApprovalError({
+        targetUserId,
+        actorUid: adminUid,
+        action: 'reconcile',
+        intendedStatus: status,
+        reconcileRequired: true,
+        claimVerificationFailed: true,
+      });
+    } catch (_) {}
+    throw new HttpsError('aborted', 'Reconciliation failed claim verification; worker access remains denied.');
+  }
+
+  const now = Date.now();
+  try {
+    await db.runTransaction(async (tx) => {
+      const snap = await tx.get(targetRef);
+      if (!snap.exists) throw new HttpsError('not-found', 'Target user not found.');
+      const cur = snap.data() || {};
+      const curRole = String(cur.role || '').trim().toLowerCase();
+      if (curRole !== 'worker') throw new HttpsError('failed-precondition', 'Target user is not a worker applicant/account.');
+      const curStatus = String(cur.workerApprovalStatus || '').trim().toLowerCase() || 'not_requested';
+      const curOp = String(cur.workerApprovalOpId || '');
+      // Prevent stale reconciliation from clearing a newer operation's barrier.
+      if (opId && curOp && opId !== curOp) {
+        throw new HttpsError('aborted', 'Worker approval changed by another operation; retry reconciliation.');
+      }
+      if (curStatus !== status) {
+        throw new HttpsError('aborted', 'Worker approval status changed during reconciliation; retry.');
+      }
+      tx.set(targetRef, {
+        workerApproved: shouldHaveWorkerClaim,
+        workerApprovalReconcileRequired: false,
+        workerApprovalUpdatedAt: now,
+        workerApprovalReviewedBy: adminUid,
+        updatedAt: now,
+      }, { merge: true });
+      tx.set(db.collection('admin_logs').doc(`worker_approval_reconcile_${targetUserId}_${now}`), {
+        action: 'worker_approval_reconciled',
+        targetType: 'user',
+        targetId: targetUserId,
+        actorUid: adminUid,
+        actorRole: 'admin',
+        createdAtMs: now,
+        meta: { status, claimWorkerApproved: shouldHaveWorkerClaim, opId: opId || null },
+      }, { merge: false });
+    });
+  } catch (e) {
+    try {
+      await recordApprovalError({
+        targetUserId,
+        actorUid: adminUid,
+        action: 'reconcile',
+        intendedStatus: status,
+        reconcileRequired: true,
+        firestoreClearFailed: true,
+        originalError: String(e && e.message ? e.message : e),
+      });
+    } catch (_) {}
+    throw e instanceof HttpsError ? e : new HttpsError('aborted', 'Reconciliation failed; worker access remains denied.');
+  }
+
+  return { ok: true, targetUserId, status, workerApproved: shouldHaveWorkerClaim, reconciled: true, idempotent: false };
+});
+
 exports.submitReview = onCall(async (request) => {
   const uid = requireAuth(request);
+  await enforceRateLimit(uid, 'submitReview');
   const data = request.data || {};
   const jobId = String(data.jobId || '').trim();
   const rating = Number(data.rating);

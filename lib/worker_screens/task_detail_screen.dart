@@ -65,33 +65,42 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
       showAppToast(context, 'You cannot send an offer on your own task.');
       return;
     }
-    final result = await Navigator.push<Map<String, String>>(
+    final formResult = await Navigator.push<Map<String, String>>(
       context,
       MaterialPageRoute(builder: (_) => SendOfferScreen(task: task)),
     );
 
-    if (!mounted || result == null) return;
+    if (!mounted || formResult == null) return;
 
     final job = <String, String>{
       'title': task['title'] ?? '',
       'status': 'Pending',
-      'price': result['price'] ?? task['price'] ?? '',
+      'price': formResult['price'] ?? task['price'] ?? '',
       'client': task['client'] ?? 'Client',
     };
     final offer = <String, String>{
+      'taskId': (task['taskId'] ?? task['docId'] ?? task['id'] ?? '').toString(),
       'taskTitle': task['title'] ?? '',
       'taskOwnerId': task['ownerId'] ?? '',
       'workerName': workerName,
-      'price': result['price'] ?? task['price'] ?? '',
-      'message': result['message'] ?? '',
+      'price': formResult['price'] ?? task['price'] ?? '',
+      'message': formResult['message'] ?? '',
     };
+
+    final result = await DatabaseService.instance.submitOffer(offer);
+    if (!mounted) return;
+    if (result['ok'] != true) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text((result['message'] ?? 'Could not send offer.').toString())),
+      );
+      return;
+    }
 
     setState(() {
       appliedTasks.add(task['title'] ?? '');
       myJobs.insert(0, job);
     });
     DatabaseService.instance.addJob(job);
-    await DatabaseService.instance.addOffer(offer);
 
     appState.addNotification(
       client: false,
