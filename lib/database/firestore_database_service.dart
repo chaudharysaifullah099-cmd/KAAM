@@ -921,7 +921,7 @@ class FirestoreDatabaseService implements DatabaseService {
     if (message.length < 10) {
       return {'ok': false, 'message': 'Offer message must be at least 10 characters.'};
     }
-    try {
+    Future<Map<String, dynamic>> callOnce() async {
       final callable = FirebaseFunctions.instance.httpsCallable('submitOffer');
       final res = await callable.call(<String, dynamic>{
         'taskId': taskId,
@@ -937,8 +937,39 @@ class FirestoreDatabaseService implements DatabaseService {
         'taskId': (data['taskId'] ?? taskId).toString(),
         'status': (data['status'] ?? 'Pending').toString(),
       };
+    }
+    try {
+      return await callOnce();
     } on FirebaseFunctionsException catch (e) {
+      final msg = (e.message ?? '').toLowerCase();
+      final approvalRelated = msg.contains('approval') || msg.contains('reconcil') || msg.contains('worker');
+      if (approvalRelated) {
+        try {
+          await _auth.currentUser?.getIdToken(true); // refresh stale claim once
+          return await callOnce();
+        } on FirebaseFunctionsException catch (e2) {
+          final m2 = e2.message ?? 'Could not submit offer.';
+          return {'ok': false, 'message': '$m2 If you were just approved/rejected, please sign out and sign in again.'};
+        }
+      }
       return {'ok': false, 'message': e.message ?? 'Could not submit offer.'};
+    } catch (e, stack) {
+      _report(e, stack);
+      return {'ok': false, 'message': firestoreMessage(e)};
+    }
+  }
+
+  @override
+  Future<Map<String, dynamic>> requestWorkerVerification() async {
+    final uid = _uid;
+    if (uid == null) return {'ok': false, 'message': 'You must be signed in.'};
+    try {
+      final callable = FirebaseFunctions.instance.httpsCallable('requestWorkerVerification');
+      final res = await callable.call(<String, dynamic>{});
+      final data = Map<String, dynamic>.from(res.data as Map);
+      return {'ok': data['ok'] == true, 'status': (data['status'] ?? '').toString(), 'message': (data['message'] ?? 'Verification requested.').toString()};
+    } on FirebaseFunctionsException catch (e) {
+      return {'ok': false, 'message': e.message ?? 'Could not request verification.'};
     } catch (e, stack) {
       _report(e, stack);
       return {'ok': false, 'message': firestoreMessage(e)};

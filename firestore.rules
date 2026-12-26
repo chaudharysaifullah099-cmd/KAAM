@@ -42,6 +42,38 @@ service cloud.firestore {
         'verificationPrivileges'
       ]);
     }
+    function clientCannotWriteTrustedApprovalFields() {
+      // Trusted worker approval/verification metadata is server-controlled (Admin SDK callables only).
+      // This blocks both owner and admin-client direct Firestore writes.
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+        'workerApprovalStatus',
+        'workerApproved',
+        'workerApprovalReviewedBy',
+        'workerApprovalReviewedAt',
+        'workerApprovalReason',
+        'workerApprovalRequestedAt',
+        'workerApprovalUpdatedAt',
+        'workerApprovedAt',
+        'workerRejectedAt',
+        'verificationStatus',
+        'verifiedAt'
+      ]);
+    }
+    function clientCannotCreateTrustedApprovalFields() {
+      return !request.resource.data.keys().hasAny([
+        'workerApprovalStatus',
+        'workerApproved',
+        'workerApprovalReviewedBy',
+        'workerApprovalReviewedAt',
+        'workerApprovalReason',
+        'workerApprovalRequestedAt',
+        'workerApprovalUpdatedAt',
+        'workerApprovedAt',
+        'workerRejectedAt',
+        'verificationStatus',
+        'verifiedAt'
+      ]);
+    }
     function chatHasParticipants(data) {
       return data.keys().hasAny(['participants']) && data.participants is list;
     }
@@ -83,18 +115,20 @@ service cloud.firestore {
       allow create: if (isOwner(userId)
           && notEscalatingToAdmin()
           && ownerSelfRoleAllowed()
+          && clientCannotCreateTrustedApprovalFields()
           && request.resource.data.keys().hasOnly([
             'name','email','role','city','bio','skills','workPreference',
-            'language','toggles','verificationStatus','updatedAt','createdAt',
+            'language','toggles','updatedAt','createdAt',
             'lastFcmToken','fcmTokens'
           ]))
-        || (isAdmin() && notEscalatingToAdmin());
+        || (isAdmin() && notEscalatingToAdmin() && clientCannotCreateTrustedApprovalFields());
       allow update: if (isOwner(userId)
           && notEscalatingToAdmin()
           && ownerSelfRoleAllowed()
           && userProtectedFieldsUnchanged()
+          && clientCannotWriteTrustedApprovalFields()
           && ownerAllowedUserKeys())
-        || (isAdmin() && notEscalatingToAdmin());
+        || (isAdmin() && notEscalatingToAdmin() && clientCannotWriteTrustedApprovalFields());
       allow delete: if isOwner(userId) || isAdmin();
     }
 
@@ -388,7 +422,8 @@ service cloud.firestore {
     // =====================================================================
     match /admin_logs/{logId} {
       allow read: if isAdmin();
-      allow create: if isAdmin();
+      // Server-controlled (Admin SDK / Cloud Functions) only.
+      allow create: if false;
       allow update, delete: if false;
     }
 

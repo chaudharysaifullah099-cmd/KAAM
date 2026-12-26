@@ -66,13 +66,19 @@ test('user cannot self-escalate role/admin or change protected account fields', 
   await assertSucceeds(updateDoc(doc(db, 'users/client1'), { name: 'Client One', city: 'Lahore' }));
 });
 
-test('admin can read user and moderate protected fields', async () => {
+test('admin can read user and moderate allowed fields but cannot directly write trusted approval fields', async () => {
   await seed(async (db) => {
     await setDoc(doc(db, 'users/client1'), { name: 'Client 1', role: 'client', accountStatus: 'active' });
+    await setDoc(doc(db, 'users/worker1'), { name: 'Worker 1', role: 'worker', accountStatus: 'active', workerApprovalStatus: 'pending' });
   });
   const db = authed('admin1', { admin: true });
   await assertSucceeds(getDoc(doc(db, 'users/client1')));
-  await assertSucceeds(updateDoc(doc(db, 'users/client1'), { accountStatus: 'suspended', verificationStatus: 'verified' }));
+  await assertSucceeds(updateDoc(doc(db, 'users/client1'), { accountStatus: 'suspended' }));
+  // F1: admin client cannot bypass trusted callable for approval/verification fields.
+  await assertFails(updateDoc(doc(db, 'users/worker1'), { workerApprovalStatus: 'approved', workerApproved: true }));
+  await assertFails(updateDoc(doc(db, 'users/worker1'), { workerApprovalStatus: 'rejected' }));
+  await assertFails(updateDoc(doc(db, 'users/worker1'), { verificationStatus: 'verified' }));
+  await assertFails(updateDoc(doc(db, 'users/worker1'), { workerApprovalReviewedBy: 'admin1' }));
 });
 
 test('chat with participants is restricted to participants only', async () => {
@@ -338,4 +344,30 @@ test('user cannot change role after it is set (prevents client->worker escalatio
   await assertSucceeds(updateDoc(doc(noRoleDb, 'users/norole1'), { role: 'worker' })); // one-time selection allowed
   await assertFails(updateDoc(doc(clientDb, 'users/worker1'), { role: 'client' })); // cannot modify another user
   await assertFails(updateDoc(doc(otherDb, 'users/client1'), { name: 'x' }));
+});
+test('F1/F5: normal user cannot self-create or self-update trusted worker approval fields', async () => {
+  const db = authed('worker1');
+  await assertFails(setDoc(doc(db, 'users/worker1'), {
+    name: 'W', role: 'worker', verificationStatus: 'verified', updatedAt: 1
+  }));
+  await assertFails(setDoc(doc(db, 'users/worker1'), {
+    name: 'W', role: 'worker', workerApprovalStatus: 'approved', workerApproved: true, updatedAt: 1
+  }));
+  await assertSucceeds(setDoc(doc(db, 'users/worker1'), {
+    name: 'W', role: 'worker', city: 'Lahore', updatedAt: 1
+  }));
+  await assertFails(updateDoc(doc(db, 'users/worker1'), { workerApprovalStatus: 'approved' }));
+  await assertFails(updateDoc(doc(db, 'users/worker1'), { workerApproved: true }));
+  await assertFails(updateDoc(doc(db, 'users/worker1'), { verificationStatus: 'verified' }));
+});
+
+test('F6: admin client cannot fabricate admin audit logs (server-controlled only)', async () => {
+  const adminDb = authed('admin1', { admin: true });
+  const userDb = authed('client1');
+  await assertFails(addDoc(collection(adminDb, 'admin_logs'), {
+    action: 'fake_worker_approved', targetType: 'user', targetId: 'worker1', actorUid: 'admin1', createdAtMs: Date.now()
+  }));
+  await assertFails(addDoc(collection(userDb, 'admin_logs'), {
+    action: 'fake', targetType: 'user', targetId: 'worker1', actorUid: 'client1', createdAtMs: Date.now()
+  }));
 });
