@@ -36,6 +36,7 @@ const RATE_LIMITS = Object.freeze({
   cancelTask: { max: envInt('KAAM_RL_CANCEL_TASK_MAX', 20), windowMs: envInt('KAAM_RL_CANCEL_TASK_WINDOW_MS', 60_000) },
   editTask: { max: envInt('KAAM_RL_EDIT_TASK_MAX', 30), windowMs: envInt('KAAM_RL_EDIT_TASK_WINDOW_MS', 60_000) },
   createReport: { max: envInt('KAAM_RL_CREATE_REPORT_MAX', 10), windowMs: envInt('KAAM_RL_CREATE_REPORT_WINDOW_MS', 10 * 60_000) },
+  startJob: { max: envInt('KAAM_RL_START_JOB_MAX', 30), windowMs: envInt('KAAM_RL_START_JOB_WINDOW_MS', 60_000) },
   requestJobCompletion: { max: envInt('KAAM_RL_REQUEST_JOB_COMPLETION_MAX', 30), windowMs: envInt('KAAM_RL_REQUEST_JOB_COMPLETION_WINDOW_MS', 60_000) },
   confirmJobCompletion: { max: envInt('KAAM_RL_CONFIRM_JOB_COMPLETION_MAX', 30), windowMs: envInt('KAAM_RL_CONFIRM_JOB_COMPLETION_WINDOW_MS', 60_000) },
   updateReportStatus: { max: envInt('KAAM_RL_UPDATE_REPORT_STATUS_MAX', 60), windowMs: envInt('KAAM_RL_UPDATE_REPORT_STATUS_WINDOW_MS', 60_000) },
@@ -430,6 +431,33 @@ exports.submitOffer = onCall(async (request) => {
     };
     tx.set(offerRef, offerDoc, { merge: false });
 
+    // Notify task owner about the new offer (deterministic ID prevents duplicates on retry).
+    if (freshOwnerId && freshOwnerId !== uid) {
+      const notifId = `offer_received_${offerId}`;
+      tx.set(db.collection('notifications').doc(freshOwnerId).collection('items').doc(notifId), {
+        type: 'offer_received',
+        title: 'New offer received',
+        body: `${workerName} sent an offer for "${offerDoc.taskTitle}".`,
+        data: {
+          type: 'offer_received',
+          taskId,
+          taskTitle: offerDoc.taskTitle,
+          offerId,
+          workerId: uid,
+          workerName,
+          amount: amount.normalized,
+          status: 'Pending',
+        },
+        read: false,
+        createdAt: now,
+        updatedAt: now,
+        recipientId: freshOwnerId,
+        senderId: uid,
+        eventType: 'offer.received',
+        eventKey: notifId,
+      }, { merge: false });
+    }
+
     return {
       ok: true,
       offerId,
@@ -536,14 +564,20 @@ async function recordApprovalError(meta) {
 async function notifyUserVerificationStatus({ targetUserId, senderId, status, reason, eventType, title }) {
   const now = Date.now();
   const notificationId = `worker_approval_${targetUserId}_${status}`;
+  const body = reason ? `Status: ${status}. Reason: ${reason}` : `Your worker verification status is now ${status}.`;
   await db.collection('notifications').doc(targetUserId).collection('items').doc(notificationId).set({
+    type: 'verification',
+    title,
+    body,
     data: {
       type: 'verification',
       title,
+      body,
       time: 'Just now',
       status,
       ...(reason ? { reason } : {}),
     },
+    read: false,
     audience: 'worker',
     senderId,
     recipientId: targetUserId,
@@ -618,6 +652,9 @@ exports.setWorkerApproval = onCall(async (request) => {
   if (!targetUserId) throw new HttpsError('invalid-argument', 'targetUserId is required.');
   if (!['approve', 'reject', 'reset'].includes(action)) {
     throw new HttpsError('invalid-argument', 'action must be approve, reject, or reset.');
+  }
+  if (action === 'reject' && !reason) {
+    throw new HttpsError('invalid-argument', 'A rejection reason is required.');
   }
   if (targetUserId === adminUid) {
     throw new HttpsError('failed-precondition', 'You cannot review your own account.');
@@ -1483,10 +1520,10 @@ exports.updateDisputeStatus = onCall(async (request) => {
   return { ok: true, disputeId, status };
 });
 
-exports.requestJobCompletion = onCall(async (request) => {
+exports.startJob = onCall(async (request) => {
   const uid = requireAuth(request);
-  await enforceRateLimit(uid, 'requestJobCompletion');
-  const jobId = String((request.data || {}).jobId || '').trim();
+  await enforceRateLimit(uid, 'startJob');
+  const jobId = asTrimmedString((request.data || {}).jobId, 128);
   if (!jobId) throw new HttpsError('invalid-argument', 'jobId is required.');
   const jobRef = db.collection('jobs').doc(jobId);
   const now = Date.now();
@@ -1495,24 +1532,169 @@ exports.requestJobCompletion = onCall(async (request) => {
     if (!jobSnap.exists) throw new HttpsError('not-found', 'Job not found.');
     const job = jobSnap.data() || {};
     if (String(job.workerId || '') !== uid) throw new HttpsError('permission-denied', 'You do not own this job.');
-    const status = String(job.status || (job.data && job.data.status) || '');
+    const status = String(job.status || (job.data && job.data.status) || '').trim();
+    if (status === 'Cancelled') throw new HttpsError('failed-precondition', 'Cancelled jobs cannot be started.');
+    if (status === 'Completed' || status === 'CompletionRequested') throw new HttpsError('failed-precondition', 'Job cannot be started in its current state.');
+    if (!['Assigned', 'In Progress'].includes(status)) {
+      throw new HttpsError('failed-precondition', 'Job is not in a startable state.');
+    }
+    const startedAt = Number(job.startedAt || 0) || 0;
+    if (status === 'In Progress' && startedAt > 0) {
+      return; // idempotent
+    }
+
+    const taskId = asTrimmedString(job.taskId, 128);
+    const clientId = asTrimmedString(job.clientId || job.ownerId, 128);
+    const taskRef = taskId ? db.collection('tasks').doc(taskId) : null;
+    const mirrorRef = taskId ? db.collection('tasks').doc(`${taskId}_open`) : null;
+    const taskSnap = taskRef ? await tx.get(taskRef) : null;
+    const mirrorSnap = mirrorRef ? await tx.get(mirrorRef) : null;
+
+    if (taskRef && (!taskSnap || !taskSnap.exists)) throw new HttpsError('failed-precondition', 'Task not found for this job.');
+    if (taskSnap && taskSnap.exists) {
+      const task = taskSnap.data() || {};
+      if (String(task.ownerId || task.clientId || '') !== clientId) throw new HttpsError('failed-precondition', 'Job/task client mismatch.');
+      if (String(task.workerId || task.acceptedWorkerId || task.assignedWorkerId || '') && String(task.workerId || task.acceptedWorkerId || task.assignedWorkerId || '') !== uid) {
+        throw new HttpsError('permission-denied', 'You are not the assigned worker for this task.');
+      }
+      const taskStatus = String(task.status || '').trim();
+      if (['Cancelled', 'Completed', 'CompletionRequested'].includes(taskStatus)) {
+        throw new HttpsError('failed-precondition', 'Task cannot be started in its current state.');
+      }
+      if (!['Assigned', 'In Progress', 'Open'].includes(taskStatus) && taskStatus !== 'In Progress') {
+        // allow only assigned/accepted workflow states
+      }
+      if (!['Assigned', 'In Progress'].includes(taskStatus)) {
+        throw new HttpsError('failed-precondition', 'Task is not in a startable state.');
+      }
+    }
+
+    maybeThrowTestFailPoint('after_start_job_reads_before_writes');
+    const jobPatch = {
+      status: 'In Progress',
+      startedAt: startedAt > 0 ? startedAt : now,
+      workStartedAt: Number(job.workStartedAt || 0) || now,
+      startedBy: uid,
+      updatedAt: now,
+      'data.status': 'In Progress',
+    };
+    tx.update(jobRef, jobPatch);
+
+    if (taskRef && taskSnap && taskSnap.exists) {
+      const task = taskSnap.data() || {};
+      if (String(task.ownerId || '') === clientId || String(task.clientId || '') === clientId) {
+        const taskPatch = { status: 'In Progress', startedAt: Number(task.startedAt || 0) || now, workStartedAt: Number(task.workStartedAt || 0) || now, updatedAt: now, workerId: uid };
+        if (task.data && typeof task.data === 'object') taskPatch['data.status'] = 'In Progress';
+        tx.update(taskRef, taskPatch);
+      }
+    }
+    if (mirrorRef && mirrorSnap && mirrorSnap.exists) {
+      const mirror = mirrorSnap.data() || {};
+      if (String(mirror.ownerId || '') === clientId) {
+        const mPatch = { status: 'In Progress', startedAt: Number(mirror.startedAt || 0) || now, updatedAt: now };
+        if (mirror.data && typeof mirror.data === 'object') mPatch['data.status'] = 'In Progress';
+        tx.update(mirrorRef, mPatch);
+      }
+    }
+
+    const auditId = `start_job_${jobId}`;
+    tx.set(db.collection('admin_logs').doc(auditId), {
+      action: 'start_job', targetType: 'job', targetId: jobId,
+      meta: { taskId: taskId || null, clientId: clientId || null, workerId: uid, from: status, to: 'In Progress' },
+      actorUid: uid, actorRole: 'worker', createdAt: now, createdAtMs: now,
+    }, { merge: true });
+    if (clientId) {
+      const notifId = `job_started_${jobId}_${uid}`;
+      tx.set(db.collection('notifications').doc(clientId).collection('items').doc(notifId), {
+        type: 'job_started', title: 'Work started', body: 'Your worker has started working on the task.',
+        data: { jobId, taskId: taskId || null, workerId: uid, status: 'In Progress' },
+        read: false, createdAt: now, updatedAt: now,
+        recipientId: clientId, senderId: uid, eventType: 'job.started', eventKey: notifId,
+      }, { merge: true });
+    }
+  });
+  return { ok: true, jobId, status: 'In Progress' };
+});
+
+exports.requestJobCompletion = onCall(async (request) => {
+  const uid = requireAuth(request);
+  await enforceRateLimit(uid, 'requestJobCompletion');
+  const jobId = asTrimmedString((request.data || {}).jobId, 128);
+  if (!jobId) throw new HttpsError('invalid-argument', 'jobId is required.');
+  const jobRef = db.collection('jobs').doc(jobId);
+  const now = Date.now();
+  await db.runTransaction(async (tx) => {
+    const jobSnap = await tx.get(jobRef);
+    if (!jobSnap.exists) throw new HttpsError('not-found', 'Job not found.');
+    const job = jobSnap.data() || {};
+    if (String(job.workerId || '') !== uid) throw new HttpsError('permission-denied', 'You do not own this job.');
+    const status = String(job.status || (job.data && job.data.status) || '').trim();
     if (status === 'Completed') throw new HttpsError('failed-precondition', 'Job is already completed.');
+    if (status === 'Cancelled') throw new HttpsError('failed-precondition', 'Cancelled jobs cannot be completed.');
     if (status === 'CompletionRequested') {
-      // Idempotent: completion already requested.
-      return;
+      return; // Idempotent: completion already requested.
+    }
+    if (status === 'Assigned') {
+      throw new HttpsError('failed-precondition', 'Job must be started before requesting completion.');
     }
     if (status !== 'In Progress') {
       throw new HttpsError('failed-precondition', 'Job is not in a completable state.');
     }
-    const taskId = String(job.taskId || '');
-    let taskRef = null; let taskSnap = null;
-    if (taskId) { taskRef = db.collection('tasks').doc(taskId); taskSnap = await tx.get(taskRef); }
-    tx.update(jobRef, { status: 'CompletionRequested', completionRequestedAt: now, updatedAt: now, 'data.status': 'CompletionRequested' });
+    const taskId = asTrimmedString(job.taskId, 128);
+    const clientId = asTrimmedString(job.clientId || job.ownerId, 128);
+    const taskRef = taskId ? db.collection('tasks').doc(taskId) : null;
+    const mirrorRef = taskId ? db.collection('tasks').doc(`${taskId}_open`) : null;
+    const taskSnap = taskRef ? await tx.get(taskRef) : null;
+    const mirrorSnap = mirrorRef ? await tx.get(mirrorRef) : null;
+    if (taskRef && (!taskSnap || !taskSnap.exists)) throw new HttpsError('failed-precondition', 'Task not found for this job.');
+    if (taskSnap && taskSnap.exists) {
+      const task = taskSnap.data() || {};
+      if (String(task.ownerId || task.clientId || '') !== clientId) throw new HttpsError('failed-precondition', 'Job/task client mismatch.');
+      const assigned = String(task.workerId || task.acceptedWorkerId || task.assignedWorkerId || '');
+      if (assigned && assigned !== uid) throw new HttpsError('permission-denied', 'You are not the assigned worker for this task.');
+      const taskStatus = String(task.status || '').trim();
+      if (['Cancelled', 'Completed'].includes(taskStatus)) throw new HttpsError('failed-precondition', 'Task is not in a completable state.');
+      if (taskStatus === 'CompletionRequested') {
+        // keep idempotent behavior consistent with job
+      } else if (taskStatus !== 'In Progress' && taskStatus !== 'Assigned') {
+        // allow In Progress; Assigned handled above by job status
+        if (taskStatus !== 'In Progress') throw new HttpsError('failed-precondition', 'Task is not in a completable state.');
+      }
+    }
+
+    maybeThrowTestFailPoint('after_request_completion_reads_before_writes');
+    tx.update(jobRef, { status: 'CompletionRequested', completionRequestedAt: now, completionRequestedBy: uid, updatedAt: now, 'data.status': 'CompletionRequested' });
     if (taskRef && taskSnap && taskSnap.exists) {
       const task = taskSnap.data() || {};
-      if (String(task.ownerId || '') === String(job.clientId || '')) {
-        tx.update(taskRef, { status: 'CompletionRequested', completionRequestedAt: now, updatedAt: now });
+      if (String(task.ownerId || '') === clientId || String(task.clientId || '') === clientId) {
+        const patch = { status: 'CompletionRequested', completionRequestedAt: now, completionRequestedBy: uid, updatedAt: now };
+        if (task.data && typeof task.data === 'object') patch['data.status'] = 'CompletionRequested';
+        tx.update(taskRef, patch);
       }
+    }
+    if (mirrorRef && mirrorSnap && mirrorSnap.exists) {
+      const mirror = mirrorSnap.data() || {};
+      if (String(mirror.ownerId || '') === clientId) {
+        const mPatch = { status: 'CompletionRequested', completionRequestedAt: now, updatedAt: now };
+        if (mirror.data && typeof mirror.data === 'object') mPatch['data.status'] = 'CompletionRequested';
+        tx.update(mirrorRef, mPatch);
+      }
+    }
+
+    const auditId = `request_completion_${jobId}`;
+    tx.set(db.collection('admin_logs').doc(auditId), {
+      action: 'request_job_completion', targetType: 'job', targetId: jobId,
+      meta: { taskId: taskId || null, clientId: clientId || null, workerId: uid, from: status, to: 'CompletionRequested' },
+      actorUid: uid, actorRole: 'worker', createdAt: now, createdAtMs: now,
+    }, { merge: true });
+    if (clientId) {
+      const notifId = `completion_requested_${jobId}_${uid}`;
+      tx.set(db.collection('notifications').doc(clientId).collection('items').doc(notifId), {
+        type: 'completion_requested', title: 'Completion requested', body: 'Worker requested completion confirmation for your task.',
+        data: { jobId, taskId: taskId || null, workerId: uid, status: 'CompletionRequested' },
+        read: false, createdAt: now, updatedAt: now,
+        recipientId: clientId, senderId: uid, eventType: 'job.completion_requested', eventKey: notifId,
+      }, { merge: true });
     }
   });
   return { ok: true, jobId, status: 'CompletionRequested' };
@@ -1521,7 +1703,7 @@ exports.requestJobCompletion = onCall(async (request) => {
 exports.confirmJobCompletion = onCall(async (request) => {
   const uid = requireAuth(request);
   await enforceRateLimit(uid, 'confirmJobCompletion');
-  const jobId = String((request.data || {}).jobId || '').trim();
+  const jobId = asTrimmedString((request.data || {}).jobId, 128);
   if (!jobId) throw new HttpsError('invalid-argument', 'jobId is required.');
   const jobRef = db.collection('jobs').doc(jobId);
   const now = Date.now();
@@ -1529,21 +1711,67 @@ exports.confirmJobCompletion = onCall(async (request) => {
     const jobSnap = await tx.get(jobRef);
     if (!jobSnap.exists) throw new HttpsError('not-found', 'Job not found.');
     const job = jobSnap.data() || {};
-    if (String(job.clientId || '') !== uid) throw new HttpsError('permission-denied', 'You do not own this job.');
-    const status = String(job.status || (job.data && job.data.status) || '');
+    const clientId = asTrimmedString(job.clientId || job.ownerId, 128);
+    if (clientId !== uid) throw new HttpsError('permission-denied', 'You do not own this job.');
+    const status = String(job.status || (job.data && job.data.status) || '').trim();
     if (status === 'Completed') return; // idempotent
+    if (status === 'Cancelled') throw new HttpsError('failed-precondition', 'Cancelled jobs cannot be completed.');
     if (status !== 'CompletionRequested') {
       throw new HttpsError('failed-precondition', 'Job must be in CompletionRequested state before client confirmation.');
     }
-    const taskId = String(job.taskId || '');
-    let taskRef = null; let taskSnap = null;
-    if (taskId) { taskRef = db.collection('tasks').doc(taskId); taskSnap = await tx.get(taskRef); }
-    tx.update(jobRef, { status: 'Completed', completedAt: now, updatedAt: now, 'data.status': 'Completed' });
+    const taskId = asTrimmedString(job.taskId, 128);
+    const workerId = asTrimmedString(job.workerId, 128);
+    const taskRef = taskId ? db.collection('tasks').doc(taskId) : null;
+    const mirrorRef = taskId ? db.collection('tasks').doc(`${taskId}_open`) : null;
+    const taskSnap = taskRef ? await tx.get(taskRef) : null;
+    const mirrorSnap = mirrorRef ? await tx.get(mirrorRef) : null;
+    if (taskRef && (!taskSnap || !taskSnap.exists)) throw new HttpsError('failed-precondition', 'Task not found for this job.');
+    if (taskSnap && taskSnap.exists) {
+      const task = taskSnap.data() || {};
+      if (String(task.ownerId || task.clientId || '') !== uid) throw new HttpsError('permission-denied', 'You do not own this task.');
+      const taskStatus = String(task.status || '').trim();
+      if (taskStatus === 'Completed') {
+        // allow idempotent convergence if job was not yet marked
+      } else if (taskStatus !== 'CompletionRequested') {
+        throw new HttpsError('failed-precondition', 'Task must be completion-requested before confirmation.');
+      }
+      const assigned = String(task.workerId || task.acceptedWorkerId || task.assignedWorkerId || '');
+      if (workerId && assigned && assigned !== workerId) throw new HttpsError('failed-precondition', 'Task/job worker mismatch.');
+    }
+
+    maybeThrowTestFailPoint('after_confirm_completion_reads_before_writes');
+    tx.update(jobRef, { status: 'Completed', completedAt: now, completedBy: uid, updatedAt: now, 'data.status': 'Completed' });
     if (taskRef && taskSnap && taskSnap.exists) {
       const task = taskSnap.data() || {};
       if (String(task.ownerId || '') === uid) {
-        tx.update(taskRef, { status: 'Completed', completedAt: now, updatedAt: now });
+        const patch = { status: 'Completed', completedAt: now, completedBy: uid, updatedAt: now };
+        if (task.data && typeof task.data === 'object') patch['data.status'] = 'Completed';
+        tx.update(taskRef, patch);
       }
+    }
+    if (mirrorRef && mirrorSnap && mirrorSnap.exists) {
+      const mirror = mirrorSnap.data() || {};
+      if (String(mirror.ownerId || '') === uid) {
+        const mPatch = { status: 'Completed', completedAt: now, updatedAt: now };
+        if (mirror.data && typeof mirror.data === 'object') mPatch['data.status'] = 'Completed';
+        tx.update(mirrorRef, mPatch);
+      }
+    }
+
+    const auditId = `confirm_completion_${jobId}`;
+    tx.set(db.collection('admin_logs').doc(auditId), {
+      action: 'confirm_job_completion', targetType: 'job', targetId: jobId,
+      meta: { taskId: taskId || null, clientId: uid, workerId: workerId || null, from: status, to: 'Completed' },
+      actorUid: uid, actorRole: 'client', createdAt: now, createdAtMs: now,
+    }, { merge: true });
+    if (workerId) {
+      const notifId = `job_completed_${jobId}_${uid}`;
+      tx.set(db.collection('notifications').doc(workerId).collection('items').doc(notifId), {
+        type: 'job_completed', title: 'Job completed', body: 'Client confirmed job completion.',
+        data: { jobId, taskId: taskId || null, clientId: uid, status: 'Completed' },
+        read: false, createdAt: now, updatedAt: now,
+        recipientId: workerId, senderId: uid, eventType: 'job.completed', eventKey: notifId,
+      }, { merge: true });
     }
   });
   return { ok: true, jobId, status: 'Completed' };

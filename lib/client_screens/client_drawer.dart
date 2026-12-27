@@ -7,6 +7,7 @@ import '../worker_screens/worker_home_screen.dart';
 // Admin dashboard screen exists but is not exposed to normal users.
 import 'client_home_screen.dart';
 import 'client_profile_screen.dart';
+import 'messages_screen.dart';
 import 'my_task_screen.dart';
 import 'notification_screen.dart';
 import 'payments_screen.dart';
@@ -117,6 +118,15 @@ class ClientDrawer extends StatelessWidget {
                   ),
                   item(context, Icons.add_circle_outline, 'Post a Task',
                           (nav) => onPostTask()),
+                  item(
+                    context,
+                    Icons.chat_bubble_outline,
+                    'Messages',
+                        (nav) => nav.push(
+                      MaterialPageRoute(
+                          builder: (_) => const MessagesScreen(clientMode: true)),
+                    ),
+                  ),
                   item(
                     context,
                     Icons.notifications_none,

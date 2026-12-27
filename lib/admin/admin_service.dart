@@ -15,81 +15,57 @@ class AdminService {
     }
   }
 
+  Future<int> _count(Query<Map<String, dynamic>> q) async {
+    final agg = await q.count().get();
+    return agg.count ?? 0;
+  }
 
   Future<Map<String, int>> getStats() async {
     _guard();
-    final results = await Future.wait([
-      _db.collection('users').get(),
-      _db.collection('tasks').get(),
-      _db.collection('jobs').get(),
-      _db.collection('offers').get(),
-      _db.collection('reviews').get(),
-      _db.collection('workers').get(),
-      _db.collection('reports').get(),
-      _db.collection('disputes').get(),
-    ]);
-    final users = results[0];
-    final tasks = results[1];
-    final jobs = results[2];
-    final offers = results[3];
-    final reviews = results[4];
-    final workers = results[5];
-    final reports = results[6];
-    final disputes = results[7];
-
-    int clients = 0;
-    int workerCount = 0;
-    int verified = 0;
-    int suspended = 0;
-    int pendingVerifications = 0;
-    for (final d in users.docs) {
-      final data = d.data();
-      final role = (data['role'] ?? '').toString();
-      final v = (data['verificationStatus'] ?? '').toString();
-      if (role == 'client') clients++;
-      if (role == 'worker') workerCount++;
-      if (v == 'verified') verified++;
-      if (v == 'pending') pendingVerifications++;
-      if ((data['accountStatus'] ?? '').toString() == 'suspended') suspended++;
-    }
-
-    int openReports = 0;
-    for (final d in reports.docs) {
-      final s = (d.data()['status'] ?? 'open').toString().toLowerCase();
-      if (s == 'open' || s == 'reviewing') openReports++;
-    }
-    int openDisputes = 0;
-    for (final d in disputes.docs) {
-      final s = (d.data()['status'] ?? 'open').toString().toLowerCase();
-      if (s == 'open' || s == 'reviewing') openDisputes++;
-    }
-
-    int notifCount = 0;
-    try {
-      final notif = await _db.collectionGroup('items').get();
-      notifCount = notif.docs.length;
-    } catch (_) {
-      notifCount = 0;
-    }
-
-    return {
-      'users': users.docs.length,
-      'clients': clients,
-      'workers': workerCount,
-      'verifiedUsers': verified,
-      'pendingVerifications': pendingVerifications,
-      'suspendedUsers': suspended,
-      'tasks': tasks.docs.length,
-      'jobs': jobs.docs.length,
-      'offers': offers.docs.length,
-      'reviews': reviews.docs.length,
-      'workerProfiles': workers.docs.length,
-      'notifications': notifCount,
-      'reports': reports.docs.length,
-      'openReports': openReports,
-      'disputes': disputes.docs.length,
-      'openDisputes': openDisputes,
+    // Use aggregation/count queries (bounded) and count canonical tasks only (kind=client)
+    // to avoid inflating totals with worker-visible open mirrors.
+    final futures = <String, Future<int>>{
+      'users': _count(_db.collection('users')),
+      'clients': _count(_db.collection('users').where('role', isEqualTo: 'client')),
+      'workers': _count(_db.collection('users').where('role', isEqualTo: 'worker')),
+      'verifiedUsers': _count(_db.collection('users').where('verificationStatus', isEqualTo: 'verified')),
+      'pendingVerifications': _count(_db.collection('users').where('verificationStatus', isEqualTo: 'pending')),
+      'suspendedUsers': _count(_db.collection('users').where('accountStatus', isEqualTo: 'suspended')),
+      'tasks': _count(_db.collection('tasks').where('kind', isEqualTo: 'client')),
+      'jobs': _count(_db.collection('jobs')),
+      'offers': _count(_db.collection('offers')),
+      'reviews': _count(_db.collection('reviews')),
+      'workerProfiles': _count(_db.collection('workers')),
+      'reports': _count(_db.collection('reports')),
+      'openReports': _count(_db.collection('reports').where('status', whereIn: ['open', 'reviewing'])),
+      'disputes': _count(_db.collection('disputes')),
+      'openDisputes': _count(_db.collection('disputes').where('status', whereIn: ['open', 'reviewing'])),
     };
+
+    final entries = await Future.wait(futures.entries.map((e) async {
+      try {
+        return MapEntry(e.key, await e.value);
+      } catch (_) {
+        return MapEntry(e.key, -1);
+      }
+    }));
+    final out = <String, int>{for (final e in entries) e.key: e.value};
+
+    // Notification items are a collection group; count aggregation may not be available
+    // on all SDK/runtime combos. Fall back to a bounded read (limit) and mark as approximate only if capped.
+    try {
+      final notifAgg = await _db.collectionGroup('items').count().get();
+      out['notifications'] = notifAgg.count ?? 0;
+    } catch (_) {
+      try {
+        final snap = await _db.collectionGroup('items').limit(1001).get();
+        out['notifications'] = snap.docs.length;
+        out['notificationsCapped'] = snap.docs.length >= 1001 ? 1 : 0;
+      } catch (_) {
+        out['notifications'] = -1;
+      }
+    }
+    return out;
   }
 
   Stream<QuerySnapshot<Map<String, dynamic>>> usersStream({int limit = 200}) {
@@ -99,7 +75,8 @@ class AdminService {
 
   Stream<QuerySnapshot<Map<String, dynamic>>> tasksStream({int limit = 100}) {
     _guard();
-    return _db.collection('tasks').limit(limit).snapshots();
+    // Canonical tasks only (kind=client). Excludes worker-visible open mirrors.
+    return _db.collection('tasks').where('kind', isEqualTo: 'client').limit(limit).snapshots();
   }
 
   Stream<QuerySnapshot<Map<String, dynamic>>> jobsStream({int limit = 100}) {

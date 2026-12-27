@@ -116,14 +116,20 @@ class _OverviewTabState extends State<_OverviewTab> {
           ));
         }
         final s = snap.data ?? {};
-        Widget stat(String label, int value, IconData icon) => Container(
+        String countLabel(String key) {
+          final v = s[key];
+          if (v == null || v < 0) return 'N/A';
+          if (key == 'notifications' && (s['notificationsCapped'] ?? 0) == 1) return '1000+';
+          return '$v';
+        }
+        Widget stat(String label, String value, IconData icon) => Container(
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(color: kCard, borderRadius: BorderRadius.circular(12), border: Border.all(color: kBorder)),
           child: Row(children: [
             Container(width: 40, height: 40, decoration: BoxDecoration(color: kLightGreen, borderRadius: BorderRadius.circular(10)), child: Icon(icon, color: kGreen, size: 20)),
             const SizedBox(width: 12),
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('$value', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: kDark)),
+              Text(value, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: kDark)),
               Text(label, style: TextStyle(fontSize: 12, color: kGrey)),
             ])),
           ]),
@@ -139,31 +145,31 @@ class _OverviewTabState extends State<_OverviewTab> {
               ]),
               Text('Live Firestore data. Admin access is enforced by Firebase custom claim + Firestore rules.', style: TextStyle(fontSize: 12, color: kGrey)),
               const SizedBox(height: 16),
-              stat('Total users', s['users'] ?? 0, Icons.groups_outlined),
+              stat('Total users', countLabel('users'), Icons.groups_outlined),
               const SizedBox(height: 10),
-              stat('Clients', s['clients'] ?? 0, Icons.person_outline),
+              stat('Clients', countLabel('clients'), Icons.person_outline),
               const SizedBox(height: 10),
-              stat('Workers', s['workers'] ?? 0, Icons.handyman_outlined),
+              stat('Workers', countLabel('workers'), Icons.handyman_outlined),
               const SizedBox(height: 10),
-              stat('Pending verifications', s['pendingVerifications'] ?? 0, Icons.hourglass_top_outlined),
+              stat('Pending verifications', countLabel('pendingVerifications'), Icons.hourglass_top_outlined),
               const SizedBox(height: 10),
-              stat('Verified users', s['verifiedUsers'] ?? 0, Icons.verified_outlined),
+              stat('Verified users', countLabel('verifiedUsers'), Icons.verified_outlined),
               const SizedBox(height: 10),
-              stat('Suspended users', s['suspendedUsers'] ?? 0, Icons.block_outlined),
+              stat('Suspended users', countLabel('suspendedUsers'), Icons.block_outlined),
               const SizedBox(height: 10),
-              stat('Tasks', s['tasks'] ?? 0, Icons.assignment_outlined),
+              stat('Tasks (canonical, excludes mirrors)', countLabel('tasks'), Icons.assignment_outlined),
               const SizedBox(height: 10),
-              stat('Jobs', s['jobs'] ?? 0, Icons.work_outline),
+              stat('Jobs', countLabel('jobs'), Icons.work_outline),
               const SizedBox(height: 10),
-              stat('Offers', s['offers'] ?? 0, Icons.local_offer_outlined),
+              stat('Offers', countLabel('offers'), Icons.local_offer_outlined),
               const SizedBox(height: 10),
-              stat('Reviews', s['reviews'] ?? 0, Icons.star_outline),
+              stat('Reviews', countLabel('reviews'), Icons.star_outline),
               const SizedBox(height: 10),
-              stat('Reports (open)', s['openReports'] ?? 0, Icons.flag_outlined),
+              stat('Reports (open/reviewing)', countLabel('openReports'), Icons.flag_outlined),
               const SizedBox(height: 10),
-              stat('Disputes (open)', s['openDisputes'] ?? 0, Icons.gavel_outlined),
+              stat('Disputes (open/reviewing)', countLabel('openDisputes'), Icons.gavel_outlined),
               const SizedBox(height: 10),
-              stat('Notification items', s['notifications'] ?? 0, Icons.notifications_outlined),
+              stat('Notification items', countLabel('notifications'), Icons.notifications_outlined),
               const SizedBox(height: 16),
               Container(
                 padding: const EdgeInsets.all(14),
@@ -390,9 +396,9 @@ class _UsersTabState extends State<_UsersTab> {
                   ]),
                   const SizedBox(height: 10),
                   Wrap(spacing: 8, runSpacing: 8, children: [
-                    OutlinedButton(onPressed: () async { final note = await _promptForNote(context, title: 'Approve worker', hint: 'Optional note/reason (saved in audit/status)'); if (note == null || !context.mounted) return; final ok = await _confirmAdminAction(context, title: 'Approve worker?', message: 'Approve verification for $name?'); if (!ok || !context.mounted) return; await _setVerification(context, d.id, 'verified', reason: note); }, child: const Text('Verify')),
-                    OutlinedButton(onPressed: () async { final note = await _promptForNote(context, title: 'Reject worker', hint: 'Optional note/reason (saved in audit/status)'); if (note == null || !context.mounted) return; final ok = await _confirmAdminAction(context, title: 'Reject worker?', message: 'Reject verification for $name?'); if (!ok || !context.mounted) return; await _setVerification(context, d.id, 'rejected', reason: note); }, child: const Text('Reject')),
-                    OutlinedButton(onPressed: () async { final note = await _promptForNote(context, title: 'Reset verification', hint: 'Optional note/reason (saved in audit/status)'); if (note == null || !context.mounted) return; final ok = await _confirmAdminAction(context, title: 'Reset verification?', message: 'Reset verification state for $name?'); if (!ok || !context.mounted) return; await _setVerification(context, d.id, 'unverified', reason: note); }, child: const Text('Reset')),
+                    if (role == 'worker') OutlinedButton(onPressed: () async { final note = await _promptForNote(context, title: 'Approve worker', hint: 'Optional note/reason (saved in audit/status)'); if (note == null || !context.mounted) return; final ok = await _confirmAdminAction(context, title: 'Approve worker?', message: 'Approve verification for $name?'); if (!ok || !context.mounted) return; await _setVerification(context, d.id, 'verified', reason: note); }, child: const Text('Verify')),
+                    if (role == 'worker') OutlinedButton(onPressed: () async { final note = await _promptForNote(context, title: 'Reject worker', hint: 'Reason (required, visible in audit)'); if (note == null || !context.mounted) return; if (note.trim().isEmpty) { showAppToast(context, 'Rejection reason is required.'); return; } final ok = await _confirmAdminAction(context, title: 'Reject worker?', message: 'Reject verification for $name?'); if (!ok || !context.mounted) return; await _setVerification(context, d.id, 'rejected', reason: note.trim()); }, child: const Text('Reject')),
+                    if (role == 'worker') OutlinedButton(onPressed: () async { final note = await _promptForNote(context, title: 'Reset verification', hint: 'Optional note/reason (saved in audit/status)'); if (note == null || !context.mounted) return; final ok = await _confirmAdminAction(context, title: 'Reset verification?', message: 'Reset verification state for $name?'); if (!ok || !context.mounted) return; await _setVerification(context, d.id, 'unverified', reason: note); }, child: const Text('Reset')),
                     OutlinedButton(onPressed: () => _showUserDetails(context, d.id, data), child: const Text('Details')),
                     OutlinedButton(
                       onPressed: () async {
@@ -472,7 +478,7 @@ class _TasksTabState extends State<_TasksTab> {
             docs = docs.where((d) {
               final data = d.data();
               final m = (data['data'] is Map) ? Map<String, dynamic>.from(data['data']) : data;
-              final s = (m['status'] ?? data['kind'] ?? '').toString().toLowerCase();
+              final s = (data['status'] ?? m['status'] ?? '').toString().toLowerCase();
               return s == _status;
             }).toList();
           }
@@ -480,7 +486,7 @@ class _TasksTabState extends State<_TasksTab> {
             docs = docs.where((d) {
               final data = d.data();
               final m = (data['data'] is Map) ? Map<String, dynamic>.from(data['data']) : data;
-              final hay = '${m['title'] ?? ''} ${data['ownerId'] ?? ''} ${d.id} ${m['status'] ?? ''}'.toLowerCase();
+              final hay = '${m['title'] ?? ''} ${data['title'] ?? ''} ${data['ownerId'] ?? ''} ${d.id} ${data['status'] ?? m['status'] ?? ''} ${data['approvalStatus'] ?? ''}'.toLowerCase();
               return hay.contains(_q);
             }).toList();
           }
@@ -496,13 +502,14 @@ class _TasksTabState extends State<_TasksTab> {
               final d = docs[i];
               final data = d.data();
               final m = (data['data'] is Map) ? Map<String, dynamic>.from(data['data']) : data;
-              final title = (m['title'] ?? 'Untitled task').toString();
-              final status = (m['status'] ?? data['kind'] ?? '').toString();
+              final title = (m['title'] ?? data['title'] ?? 'Untitled task').toString();
+              final status = (data['status'] ?? m['status'] ?? '').toString();
+              final approval = (data['approvalStatus'] ?? '').toString();
               final owner = (data['ownerId'] ?? '').toString();
-              final budget = (m['budget'] ?? '').toString();
+              final budget = (m['budget'] ?? data['budget'] ?? '').toString();
               return _adminCard(
                 title: title,
-                subtitle: 'Status: $status${budget.isNotEmpty ? ' • Budget: $budget' : ''}\nOwner: $owner\nID: ${d.id}',
+                                subtitle: 'Status: $status${approval.isNotEmpty ? ' • Approval: $approval' : ''}${budget.isNotEmpty ? ' • Budget: $budget' : ''}\nOwner: $owner\nID: ${d.id}',
                 trailing: Wrap(spacing: 4, children: [
                   if (status == 'Pending Admin Approval') TextButton(onPressed: () async {
                     final ok = await _confirmAdminAction(context, title: 'Approve task?', message: 'Approve "$title"? It will become visible to workers.');

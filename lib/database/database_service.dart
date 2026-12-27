@@ -64,6 +64,8 @@ abstract class DatabaseService {
 
   Future<Map<String, dynamic>> requestJobCompletion(String jobId);
 
+  Future<Map<String, dynamic>> startJob(String jobId);
+
   Future<Map<String, dynamic>> confirmJobCompletion(String jobId);
 
   Future<List<Map<String, String>>> getOffersForTask(String taskTitle);
@@ -202,6 +204,9 @@ class NoOpDatabaseService implements DatabaseService {
 
   @override
   Future<Map<String, dynamic>> requestJobCompletion(String jobId) async => const {'ok': false, 'message': 'Not implemented'};
+
+  @override
+  Future<Map<String, dynamic>> startJob(String jobId) async => const {'ok': false, 'message': 'Not implemented'};
 
   @override
   Future<Map<String, dynamic>> confirmJobCompletion(String jobId) async => const {'ok': false, 'message': 'Not implemented'};

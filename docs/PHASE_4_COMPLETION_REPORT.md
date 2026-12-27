@@ -1,4 +1,4 @@
-# PHASE 4 Completion Report (Honest)
+﻿# PHASE 4 Completion Report (Honest)
 
 **Date:** 2026-12-27  
 **Branch:** `saif-ui`  
@@ -6,13 +6,16 @@
 **Automated test Firebase:** `kaam-efa04-rules-test` only
 
 ## Status
-- **Phase 4 overall:** PARTIAL (4.1 and 4.2 closed with emulator evidence; 4.3-4.6 not fully closed)
+- **Phase 4 overall:** PARTIAL (4.1-4.9 supported scope closed in code + emulator/regression/build evidence; manual device QA still pending; APK is debug-signed testing build, not production-signed)
 - **Checkpoint 4.1 Client task submission + Admin approval:** PASS (code + emulator tests; no device/manual UI verification)
 - **Checkpoint 4.2 Worker discovery + atomic acceptance:** PASS (code + emulator tests, including genuine concurrent acceptance; no device/manual UI verification)
-- **Checkpoint 4.3 Work start/completion lifecycle:** PARTIAL (existing lifecycle preserved; not fully re-audited end-to-end)
-- **Checkpoint 4.4 Chat/Notifications integration:** PARTIAL (foundation only)
-- **Checkpoint 4.5 Security/consistency/performance hardening:** PARTIAL
-- **Checkpoint 4.6 Full regression + Android APK build:** NOT DONE (no APK build)
+- **Checkpoint 4.3 Work start/completion lifecycle:** PASS (code + emulator tests/fault-injection for supported lifecycle; no device/manual UI verification)
+- **Checkpoint 4.4 Chat/Notifications integration:** PASS for Chat (supported scope; code + rules/service security evidence + emulator regression; no device/manual real-time UI walkthrough). Notifications not reworked in this pass.
+- **Checkpoint 4.5 Security/consistency/performance hardening:** PARTIAL (no broad audit beyond touched flows)
+- **Checkpoint 4.6 Admin, Reports & Disputes closure (Prompt 6/10):** PASS for supported scope (code + rules/integration evidence; see `docs/PHASE_4_6_ADMIN_REPORTS_DISPUTES_REPORT.md`).
+- **Checkpoint 4.7 Full integration/regression (Prompt 7/10):** PASS for supported scope (fault-injection rerun + full regression on `kaam-efa04-rules-test`; no device/manual UI). See `docs/PHASE_4_7_INTEGRATION_REPORT.md`.
+- **Checkpoint 4.8 Security/reliability/performance/build-readiness audit (Prompt 8/10):** PASS for supported audit scope (real fixes applied + full regression/fault-injection green; release signing still debug-only). See `docs/PHASE_4_8_SECURITY_RELIABILITY_REPORT.md`.
+- **Checkpoint 4.9 Final regression + APK build/verification (Prompt 9/10):** PASS (full regression green on `kaam-efa04-rules-test`; release-mode prod APK built and verified; debug-signed testing APK, no physical device testing). See `docs/PHASE_4_9_FINAL_BUILD_REPORT.md`.
 
 ## What was implemented/fixed in this pass (Phase 4.1 closure)
 - **Admin approval backend (`adminReviewTask`) verified/completed:**
@@ -67,14 +70,14 @@
 ## Tests / evidence (actual)
 
 ### Backend / rules (emulator project: `kaam-efa04-rules-test`)
-- `node --check functions/index.js` — PASS (exit code 0)
-- Firestore rules: `firebase emulators:exec --project kaam-efa04-rules-test --only firestore "cd rules_tests && node --test --test-timeout=120000 firestore.rules.test.mjs"` — **PASS** (30 tests, 30 pass, 0 fail, exit code 0)
-- Storage rules: `firebase emulators:exec --project kaam-efa04-rules-test --only storage "cd rules_tests && node --test --test-timeout=120000 storage.rules.test.mjs"` — **PASS** (5 tests, 5 pass, 0 fail, exit code 0)
-- Full Functions/Auth/Firestore/Storage integration: `firebase emulators:exec --project kaam-efa04-rules-test --only auth,functions,firestore,storage "node --test --test-timeout=180000 rules_tests/functions.integration.test.mjs"` — **PASS** (67 tests, 67 pass, 0 fail, 0 cancelled, 0 skipped, exit code 0)
+- `node --check functions/index.js` â€” PASS (exit code 0)
+- Firestore rules: `firebase emulators:exec --project kaam-efa04-rules-test --only firestore "cd rules_tests && node --test --test-timeout=120000 firestore.rules.test.mjs"` â€” **PASS** (30 tests, 30 pass, 0 fail, exit code 0)
+- Storage rules: `firebase emulators:exec --project kaam-efa04-rules-test --only storage "cd rules_tests && node --test --test-timeout=120000 storage.rules.test.mjs"` â€” **PASS** (5 tests, 5 pass, 0 fail, exit code 0)
+- Full Functions/Auth/Firestore/Storage integration: `firebase emulators:exec --project kaam-efa04-rules-test --only auth,functions,firestore,storage "node --test --test-timeout=180000 rules_tests/functions.integration.test.mjs"` â€” **PASS** (67 tests, 67 pass, 0 fail, 0 cancelled, 0 skipped, exit code 0)
 
 ### Flutter
-- `flutter analyze` — PASS (No issues found)
-- `flutter test` — PASS (27/27, All tests passed)
+- `flutter analyze` â€” PASS (No issues found)
+- `flutter test` â€” PASS (27/27, All tests passed)
 
 ## Phase 4.1 acceptance checklist (evidence-based)
 - [x] Client submission is secure (rules enforce pending-admin-approval client task; no approval metadata).
@@ -116,7 +119,7 @@
 - `docs/PHASE_3_EXECUTION_STATE.md` (updated)
 - `docs/KAAM_ADMIN_COMPLETION_REPORT.md` (addendum updated)
 
-## Phase 4.2 closure (2026-12-27, this pass) — PASS (code + emulator evidence; no device/manual UI)
+## Phase 4.2 closure (2026-12-27, this pass) â€” PASS (code + emulator evidence; no device/manual UI)
 
 ### Implementation (exact)
 - Preserved Phase 4.1 implementation; no rewrite.
@@ -141,13 +144,13 @@
 - Existing Firestore rules tests confirm direct offer-status/task-assignment/job-forgery writes blocked.
 
 ### Tests / evidence (Phase 4.2 pass)
-- `node --check functions/index.js` — PASS (exit code 0)
-- Firestore rules (`kaam-efa04-rules-test --only firestore`): `node --test --test-timeout=120000 firestore.rules.test.mjs` — **PASS (30/30, exit 0)**
-- Storage rules (`kaam-efa04-rules-test --only storage`): `node --test --test-timeout=120000 storage.rules.test.mjs` — **PASS (5/5, exit 0)**
-- Full Functions/Auth/Firestore/Storage integration (`kaam-efa04-rules-test --only auth,functions,firestore,storage`): `node --test --test-timeout=180000 rules_tests/functions.integration.test.mjs` — **PASS (72/72, fail 0, cancelled 0, skipped 0, exit 0)**
-- AcceptOffer transaction fail-point (`KAAM_TEST_FAIL_POINT=after_accept_offer_reads_before_writes`, emulators auth/functions/firestore/storage): `node --test --test-timeout=180000 rules_tests/functions.accept_offer_fault_injection.test.mjs` — **PASS (1/1, exit 0)**
-- `flutter analyze` — PASS (No issues found, exit 0)
-- `flutter test` — PASS (27/27, exit 0)
+- `node --check functions/index.js` â€” PASS (exit code 0)
+- Firestore rules (`kaam-efa04-rules-test --only firestore`): `node --test --test-timeout=120000 firestore.rules.test.mjs` â€” **PASS (30/30, exit 0)**
+- Storage rules (`kaam-efa04-rules-test --only storage`): `node --test --test-timeout=120000 storage.rules.test.mjs` â€” **PASS (5/5, exit 0)**
+- Full Functions/Auth/Firestore/Storage integration (`kaam-efa04-rules-test --only auth,functions,firestore,storage`): `node --test --test-timeout=180000 rules_tests/functions.integration.test.mjs` â€” **PASS (72/72, fail 0, cancelled 0, skipped 0, exit 0)**
+- AcceptOffer transaction fail-point (`KAAM_TEST_FAIL_POINT=after_accept_offer_reads_before_writes`, emulators auth/functions/firestore/storage): `node --test --test-timeout=180000 rules_tests/functions.accept_offer_fault_injection.test.mjs` â€” **PASS (1/1, exit 0)**
+- `flutter analyze` â€” PASS (No issues found, exit 0)
+- `flutter test` â€” PASS (27/27, exit 0)
 
 ### Files changed in this pass (Phase 4.2)
 - `functions/index.js`
@@ -159,6 +162,31 @@
 - `docs/PHASE_4_COMPLETION_REPORT.md` (updated)
 - `docs/PHASE_3_EXECUTION_STATE.md` (updated)
 
+## Phase 4.3 closure (2026-12-27, this pass) ? PASS (code + emulator evidence; no device/manual UI)
+
+### Implementation (exact)
+- Preserved Phase 4.1/4.2 accepted behavior (no rewrite of accepted work). Reused existing lifecycle callables and hardened them.
+- Added trusted `startJob` callable (`functions/index.js`): auth + rate limit; only assigned worker may start; validates job/task existence and assignment/client consistency; rejects cancelled/completed/completion-requested/incompatible states; supports `Assigned -> In Progress` and idempotent start for already-`In Progress` jobs (records started metadata if missing); atomically updates job + canonical task + open mirror; writes deterministic audit (`start_job_{jobId}`) and client notification (`job_started_{jobId}_{workerUid}`); no duplicate side effects on idempotent repeat.
+- Hardened `requestJobCompletion`: only assigned worker; rejects before start (`Assigned`), cancelled/completed/invalid states; requires `In Progress`; idempotent when already `CompletionRequested`; validates task/job consistency; atomically updates task+job+mirror; records actor/timestamp; writes deterministic audit and client notification.
+- Hardened `confirmJobCompletion`: only task owner/client can confirm; requires valid `CompletionRequested` state; rejects invalid/cancelled states; idempotent when already `Completed`; validates task/job ownership/worker consistency; atomically completes task+job+mirror; records actor/timestamp; writes deterministic audit and worker notification; no payment/wallet side effects added.
+- Invalid transitions/cancellation: `cancelTask` remains owner-only for pre-assignment states and blocks assigned/active jobs; lifecycle callables block cancelled/completed/reopened/out-of-order transitions.
+- Flutter minimal integration: added `startJob` to DB interface/Firestore service and Worker My Jobs `Start Work` action for `Assigned` jobs with loading guard, server-confirmed success/error, refresh (`lib/database/database_service.dart`, `lib/database/firestore_database_service.dart`, `lib/worker_screens/my_job_screen.dart`). Existing client confirm-completion UI/callable flow preserved.
+
+### Tests / evidence (Phase 4.3 pass, all backend tests on kaam-efa04-rules-test)
+- `node --check functions/index.js` ? PASS (exit 0)
+- Targeted lifecycle integration (`--test-name-pattern=Phase4.3`): PASS (**6/6**, exit 0)
+- Full Functions/Auth/Firestore/Storage integration: PASS (**78/78, fail 0, cancelled 0, skipped 0, exit 0**) (includes existing 4.1/4.2 and 3.1 lifecycle tests)
+- Firestore rules: PASS (**30/30, exit 0**)
+- Storage rules: PASS (**5/5, exit 0**)
+- Lifecycle fault-injection no-partial-state (`KAAM_TEST_FAIL_POINT=after_start_job_reads_before_writes`, `...request...`, `...confirm...`, `rules_tests/functions.lifecycle_fault_injection.test.mjs`): PASS (**1/1 each, exit 0**)
+- Existing acceptOffer fault-injection regression (`after_accept_offer_reads_before_writes`): PASS (**1/1, exit 0**)
+- `flutter analyze` ? PASS (No issues found, exit 0)
+- `flutter test` ? PASS (**27/27, exit 0**)
+
+### Notes / limits
+- No device/manual UI walkthrough.
+- Acceptance still sets `In Progress` in existing model (preserved); explicit start-work callable/UI is implemented and verified for Assigned/idempotent-In-Progress cases. No post-assignment cancellation workflow invented.
+
 ## Safety
 - No Firebase deploy.
 - No production/staging data changes.
@@ -166,3 +194,91 @@
 - No secrets exposed.
 - No git reset/clean/stash/checkout/switch/commit/push.
 - No APK rebuild.
+
+## Phase 4.4 closure (2026-12-27, this pass) — PASS (Chat supported scope; emulator evidence; no device/manual UI)
+
+### Implementation (exact)
+- Preserved existing chat schema/IDs (`chat_<sortedUid1>_<sortedUid2>`) and existing ChatScreen/notification entry points.
+- Hardened Firestore chat rules: strict chat create/update/message constraints (participant-only, sender identity, no whitespace-only messages, no participant mutation, read-mark only changes caller unread key, message-update requires sender metadata changes).
+- Hardened `FirestoreDatabaseService` chat methods: job-relationship check before new conversation open/create, participant validation on existing chat, idempotent optional clientMessageId send path, atomic batch message+chat metadata write, mark-read updates only caller unread key and no-ops when already 0.
+- Added real conversation list UI (`lib/client_screens/messages_screen.dart`) wired into Client/Worker drawers; shows real Firestore conversations, last message, time, unread badge.
+- ChatScreen: keeps real-time stream, send guard, loading/empty/error/retry, marks read on open and when incoming messages viewed (deduped).
+
+### Tests / evidence (Phase 4.4 pass, backend tests on kaam-efa04-rules-test)
+- `node --check functions/index.js` — PASS (exit 0)
+- `flutter analyze` — PASS (No issues found)
+- `flutter test` — PASS (27/27, exit 0)
+- Firestore rules (`--only firestore`, `firestore.rules.test.mjs`) — PASS (exit 0; includes Phase 4.4 chat rule cases)
+- Storage rules (`--only storage`, `storage.rules.test.mjs`) — PASS (5/5, exit 0)
+- Full Functions/Auth/Firestore/Storage integration (`--only auth,functions,firestore,storage`, `functions.integration.test.mjs`) — PASS (exit 0, `Script exited successfully (code 0)`)
+- AcceptOffer fault-injection regression (`KAAM_TEST_FAIL_POINT=after_accept_offer_reads_before_writes`) — PASS (1/1, exit 0)
+- Lifecycle fault-injection no-partial-state (`after_start_job_reads_before_writes`, `after_request_completion_reads_before_writes`, `after_confirm_completion_reads_before_writes`) — PASS (1/1 each, exit 0)
+
+### Limits
+- No device/manual real-time two-device UI walkthrough.
+- Job-relationship enforcement for new chat creation is service-side (rules cannot query jobs).
+- Timestamps remain client-generated millis for schema compatibility.
+- Conversation list name resolution is minimal (short user ID label).
+- Phase 4.5/4.6 remain incomplete; no APK rebuild.
+
+## Phase 4.5 closure (2026-12-27, this pass) - PASS (in-app notifications supported scope; emulator evidence; no FCM push)
+
+### Implementation (exact)
+- Reused existing `notifications/{uid}/items` architecture and existing trusted notification producers (task review, accept/start/request/confirm, report/dispute status, worker verification).
+- Fixed verification notification schema to include top-level `type/title/body/read` + nested `data` (backward compatible).
+- Added missing supported event: `submitOffer` now writes deterministic `offer_received_{offerId}` notification to task owner (transactional, no self-notify, no duplicate on retry).
+- Hardened Firestore rules: notifications are backend-create-only; clients cannot create/delete/forge notification docs; owner may only mark read (`read/readAt/updatedAt`) and cannot tamper with protected fields.
+- Client/Worker notification screens: added refresh + pull-to-refresh + mark-all in-flight guard + safe navigation for offer_received/chat/task review contexts + error/empty/loading retained.
+- No FCM push configured/verified; no push claims.
+
+### Tests / evidence (all backend tests on `kaam-efa04-rules-test`)
+- `node --check functions/index.js` PASS (exit 0)
+- Firestore rules (`--only firestore`, `firestore.rules.test.mjs`) PASS (**37/37, exit 0**)
+- Storage rules (`--only storage`, `storage.rules.test.mjs`) PASS (**5/5, exit 0**)
+- Full Functions/Auth/Firestore/Storage integration (`--only auth,functions,firestore,storage`, `functions.integration.test.mjs`) PASS (**80/80, fail 0, cancelled 0, skipped 0, exit 0**) including Phase4.5 + existing 4.1/4.2/4.3 regressions
+- AcceptOffer fault-injection regression (`KAAM_TEST_FAIL_POINT=after_accept_offer_reads_before_writes`) PASS (**1/1, exit 0**)
+- Lifecycle fault-injection regressions (`functions.lifecycle_fault_injection.test.mjs`) PASS (**1/1 each, exit 0**) for `after_start_job_reads_before_writes`, `after_request_completion_reads_before_writes`, `after_confirm_completion_reads_before_writes`
+- `flutter analyze` PASS (exit 0)
+- `flutter test` PASS (**27/27, exit 0**)
+
+### Safety
+- No deploy, no prod/staging data changes, no fake records, no secrets, no git history operations, no APK rebuild.
+
+## Phase 4.7 closure (2026-12-27, this pass) - PASS (supported scope; emulator/code evidence)
+- Reused Phase 4.1-4.6 implementations; no rewrite and no security weakening.
+- Completed pending fault-injection verification on fresh stable emulators (kaam-efa04-rules-test, no overlapping sessions):
+  - fail_point_guard.test.mjs: 1/1 PASS (exit 0)
+  - functions.accept_offer_fault_injection.test.mjs (KAAM_TEST_FAIL_POINT=after_accept_offer_reads_before_writes): 1/1 PASS (exit 0)
+  - functions.lifecycle_fault_injection.test.mjs (after_start_job_reads_before_writes): 1/1 PASS (exit 0)
+  - functions.lifecycle_fault_injection.test.mjs (after_request_completion_reads_before_writes): 1/1 PASS (exit 0)
+  - functions.lifecycle_fault_injection.test.mjs (after_confirm_completion_reads_before_writes): 1/1 PASS (exit 0)
+  - functions.reconcile_fault_injection.test.mjs (before_claim_update): 1/1 PASS (exit 0)
+  - functions.reconcile_fault_injection.test.mjs (after_claim_before_clear): 1/1 PASS (exit 0)
+- Full regression (kaam-efa04-rules-test):
+  - node --check functions/index.js: PASS (exit 0)
+  - Firestore rules: 37/37 PASS (exit 0)
+  - Storage rules: 5/5 PASS (exit 0)
+  - Full Functions/Auth/Firestore/Storage integration: 83/83 PASS, fail 0 (exit 0) on clean rerun
+  - flutter analyze: PASS (exit 0)
+  - flutter test: 27/27 PASS (exit 0)
+- Transient note: first full integration run failed once with Phase3 cancelTask: rate limiting blocks excessive cancellations (82/83, exit 1); same test passed in isolation (1/1, exit 0) and full suite passed on clean rerun (83/83, exit 0). No product code changed.
+- Workflow/lifecycle review: acceptance->In Progress model remains consistent; startJob callable/UI exists and is idempotent for Assigned/In-Progress cases; no hidden start action required for normal flow. Chat/notifications/reports-disputes supported integrations verified by code+tests.
+- Limitations: no manual device UI walkthrough; no APK build; FCM push not configured; no end-user report-creation UI in existing design; verification document upload/review UI not implemented.
+
+## Phase 4.8 closure (2026-12-27, this pass) - PASS (supported audit scope; emulator/code evidence)
+- Security fixes (real, no weakening): tightened jobs Firestore read rule to admin/participant only; blocked client-side earnings create/update/delete (admin/server only); removed duplicate chat delete rule; removed forbidden client-side ddJob() + fake local job insertion after offer submit (trusted callable path only).
+- Reliability/performance fix: replaced unscoped full jobs collection preload with bounded participant-scoped queries (ownerId/clientId/workerId, limit 100 each) + dedupe.
+- Android build readiness inspected: debug config functional; release config structurally valid but uses debug signing (TODO) - real release keystore/signing required and not invented. Manifest permissions/Firebase flavor config reviewed.
+- Full regression (kaam-efa04-rules-test): node --check PASS (exit 0); Firestore rules 37/37 PASS (exit 0); Storage rules 5/5 PASS (exit 0); Full Functions/Auth/Firestore/Storage integration 83/83 PASS fail 0 (exit 0, clean rerun); fail_point_guard 1/1 PASS (exit 0); accept_offer fault-injection 1/1 PASS (exit 0); lifecycle fault-injection 1/1 PASS each for start/request/confirm (exit 0); reconcile fault-injection 1/1 PASS each for before_claim_update/after_claim_before_clear (exit 0); flutter analyze PASS (exit 0); flutter test 27/27 PASS (exit 0).
+- Transient note: first full integration run failed once with Phase3 cancelTask: rate limiting blocks excessive cancellations (82/83, exit 1); clean rerun passed 83/83 (exit 0). No rate-limit/test weakening.
+- Limitations: no manual device UI walkthrough; no APK build; release signing not production-ready; FCM push not configured; no end-user report-creation UI by design.
+
+## Phase 4.9 closure (2026-12-27, this pass) - PASS (final regression + APK build/verification)
+- Final regression (all PASS, exit code 0): `node --check functions/index.js`; `flutter analyze` (No issues found); `flutter test` (27/27); Firestore rules emulator `kaam-efa04-rules-test` (37/37); Storage rules emulator `kaam-efa04-rules-test` (5/5); full Functions/Auth/Firestore/Storage integration emulator `kaam-efa04-rules-test` (83/83, fail 0, cancelled 0, skipped 0).
+- Fault-injection suites rerun on fresh emulators (`kaam-efa04-rules-test`, exit 0 each): `fail_point_guard` (1/1, no emulator); accept-offer `after_accept_offer_reads_before_writes` (1/1); lifecycle `after_start_job_reads_before_writes` (1/1), `after_request_completion_reads_before_writes` (1/1), `after_confirm_completion_reads_before_writes` (1/1); reconcile `before_claim_update` (1/1), `after_claim_before_clear` (1/1).
+- Android config validated: `applicationId`/namespace `com.example.kaam` matches Firebase `google-services.json` package/project (`kaam-efa04`); no applicationId change; no secrets exposed.
+- Release signing decision: no production keystore/key.properties found; did not invent/generate signing credentials. Built installable APK using existing debug signing config; **debug-signed testing APK (not production-signed)**.
+- APK build: `flutter build apk --release --flavor prod` (exit 0, `assembleProdRelease`, `√ Built build\app\outputs\flutter-apk\app-prod-release.apk`).
+- APK verification: file exists at `C:\flutter dev\Projects\kaam\build\app\outputs\flutter-apk\app-prod-release.apk`; size `58,181,048 bytes` (55.49 MB); `aapt2 dump badging` confirms package `com.example.kaam`, versionCode 1, versionName 1.0.0, minSdk 24, targetSdk 36, label `kaam`; `apksigner verify --print-certs` exit 0, signer `CN=Android Debug` (debug-signed).
+- No physical device testing performed. No Firebase deploy. No prod/staging data changes. No git history operations.
+- See `docs/PHASE_4_9_FINAL_BUILD_REPORT.md` for full evidence and install instructions.

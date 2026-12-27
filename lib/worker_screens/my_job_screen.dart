@@ -18,7 +18,7 @@ class MyJobsScreen extends StatefulWidget {
 }
 
 class _MyJobsScreenState extends State<MyJobsScreen> {
-  final filters = ['All', 'In Progress', 'CompletionRequested', 'Completed'];
+  final filters = ['All', 'Assigned', 'In Progress', 'CompletionRequested', 'Completed'];
   late String filter = widget.initialFilter;
   bool _loading = true;
   String? _error;
@@ -106,48 +106,126 @@ class _MyJobsScreenState extends State<MyJobsScreen> {
     }
   }
 
+  Future<void> _raiseDispute(Map<String, String> job) async {
+    if (_busy) return;
+    final taskId = (job['taskId'] ?? '').toString().trim();
+    if (taskId.isEmpty) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Task ID missing. Refresh and try again.')));
+      return;
+    }
+    final reasonCtrl = TextEditingController();
+    final detailsCtrl = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Raise dispute'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(controller: reasonCtrl, decoration: const InputDecoration(labelText: 'Reason (required)')),
+          TextField(controller: detailsCtrl, decoration: const InputDecoration(labelText: 'Details (optional)')),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Submit')),
+        ],
+      ),
+    );
+    if (ok != true) {
+      reasonCtrl.dispose();
+      detailsCtrl.dispose();
+      return;
+    }
+    final reason = reasonCtrl.text.trim();
+    final details = detailsCtrl.text.trim();
+    reasonCtrl.dispose();
+    detailsCtrl.dispose();
+    if (reason.isEmpty) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Reason is required.')));
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      final res = await DatabaseService.instance.createDispute(taskId: taskId, reason: reason, details: details);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text((res['message'] ?? (res['ok'] == true ? 'Dispute submitted.' : 'Could not submit dispute.')).toString())));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> startWork(Map<String, String> job) async {
+    if (_busy) return;
+    final jobId = (job['jobId'] ?? job['id'] ?? '').toString();
+    if (jobId.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Job ID missing. Refresh and try again.')));
+      return;
+    }
+    final ok = await confirm(
+      'Start work?',
+      'Mark "${job['title']}" as started?',
+      'Start Work',
+    );
+    if (!ok || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      final res = await DatabaseService.instance.startJob(jobId);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text((res['message'] ?? (res['ok'] == true ? 'Work started.' : 'Could not start work.')).toString())));
+      if (res['ok'] == true) {
+        await _load();
+        appState.markChanged();
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   List<Widget> actionsFor(Map<String, String> job) {
+    final chat = SmallButton(
+      text: 'Open Chat',
+      onPressed: () => Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => ChatScreen(
+            name: job['client'] ?? 'Client',
+            subtitle: job['title'] ?? '',
+            otherUserId: job['clientId'] ?? job['ownerId'] ?? '',
+          ),
+        ),
+      ),
+    );
+    final dispute = SmallButton(
+      text: 'Raise Dispute',
+      onPressed: _busy ? null : () => _raiseDispute(job),
+    );
     switch (job['status']) {
+      case 'Assigned':
+        return [
+          chat,
+          SmallButton(
+            text: 'Start Work',
+            filled: true,
+            onPressed: _busy ? null : () => startWork(job),
+          ),
+          dispute,
+        ];
       case 'In Progress':
         return [
-          SmallButton(
-            text: 'Open Chat',
-            onPressed: () => Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (_) => ChatScreen(
-                  name: job['client'] ?? 'Client',
-                  subtitle: job['title'] ?? '',
-                  otherUserId: job['clientId'] ?? job['ownerId'] ?? '',
-                ),
-              ),
-            ),
-          ),
+          chat,
           SmallButton(
             text: 'Request Completion',
             filled: true,
             onPressed: _busy ? null : () => markDone(job),
           ),
+          dispute,
         ];
       case 'CompletionRequested':
         return [
-          SmallButton(
-            text: 'Open Chat',
-            onPressed: () => Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (_) => ChatScreen(
-                  name: job['client'] ?? 'Client',
-                  subtitle: job['title'] ?? '',
-                  otherUserId: job['clientId'] ?? job['ownerId'] ?? '',
-                ),
-              ),
-            ),
-          ),
+          chat,
           const Padding(
             padding: EdgeInsets.only(top: 8),
             child: Text('Waiting for client confirmation.', style: TextStyle(fontSize: 12)),
           ),
+          dispute,
         ];
       default:
         return [
