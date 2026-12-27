@@ -1,6 +1,6 @@
 ﻿# KAAM Phase 3 Execution State (Resume Point)
 
-**Updated:** 2026-12-27 (Phase 4.9 pass)  
+**Updated:** 2026-12-27 (Phase 4.10 pass)  
 **Branch:** `saif-ui` (unchanged)  
 **Production project:** `kaam-efa04` (NO deploy, NO prod/staging data changes)  
 **Emulator project for tests:** `kaam-efa04-rules-test` only
@@ -164,3 +164,12 @@ ode --check functions/index.js PASS (exit 0); Firestore rules PASS (37/37, exit 
 5. No APK rebuild unless explicitly requested by the next prompt; no git history operations.
 
 
+
+## Phase 4.10 Final device QA, worker verification, counters & payment integrity (2026-12-27, this pass) - PARTIAL
+- Code fixes (Dart-only, minimal): worker portal gated by profile completion + admin approval (worker_home_screen.dart, session.dart, irestore_database_service.dart sync); worker signup role-persistence fixed (create_account_screen.dart); worker skip-profile blocked (setup_profile_screen.dart); worker dashboard/profile counters now real Firestore jobs-derived (completed=Completed only; active=Assigned|In Progress|CompletionRequested; no sample counters; no task+job double-count). Fake payment data removed from worker earnings/client payments; real owner-filtered earnings read added; honest "No verified payments yet" empty state; unused client ddEarning() disabled (rules already deny earnings writes). Tests updated for new secure gated-worker behavior.
+- Automated regression (exact): 
+ode --check functions/index.js PASS (exit 0); lutter analyze PASS; lutter test PASS (27/27). kaam-efa04-rules-test emulators: Firestore rules PASS (exit 0); Storage rules PASS (fail 0, exit 0); full Functions/Auth/Firestore/Storage integration PASS on clean rerun (83/83, fail 0, exit 0). First integration attempt exited code 1 before summary capture; clean rerun passed (transient, no backend/rules changes).
+- APK rebuilt after Dart changes: lutter build apk --release --flavor prod PASS. Verified uild/app/outputs/flutter-apk/app-prod-release.apk (58,181,244 bytes, 2026-12-27 08:06:36 AM local), package com.example.kaam v1.0.0+1 minSdk24/targetSdk36, apksigner CN=Android Debug (debug-signed, NOT production-signed).
+- Physical device QA: BLOCKED (db devices -l no devices connected; expected Infinix X6528 not present). No APK install/launch/logcat/manual workflow test performed.
+- Payment integrity: no gateway/admin verification workflow exists; no fake data shown; completion does not create payment records; earnings writes remain server/admin-only by rules.
+- See docs/PHASE_4_10_DEVICE_VERIFICATION_REPORT.md.

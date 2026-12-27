@@ -1,17 +1,17 @@
 import 'package:flutter/material.dart';
 
+import '../auth/session.dart';
 import '../client_screens/logout.dart';
-import '../state/app_state.dart';
+import '../database/database_service.dart';
+import '../profile_screens/setup_profile_screen.dart';
 import '../widgets/widgets.dart';
 import 'browse_task_screen.dart';
 import 'earning_screen.dart';
-import 'kaam_score_card.dart';
 import 'my_job_screen.dart';
 import 'verification_screen.dart';
 import 'worker_drawer.dart';
 import 'worker_profile_screen.dart';
 import 'worker_notification_screen.dart';
-import 'worker_sample_data.dart';
 import 'worker_task_card.dart';
 
 class WorkerHomeScreen extends StatefulWidget {
@@ -27,72 +27,221 @@ class _WorkerHomeScreenState extends State<WorkerHomeScreen> {
   static const categories = ['Design', 'IT Support', 'Writing', 'Tutoring'];
   static const modes = ['Nearby', 'Remote'];
 
-  int countOf(String status) =>
-      myJobs.where((j) => j['status'] == status).length;
+  bool _loading = true;
+  String? _error;
+  int _completedCount = 0;
+  int _activeCount = 0;
+  List<Map<String, String>> _openTasks = const [];
 
-  void open(Widget screen) {
-    Navigator.push(context, MaterialPageRoute(builder: (_) => screen));
+  @override
+  void initState() {
+    super.initState();
+    _refresh();
   }
 
-  Widget topBar() {
+  Future<void> _refresh() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      await DatabaseService.instance.syncCurrentUser();
+      if (!mounted) return;
+      if (!UserSession.canAccessWorkerPortal) {
+        setState(() {
+          _loading = false;
+          _completedCount = 0;
+          _activeCount = 0;
+          _openTasks = const [];
+        });
+        return;
+      }
+      final jobs = await DatabaseService.instance.getMyJobs();
+      final open = await DatabaseService.instance.getOpenTasksForWorker();
+      if (!mounted) return;
+      final completed = jobs.where((j) => _normStatus(j) == 'completed').length;
+      final active = jobs.where((j) {
+        final s = _normStatus(j);
+        return s == 'assigned' || s == 'inprogress' || s == 'completionrequested';
+      }).length;
+      setState(() {
+        _completedCount = completed;
+        _activeCount = active;
+        _openTasks = open.take(3).toList();
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = 'Could not load worker dashboard. Pull to refresh or try again.';
+      });
+    }
+  }
+
+  static String _normStatus(Map<String, String> job) {
+    return (job['status'] ?? '').toString().trim().toLowerCase().replaceAll(' ', '').replaceAll('_', '');
+  }
+
+  void open(Widget screen) {
+    Navigator.push(context, MaterialPageRoute(builder: (_) => screen)).then((_) {
+      if (mounted) _refresh();
+    });
+  }
+
+  String get _workerFirstName {
+    final name = UserSession.name.trim();
+    if (name.isEmpty) return 'Worker';
+    return name.split(RegExp(r'\s+')).first;
+  }
+
+  String get _workerInitials {
+    final parts = UserSession.name.trim().split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();
+    if (parts.isEmpty) return 'W';
+    if (parts.length == 1) return parts.first.substring(0, 1).toUpperCase();
+    return (parts[0].substring(0, 1) + parts[1].substring(0, 1)).toUpperCase();
+  }
+
+  Widget _gateCard({
+    required IconData icon,
+    required String title,
+    required String message,
+    required String buttonText,
+    required VoidCallback onPressed,
+    String? secondaryText,
+    VoidCallback? onSecondary,
+  }) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: kCard,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: kBorder),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Icon(icon, color: kGreen, size: 28),
+        const SizedBox(height: 12),
+        Text(title, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: kDark)),
+        const SizedBox(height: 8),
+        Text(message, style: TextStyle(fontSize: 13, color: kGrey, height: 1.45)),
+        const SizedBox(height: 16),
+        SizedBox(width: double.infinity, child: PrimaryButton(text: buttonText, onPressed: onPressed)),
+        if (secondaryText != null && onSecondary != null) ...[
+          const SizedBox(height: 10),
+          Center(
+            child: TextButton(onPressed: onSecondary, child: Text(secondaryText)),
+          ),
+        ],
+      ]),
+    );
+  }
+
+  Widget _buildGate() {
+    final profileComplete = UserSession.isWorkerProfileComplete;
+    final status = UserSession.workerApprovalStatus.trim().toLowerCase();
+    final reason = UserSession.workerApprovalReason.trim();
+
+    if (!profileComplete) {
+      return _gateCard(
+        icon: Icons.person_outline,
+        title: 'Complete your worker profile',
+        message: 'To use the Worker Portal, complete your required profile details (name, city, and at least one skill). After that, submit your account for admin verification.',
+        buttonText: 'Complete Profile',
+        onPressed: () => open(const SetupProfileScreen(role: 'worker')),
+        secondaryText: 'Refresh status',
+        onSecondary: _refresh,
+      );
+    }
+
+    if (status == 'pending') {
+      return _gateCard(
+        icon: Icons.hourglass_top_rounded,
+        title: 'Verification pending',
+        message: 'Your worker profile is complete and your verification request is pending admin review. You can access the Worker Portal after an admin approves your account.',
+        buttonText: 'View Verification Status',
+        onPressed: () => open(const VerificationScreen()),
+        secondaryText: 'Refresh status',
+        onSecondary: _refresh,
+      );
+    }
+
+    if (status == 'rejected') {
+      final reasonText = reason.isEmpty ? '' : '\n\nAdmin reason: $reason';
+      return _gateCard(
+        icon: Icons.error_outline,
+        title: 'Verification rejected',
+        message: 'Your worker verification request was rejected. You cannot access protected worker features until your account is approved.$reasonText',
+        buttonText: 'View / Request Re-review',
+        onPressed: () => open(const VerificationScreen()),
+        secondaryText: 'Refresh status',
+        onSecondary: _refresh,
+      );
+    }
+
+    // not_requested / unknown
+    return _gateCard(
+      icon: Icons.verified_user_outlined,
+      title: 'Admin verification required',
+      message: 'Your worker profile is complete. Submit a verification request for admin review. Worker Portal features remain locked until an admin approves your account.',
+      buttonText: 'Go to Verification',
+      onPressed: () => open(const VerificationScreen()),
+      secondaryText: 'Refresh status',
+      onSecondary: _refresh,
+    );
+  }
+
+  Widget topBar({required bool gated}) {
     return Row(
       children: [
-        GestureDetector(
-          onTap: () => scaffoldKey.currentState?.openDrawer(),
-          child: Container(
+        if (!gated)
+          GestureDetector(
+            onTap: () => scaffoldKey.currentState?.openDrawer(),
+            child: Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: kBorder),
+              ),
+              child: Icon(Icons.menu, size: 20, color: kDark),
+            ),
+          )
+        else
+          Container(
             width: 36,
             height: 36,
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(10),
               border: Border.all(color: kBorder),
             ),
-            child: Icon(Icons.menu, size: 20, color: kDark),
+            child: Icon(Icons.lock_outline, size: 18, color: kGrey),
           ),
-        ),
         const SizedBox(width: 10),
         const KaamLogo(size: 36),
         const Spacer(),
-        GestureDetector(
-          onTap: () => open(const WorkerNotificationsScreen()),
-          child: Stack(
-            children: [
-              Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: kBorder),
-                ),
-                child: Icon(Icons.notifications_none,
-                    size: 18, color: kDark),
+        if (!gated)
+          GestureDetector(
+            onTap: () => open(const WorkerNotificationsScreen()),
+            child: Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: kBorder),
               ),
-              Positioned(
-                right: 8,
-                top: 8,
-                child: Container(
-                  width: 7,
-                  height: 7,
-                  decoration: const BoxDecoration(
-                    color: Color(0xFFD64545),
-                    shape: BoxShape.circle,
-                  ),
-                ),
-              ),
-            ],
+              child: Icon(Icons.notifications_none, size: 18, color: kDark),
+            ),
           ),
-        ),
-        const SizedBox(width: 10),
+        if (!gated) const SizedBox(width: 10),
         GestureDetector(
           onTap: () => open(const WorkerMyProfileScreen()),
           child: CircleAvatar(
             radius: 18,
             backgroundColor: kGreen,
             child: Text(
-              workerInitials,
-              style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                  color: Colors.white),
+              _workerInitials,
+              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Colors.white),
             ),
           ),
         ),
@@ -113,11 +262,7 @@ class _WorkerHomeScreenState extends State<WorkerHomeScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                value,
-                style: TextStyle(
-                    fontSize: 22, fontWeight: FontWeight.w700, color: kDark),
-              ),
+              Text(value, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: kDark)),
               const SizedBox(height: 2),
               Text(label, style: TextStyle(fontSize: 11, color: kGrey)),
             ],
@@ -130,137 +275,135 @@ class _WorkerHomeScreenState extends State<WorkerHomeScreen> {
   @override
   Widget build(BuildContext context) {
     KaamThemeScope.watch(context);
+    final gated = !UserSession.canAccessWorkerPortal;
+
     return Scaffold(
       key: scaffoldKey,
       backgroundColor: kSurface,
-      drawer: WorkerDrawer(onLogout: () => confirmLogout(context)),
+      drawer: gated ? null : WorkerDrawer(onLogout: () => confirmLogout(context)),
       body: SafeArea(
-        child: SingleChildScrollView(
-          child: ResponsiveWrapper(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                topBar(),
-                const SizedBox(height: 20),
-                Text(
-                  'Hi, $workerFirstName 👋',
-                  style: TextStyle(
-                      fontSize: 22, fontWeight: FontWeight.w700, color: kDark),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  'Ready to earn with your skills?',
-                  style: TextStyle(fontSize: 13, color: kGrey),
-                ),
-                const SizedBox(height: 16),
-                KaamScoreCard(
-                  onVerifiedTap: () => open(const VerificationScreen()),
-                ),
-                const SizedBox(height: 12),
-                AnimatedBuilder(
-                  animation: appState,
-                  builder: (context, _) => Row(
-                    children: [
-                      statCard('${countOf('Completed')}', 'Completed Tasks',
-                          'Completed'),
-                      const SizedBox(width: 10),
-                      statCard('${countOf('In Progress')}', 'Active Tasks',
-                          'In Progress'),
-                    ],
+        child: RefreshIndicator(
+          onRefresh: _refresh,
+          child: SingleChildScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            child: ResponsiveWrapper(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  topBar(gated: gated),
+                  const SizedBox(height: 20),
+                  Text(
+                    'Hi, $_workerFirstName 👋',
+                    style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: kDark),
                   ),
-                ),
-                const SizedBox(height: 12),
-                GestureDetector(
-                  onTap: () => open(const EarningsScreen()),
-                  child: Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: kBorder),
-                    ),
-                    child: Row(
+                  const SizedBox(height: 2),
+                  Text(
+                    gated ? 'Complete verification to access worker features.' : 'Ready to earn with your skills?',
+                    style: TextStyle(fontSize: 13, color: kGrey),
+                  ),
+                  const SizedBox(height: 16),
+                  if (_loading)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 40),
+                      child: Center(child: CircularProgressIndicator()),
+                    )
+                  else if (gated) ...[
+                    _buildGate(),
+                    const SizedBox(height: 16),
+                    if (_error != null)
+                      Text(_error!, style: TextStyle(fontSize: 12, color: kGrey)),
+                  ] else ...[
+                    if (_error != null)
+                      Container(
+                        width: double.infinity,
+                        margin: const EdgeInsets.only(bottom: 12),
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: kBorder),
+                          color: kCard,
+                        ),
+                        child: Text(_error!, style: TextStyle(fontSize: 12, color: kGrey)),
+                      ),
+                    Row(
                       children: [
-                        Expanded(
-                          child: Text(
-                            'Earnings History',
-                            style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                                color: kDark),
-                          ),
-                        ),
-                        const Text(
-                          'View details',
-                          style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              color: kGreen),
-                        ),
+                        statCard('$_completedCount', 'Completed Tasks', 'Completed'),
+                        const SizedBox(width: 10),
+                        statCard('$_activeCount', 'Active Tasks', 'In Progress'),
                       ],
                     ),
-                  ),
-                ),
-                const SizedBox(height: 24),
-                Text(
-                  'Find Work',
-                  style: TextStyle(
-                      fontSize: 16, fontWeight: FontWeight.w700, color: kDark),
-                ),
-                const SizedBox(height: 12),
-                SearchBox(
-                  hint: 'Search tasks by skill or keyword',
-                  onSubmitted: (text) {
-                    final q = text.trim();
-                    if (q.isEmpty) return;
-                    open(BrowseTasksScreen(query: q));
-                  },
-                ),
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: categories.map((c) {
-                    return SelectChip(
-                      label: c,
-                      selected: false,
-                      onTap: () => open(BrowseTasksScreen(category: c)),
-                    );
-                  }).toList(),
-                ),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: modes.map((m) {
-                    return SelectChip(
-                      label: m,
-                      selected: false,
-                      onTap: () => open(BrowseTasksScreen(mode: m)),
-                    );
-                  }).toList(),
-                ),
-                const SizedBox(height: 24),
-                SectionHeader(
-                  title: 'Recommended Tasks',
-                  onSeeAll: () => open(const BrowseTasksScreen()),
-                ),
-                const SizedBox(height: 12),
-                AnimatedBuilder(
-                  animation: appState,
-                  builder: (context, _) => Column(
-                    children: openTasks
-                        .take(3)
-                        .map((t) => WorkerTaskCard(task: t))
-                        .toList(),
-                  ),
-                ),
-                const SizedBox(height: 4),
-                PrimaryButton(
-                  text: 'Browse All Tasks',
-                  onPressed: () => open(const BrowseTasksScreen()),
-                ),
-              ],
+                    const SizedBox(height: 8),
+                    Text(
+                      'Active includes Assigned, In Progress, and Completion Requested jobs assigned to you.',
+                      style: TextStyle(fontSize: 11, color: kGrey),
+                    ),
+                    const SizedBox(height: 12),
+                    GestureDetector(
+                      onTap: () => open(const EarningsScreen()),
+                      child: Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: kBorder),
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                'Earnings History',
+                                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: kDark),
+                              ),
+                            ),
+                            const Text('View details', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: kGreen)),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 24),
+                    Text('Find Work', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: kDark)),
+                    const SizedBox(height: 12),
+                    SearchBox(
+                      hint: 'Search tasks by skill or keyword',
+                      onSubmitted: (text) {
+                        final q = text.trim();
+                        if (q.isEmpty) return;
+                        open(BrowseTasksScreen(query: q));
+                      },
+                    ),
+                    const SizedBox(height: 12),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: categories.map((c) {
+                        return SelectChip(label: c, selected: false, onTap: () => open(BrowseTasksScreen(category: c)));
+                      }).toList(),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: modes.map((m) {
+                        return SelectChip(label: m, selected: false, onTap: () => open(BrowseTasksScreen(mode: m)));
+                      }).toList(),
+                    ),
+                    const SizedBox(height: 24),
+                    SectionHeader(title: 'Recommended Tasks', onSeeAll: () => open(const BrowseTasksScreen())),
+                    const SizedBox(height: 12),
+                    if (_openTasks.isEmpty)
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(16),
+                        decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), border: Border.all(color: kBorder), color: kCard),
+                        child: Text('No open tasks available right now.', style: TextStyle(fontSize: 13, color: kGrey)),
+                      )
+                    else
+                      ..._openTasks.map((t) => WorkerTaskCard(task: t)),
+                    const SizedBox(height: 4),
+                    PrimaryButton(text: 'Browse All Tasks', onPressed: () => open(const BrowseTasksScreen())),
+                  ],
+                ],
+              ),
             ),
           ),
         ),

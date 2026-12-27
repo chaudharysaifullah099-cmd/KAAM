@@ -1,8 +1,6 @@
 ﻿import 'package:flutter/material.dart';
 
 import '../widgets/widgets.dart';
-import '../worker_screens/worker_sample_data.dart';
-import '../client_screens/sample_data.dart';
 
 class PaymentsScreen extends StatelessWidget {
   const PaymentsScreen({super.key});
@@ -10,9 +8,6 @@ class PaymentsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     KaamThemeScope.watch(context);
-    final pending = earnings.where((e) => e['status'] == 'Pending').toList();
-    final paid = earnings.where((e) => e['status'] == 'Paid').toList();
-    int sum(List<Map<String, String>> items) => items.fold<int>(0, (s, e) => s + parseAmount(e['amount'] ?? '0'));
 
     return Scaffold(
       backgroundColor: kSurface,
@@ -27,42 +22,33 @@ class PaymentsScreen extends StatelessWidget {
                   width: double.infinity,
                   padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(color: kNavy, borderRadius: BorderRadius.circular(16)),
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    const Text('Payment Summary', style: TextStyle(color: Colors.white70, fontSize: 12)),
-                    const SizedBox(height: 6),
-                    Text('Rs. ${formatAmount(sum(paid))} paid', style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w700)),
-                    const SizedBox(height: 4),
-                    Text('Rs. ${formatAmount(sum(pending))} pending', style: const TextStyle(color: Color(0xFF2EC48A), fontSize: 12)),
+                  child: const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text('Payment Summary', style: TextStyle(color: Colors.white70, fontSize: 12)),
+                    SizedBox(height: 6),
+                    Text('No verified payments yet', style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w700)),
+                    SizedBox(height: 4),
+                    Text('Real payment records will appear only after verified processing.', style: TextStyle(color: Color(0xFF2EC48A), fontSize: 12)),
                   ]),
                 ),
                 const SizedBox(height: 20),
                 Text('Recent Payments', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: kDark)),
                 const SizedBox(height: 12),
-                if (earnings.isEmpty)
-                  Text('No payments yet.', style: TextStyle(fontSize: 13, color: kGrey))
-                else
-                  ...earnings.map((e) => Container(
-                        margin: const EdgeInsets.only(bottom: 10),
-                        padding: const EdgeInsets.all(14),
-                        decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), border: Border.all(color: kBorder)),
-                        child: Row(children: [
-                          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                            Text(e['title'] ?? '', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: kDark)),
-                            const SizedBox(height: 2),
-                            Text(e['date'] ?? '', style: TextStyle(fontSize: 11, color: kGrey)),
-                          ])),
-                          Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                            Text('Rs. ${e['amount'] ?? ''}', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: kDark)),
-                            const SizedBox(height: 4),
-                            StatusBadge(status: (e['status'] == 'Paid') ? 'Completed' : 'In Progress'),
-                          ]),
-                        ]),
-                      )),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(18),
+                  decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), border: Border.all(color: kBorder), color: kCard),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text('No verified payments yet.', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: kDark)),
+                    const SizedBox(height: 6),
+                    Text(
+                      'This screen does not show dummy payment data. KAAM does not currently process real in-app payments or payouts in this build.',
+                      style: TextStyle(fontSize: 12, color: kGrey, height: 1.45),
+                    ),
+                  ]),
+                ),
                 const SizedBox(height: 12),
                 Text(
-                  'This is a payment summary only (based on earnings records). '
-                  'No real money is collected or paid out by this screen. '
-                  'For actual payment processing/payouts, integrate a verified payment provider and secure server-side confirmation.',
+                  'Completed jobs are tracked separately from payments. A payment should only be marked verified when a real authorized payment record exists.',
                   style: TextStyle(fontSize: 11, color: kGrey, height: 1.4),
                 ),
               ],

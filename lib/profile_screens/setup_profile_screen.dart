@@ -65,6 +65,10 @@ class _SetupProfileScreenState extends State<SetupProfileScreen> {
   }
 
   void skip() {
+    if (widget.role == 'worker') {
+      showAppToast(context, 'Please complete your worker profile to continue.');
+      return;
+    }
     UserSession.saveProfile(role: widget.role);
     DatabaseService.instance.saveProfile();
     _goHome();

@@ -6,7 +6,7 @@
 **Automated test Firebase:** `kaam-efa04-rules-test` only
 
 ## Status
-- **Phase 4 overall:** PARTIAL (4.1-4.9 supported scope closed in code + emulator/regression/build evidence; manual device QA still pending; APK is debug-signed testing build, not production-signed)
+- **Phase 4 overall:** PARTIAL (4.1-4.10 supported scope closed in code + emulator/regression/build evidence; manual physical device QA still BLOCKED because no Android device connected; APK is debug-signed testing build, not production-signed; real payment processing not implemented)
 - **Checkpoint 4.1 Client task submission + Admin approval:** PASS (code + emulator tests; no device/manual UI verification)
 - **Checkpoint 4.2 Worker discovery + atomic acceptance:** PASS (code + emulator tests, including genuine concurrent acceptance; no device/manual UI verification)
 - **Checkpoint 4.3 Work start/completion lifecycle:** PASS (code + emulator tests/fault-injection for supported lifecycle; no device/manual UI verification)
@@ -16,6 +16,7 @@
 - **Checkpoint 4.7 Full integration/regression (Prompt 7/10):** PASS for supported scope (fault-injection rerun + full regression on `kaam-efa04-rules-test`; no device/manual UI). See `docs/PHASE_4_7_INTEGRATION_REPORT.md`.
 - **Checkpoint 4.8 Security/reliability/performance/build-readiness audit (Prompt 8/10):** PASS for supported audit scope (real fixes applied + full regression/fault-injection green; release signing still debug-only). See `docs/PHASE_4_8_SECURITY_RELIABILITY_REPORT.md`.
 - **Checkpoint 4.9 Final regression + APK build/verification (Prompt 9/10):** PASS (full regression green on `kaam-efa04-rules-test`; release-mode prod APK built and verified; debug-signed testing APK, no physical device testing). See `docs/PHASE_4_9_FINAL_BUILD_REPORT.md`.
+- **Checkpoint 4.10 Final device QA, worker verification, counters, payment integrity (Prompt 10/10):** PARTIAL (code fixes + automated regression PASS + rebuilt debug-signed APK verified; physical device QA BLOCKED/no device connected). See `docs/PHASE_4_10_DEVICE_VERIFICATION_REPORT.md`.
 
 ## What was implemented/fixed in this pass (Phase 4.1 closure)
 - **Admin approval backend (`adminReviewTask`) verified/completed:**
@@ -282,3 +283,15 @@
 - APK verification: file exists at `C:\flutter dev\Projects\kaam\build\app\outputs\flutter-apk\app-prod-release.apk`; size `58,181,048 bytes` (55.49 MB); `aapt2 dump badging` confirms package `com.example.kaam`, versionCode 1, versionName 1.0.0, minSdk 24, targetSdk 36, label `kaam`; `apksigner verify --print-certs` exit 0, signer `CN=Android Debug` (debug-signed).
 - No physical device testing performed. No Firebase deploy. No prod/staging data changes. No git history operations.
 - See `docs/PHASE_4_9_FINAL_BUILD_REPORT.md` for full evidence and install instructions.
+
+## Phase 4.10 closure (2026-12-27, this pass) - PARTIAL (code/tests/build PASS; physical device QA BLOCKED)
+- Recovered 4.9 state and verified existing APK metadata/signing (com.example.kaam, 58,181,048 bytes, Android Debug-signed, not production-signed). No device connected (db devices -l empty) so no physical install/launch/logcat/manual workflow test performed.
+- Real defects fixed (minimal, no rewrite):
+  - Worker portal gating: unverified/incomplete-profile workers are blocked from protected Worker Portal features in UI (worker_home_screen.dart gate; profile completion required name/city/>=1 skill; skip blocked for workers). Backend/rules enforcement already present and re-verified by code inspection (equestWorkerVerification, ssertApprovedWorkerForOffer/submitOffer, cceptOffer, Firestore user trusted-field restrictions).
+  - Role-selection persistence defect fixed for new signups (create_account_screen.dart no longer persists default client role before explicit selection), preserving existing one-time role rule.
+  - Worker stats: dashboard/profile counters now derived from real Firestore jobs assigned to worker (workerId == uid), not sample/local data. Completed = Completed only. Active = Assigned|In Progress|CompletionRequested (documented). No task+job double-count (jobs collection only).
+  - Payments: removed fake sample earnings/payment data from worker earnings and client payments screens. Added real owner-filtered earnings read; honest empty state "No verified payments yet". Disabled unused client ddEarning() write path (rules already deny client earnings writes). No payment gateway/admin payment verification/fake payment workflow added.
+- Tests (exact): 
+ode --check functions/index.js PASS (exit 0); lutter analyze PASS (No issues found); lutter test PASS (27/27, exit 0). Rules emulator (kaam-efa04-rules-test): Firestore rules PASS (exit 0); Storage rules PASS (fail 0, exit 0). Full Functions/Auth/Firestore/Storage integration (kaam-efa04-rules-test) PASS on clean rerun (83 tests, 83 pass, 0 fail, 0 cancelled, 0 skipped, exit 0); first integration attempt exited code 1 before summary capture, immediate clean rerun passed (transient, no backend code changed).
+- APK rebuilt after Dart changes: lutter build apk --release --flavor prod PASS (√ Built build\app\outputs\flutter-apk\app-prod-release.apk (55.5MB)). Verified: C:\flutter dev\Projects\kaam\build\app\outputs\flutter-apk\app-prod-release.apk, 58,181,244 bytes, 2026-12-27 08:06:36 AM local, package com.example.kaam v1.0.0+1 minSdk24 targetSdk36, pksigner verified signer CN=Android Debug (debug-signed, NOT production-signed).
+- Limitations: physical device QA BLOCKED (no connected device); production signing not configured; real payment processing/admin payment verification not implemented; FCM push not configured. See docs/PHASE_4_10_DEVICE_VERIFICATION_REPORT.md.

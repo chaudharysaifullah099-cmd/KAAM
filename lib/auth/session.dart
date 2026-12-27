@@ -16,9 +16,27 @@ class UserSession {
   /// Account status from Firestore (e.g. active/suspended). Client-side UX
   /// only; real enforcement should also disable the Firebase Auth user via Admin SDK.
   static String accountStatus = 'active';
+  /// Worker verification state mirrored from Firestore (server-authoritative for access).
+  /// Values: not_requested, pending, approved, rejected (or empty/unknown).
+  static String workerApprovalStatus = 'not_requested';
+  static String workerApprovalReason = '';
 
   static bool get isWorker => role == 'worker';
   static bool get isClient => role == 'client';
+
+  /// Minimal client-side profile completeness check for worker gating.
+  /// Server-side eligibility (submitOffer/acceptOffer) remains authoritative.
+  static bool get isWorkerProfileComplete {
+    if (!isWorker) return true;
+    return name.trim().isNotEmpty && city.trim().isNotEmpty && skills.isNotEmpty;
+  }
+
+  static bool get isWorkerApproved {
+    final s = workerApprovalStatus.trim().toLowerCase();
+    return s == 'approved' || s == 'verified';
+  }
+
+  static bool get canAccessWorkerPortal => isWorker && isWorkerProfileComplete && isWorkerApproved;
 
   static String get firstName {
     for (final part in name.trim().split(RegExp(r'\s+'))) {
@@ -110,6 +128,8 @@ class UserSession {
     UserSession.skills.clear();
     UserSession.isAdmin = false;
     UserSession.accountStatus = 'active';
+    UserSession.workerApprovalStatus = 'not_requested';
+    UserSession.workerApprovalReason = '';
   }
 
   static String nameFromEmail(String email) {
