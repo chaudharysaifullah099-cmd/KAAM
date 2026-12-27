@@ -191,10 +191,14 @@ class AdminService {
     await callable.call(<String, dynamic>{'targetUserId': userId});
   }
 
-  Future<void> setAccountStatus({required String userId, required String status}) async {
+  Future<void> setAccountStatus({required String userId, required String status, String? reason}) async {
     _guard();
     final callable = FirebaseFunctions.instance.httpsCallable('adminSetAccountStatus');
-    await callable.call(<String, dynamic>{'targetUserId': userId, 'status': status});
+    await callable.call(<String, dynamic>{
+      'targetUserId': userId,
+      'status': status,
+      if (reason != null && reason.trim().isNotEmpty) 'reason': reason.trim(),
+    });
   }
 
   Future<void> deleteTask(String taskId) async {

@@ -607,6 +607,10 @@ exports.requestWorkerVerification = onCall(async (request) => {
     const data = snap.data() || {};
     const role = String(data.role || '').trim().toLowerCase();
     if (role !== 'worker') throw new HttpsError('permission-denied', 'Only worker accounts can request worker verification.');
+    const accountStatus = String(data.accountStatus || 'active').trim().toLowerCase();
+    if (['suspended', 'deleted', 'blocked', 'inactive', 'disabled'].includes(accountStatus)) {
+      throw new HttpsError('permission-denied', 'Suspended or inactive accounts cannot request worker verification.');
+    }
     const current = String(data.workerApprovalStatus || '').trim().toLowerCase() || 'not_requested';
     if (current === 'approved') {
       return { ok: true, status: 'approved', message: 'Worker account is already approved.' };
@@ -1303,15 +1307,155 @@ exports.adminSetAccountStatus = onCall(async (request) => {
   const data = request.data || {};
   const targetUserId = asTrimmedString(data.targetUserId, 128);
   const status = asTrimmedString(data.status, 30).toLowerCase();
+  const reason = asTrimmedString(data.reason, 500);
   if (!targetUserId) throw new HttpsError('invalid-argument', 'targetUserId is required.');
   if (!['active', 'suspended'].includes(status)) throw new HttpsError('invalid-argument', 'Invalid status.');
+  if (status === 'suspended' && !reason) {
+    throw new HttpsError('invalid-argument', 'A suspension reason is required.');
+  }
   if (targetUserId === adminUid) throw new HttpsError('failed-precondition', 'You cannot change your own account status.');
+
   const ref = db.collection('users').doc(targetUserId);
-  const snap = await ref.get();
-  if (!snap.exists) throw new HttpsError('not-found', 'Target user not found.');
-  await ref.set({ accountStatus: status, updatedAt: Date.now(), accountStatusUpdatedAt: Date.now(), accountStatusUpdatedBy: adminUid }, { merge: true });
-  await adminAudit(adminUid, request, 'set_account_status', 'user', targetUserId, { status });
-  return { ok: true, targetUserId, status };
+  const now = Date.now();
+  let previousStatus = 'active';
+  let targetRole = '';
+  let workerApprovalStatus = '';
+  let result = { ok: true, targetUserId, status, idempotent: false };
+
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new HttpsError('not-found', 'Target user not found.');
+    const target = snap.data() || {};
+    targetRole = String(target.role || '').trim().toLowerCase();
+    previousStatus = String(target.accountStatus || 'active').trim().toLowerCase() || 'active';
+    workerApprovalStatus = String(target.workerApprovalStatus || '').trim().toLowerCase() || 'not_requested';
+    const isDeletedOrBlocked = ['deleted', 'blocked'].includes(previousStatus);
+
+    if (status === 'suspended') {
+      if (targetRole !== 'worker') {
+        // Keep support for general account moderation but enforce reasoned suspension.
+        // (Admin UI for this fix targets workers.)
+      }
+      if (previousStatus === 'suspended') {
+        result = { ok: true, targetUserId, status: 'suspended', idempotent: true, previousStatus };
+        return;
+      }
+      if (isDeletedOrBlocked) {
+        throw new HttpsError('failed-precondition', `Cannot suspend an account with status: ${previousStatus}.`);
+      }
+      const patch = {
+        accountStatus: 'suspended',
+        accountStatusReason: reason,
+        suspensionReason: reason,
+        suspendedAt: now,
+        suspendedBy: adminUid,
+        reactivatedAt: null,
+        reactivatedBy: null,
+        accountStatusUpdatedAt: now,
+        accountStatusUpdatedBy: adminUid,
+        updatedAt: now,
+      };
+      tx.set(ref, patch, { merge: true });
+      const auditId = `account_status_${targetUserId}_suspended_${previousStatus}_${now}`;
+      tx.set(db.collection('admin_logs').doc(auditId), {
+        action: 'account_suspended',
+        targetType: 'user',
+        targetId: targetUserId,
+        targetUserId,
+        actorUid: adminUid,
+        actorRole: 'admin',
+        createdAtMs: now,
+        reason,
+        meta: {
+          previousStatus,
+          newStatus: 'suspended',
+          targetRole,
+          workerApprovalStatus,
+          reason,
+        },
+      }, { merge: false });
+      // Deterministic notification; does not grant/alter worker approval.
+      const notifId = `account_suspended_${targetUserId}`;
+      tx.set(db.collection('notifications').doc(targetUserId).collection('items').doc(notifId), {
+        type: 'account.suspended',
+        title: 'Your account was suspended',
+        message: reason,
+        reason,
+        isRead: false,
+        read: false,
+        audience: targetRole || 'user',
+        senderId: adminUid,
+        recipientId: targetUserId,
+        eventType: 'account.suspended',
+        eventKey: notifId,
+        createdAt: now,
+        updatedAt: now,
+      }, { merge: true });
+      result = { ok: true, targetUserId, status: 'suspended', previousStatus, idempotent: false };
+      return;
+    }
+
+    // Reactivation (status === 'active')
+    if (previousStatus === 'active') {
+      result = { ok: true, targetUserId, status: 'active', idempotent: true, previousStatus };
+      return;
+    }
+    if (isDeletedOrBlocked) {
+      throw new HttpsError('failed-precondition', `Cannot reactivate an account with status: ${previousStatus}. Admin review required.`);
+    }
+    if (previousStatus !== 'suspended') {
+      throw new HttpsError('failed-precondition', `Cannot reactivate account from status: ${previousStatus}.`);
+    }
+    // Do not auto-approve unverified workers; preserve workerApprovalStatus.
+    const patch = {
+      accountStatus: 'active',
+      accountStatusReason: reason || null,
+      reactivatedAt: now,
+      reactivatedBy: adminUid,
+      accountStatusUpdatedAt: now,
+      accountStatusUpdatedBy: adminUid,
+      updatedAt: now,
+    };
+    tx.set(ref, patch, { merge: true });
+    const auditId = `account_status_${targetUserId}_active_${previousStatus}_${now}`;
+    tx.set(db.collection('admin_logs').doc(auditId), {
+      action: 'account_reactivated',
+      targetType: 'user',
+      targetId: targetUserId,
+      targetUserId,
+      actorUid: adminUid,
+      actorRole: 'admin',
+      createdAtMs: now,
+      reason: reason || null,
+      meta: {
+        previousStatus,
+        newStatus: 'active',
+        targetRole,
+        workerApprovalStatus,
+        reason: reason || null,
+      },
+    }, { merge: false });
+    const notifId = `account_reactivated_${targetUserId}_${now}`;
+    // Keep eventKey stable per action instance? reactivation may happen multiple times over time; use timestamped id but deterministic enough not to duplicate on retries within same tx.
+    tx.set(db.collection('notifications').doc(targetUserId).collection('items').doc(`account_reactivated_${targetUserId}`), {
+      type: 'account.reactivated',
+      title: 'Your account was reactivated',
+      message: reason || 'Your account has been reactivated by an admin.',
+      reason: reason || null,
+      isRead: false,
+      read: false,
+      audience: targetRole || 'user',
+      senderId: adminUid,
+      recipientId: targetUserId,
+      eventType: 'account.reactivated',
+      eventKey: `account_reactivated_${targetUserId}`,
+      createdAt: now,
+      updatedAt: now,
+    }, { merge: true });
+    result = { ok: true, targetUserId, status: 'active', previousStatus, idempotent: false };
+  });
+
+  return result;
 });
 
 exports.adminReviewTask = onCall(async (request) => {

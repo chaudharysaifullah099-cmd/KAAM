@@ -173,3 +173,9 @@ ode --check functions/index.js PASS (exit 0); lutter analyze PASS; lutter test
 - Physical device QA: BLOCKED (db devices -l no devices connected; expected Infinix X6528 not present). No APK install/launch/logcat/manual workflow test performed.
 - Payment integrity: no gateway/admin verification workflow exists; no fake data shown; completion does not create payment records; earnings writes remain server/admin-only by rules.
 - See docs/PHASE_4_10_DEVICE_VERIFICATION_REPORT.md.
+
+---
+
+## Post-Phase 4.10 corrective update (2026-12-27)
+
+Admin worker verification/suspension management fix applied on `saif-ui` (no Firebase deploy). See `docs/ADMIN_WORKER_MANAGEMENT_FIX_REPORT.md` for root cause, UI/backend/rules changes, and test evidence. Key result: dedicated Admin Worker Management screen added; suspension now requires reason and is server-audited; suspended workers blocked from worker portal/offers/acceptance; rules deny direct client/admin-client writes to approval/suspension fields.
