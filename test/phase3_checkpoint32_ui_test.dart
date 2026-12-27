@@ -1,11 +1,11 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kaam/auth/auth_service.dart';
 import 'package:kaam/auth/session.dart';
 import 'package:kaam/client_screens/my_task_screen.dart';
 import 'package:kaam/client_screens/sample_data.dart';
-import 'package:kaam/client_screens/task_offers_screen.dart';
+
 import 'package:kaam/database/database_service.dart';
 import 'package:kaam/worker_screens/browse_task_screen.dart';
 import 'package:kaam/worker_screens/my_job_screen.dart';

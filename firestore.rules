@@ -166,18 +166,22 @@ service cloud.firestore {
 
     // =====================================================================
     // SHARED TASKS  (tasks/{taskId})
-    // Signed-in users can read tasks (workers browse open tasks). Owners may
-    // edit only safe content fields; workflow/assignment/status fields are
-    // backend- or admin-controlled.
+    // Signed-in users can read public open-mirror tasks for browsing; owners and
+    // admins can read their own/admin-visible task docs. Owners may edit only
+    // safe content fields in safe pre-assignment states; workflow/assignment/
+    // approval fields are backend- or admin-controlled.
     // =====================================================================
     function taskCreateAllowed() {
       let hasData = request.resource.data.keys().hasAny(['data']);
       let data = hasData ? request.resource.data.data : {};
       return request.resource.data.ownerId == request.auth.uid
         && isNonEmptyString(request.resource.data.title)
-        && (!('status' in request.resource.data) || request.resource.data.status == 'Open')
-        && !request.resource.data.keys().hasAny(['acceptedOfferId','acceptedWorkerId','acceptedWorkerName','assignedWorkerId','workerId','workerName','clientId','completedAt'])
-        && (!('kind' in request.resource.data) || request.resource.data.kind in ['client','open'])
+        && request.resource.data.status == 'Pending Admin Approval'
+        && request.resource.data.kind == 'client'
+        && !request.resource.data.keys().hasAny([
+          'acceptedOfferId','acceptedWorkerId','acceptedWorkerName','assignedWorkerId','workerId','workerName','clientId','completedAt',
+          'approvalStatus','reviewedBy','reviewedAt','taskApprovalReason','approvedAt','rejectedAt','cancelledAt','jobId'
+        ])
         && (!('taskId' in request.resource.data) || isString(request.resource.data.taskId))
         && (!('category' in request.resource.data) || isString(request.resource.data.category))
         && (!('description' in request.resource.data) || isString(request.resource.data.description))
@@ -254,7 +258,10 @@ service cloud.firestore {
         && (!('kind' in resource.data) || request.resource.data.kind == resource.data.kind)
         && (!('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt)
         && (!('status' in request.resource.data) || request.resource.data.status == resource.data.status)
-        && (!request.resource.data.keys().hasAny(['acceptedOfferId','acceptedWorkerId','acceptedWorkerName','assignedWorkerId','workerId','workerName','clientId','completedAt']))
+        // Owner direct edits are only allowed before assignment/reviewed-open lifecycle.
+        // Open/assigned/in-progress/completion/completed/cancelled require trusted backend flows.
+        && resource.data.status in ['Pending Admin Approval', 'Rejected']
+        && (!request.resource.data.keys().hasAny(['acceptedOfferId','acceptedWorkerId','acceptedWorkerName','assignedWorkerId','workerId','workerName','clientId','completedAt','approvalStatus','reviewedBy','reviewedAt','taskApprovalReason','approvedAt','rejectedAt','cancelledAt','jobId']))
         && changed.hasOnly(['title','description','category','budget','location','deadline','workType','info','action','updatedAt','data'])
         && (!('title' in request.resource.data) || isString(request.resource.data.title))
         && (!('description' in request.resource.data) || isString(request.resource.data.description))
@@ -270,10 +277,13 @@ service cloud.firestore {
     }
 
     match /tasks/{taskId} {
-      allow read: if isSignedIn();
+      allow read: if isAdmin()
+                  || (isSignedIn() && resource.data.ownerId == request.auth.uid)
+                  || (isSignedIn() && resource.data.kind == 'open' && resource.data.status == 'Open');
       allow create: if isSignedIn() && taskCreateAllowed();
       allow update: if isAdmin() || (isSignedIn() && taskOwnerUpdateAllowed());
-      allow delete: if isAdmin() || (isSignedIn() && resource.data.ownerId == request.auth.uid);
+      // Direct owner deletes are blocked to avoid orphaned mirrors/jobs/offers; use trusted cancel flows.
+      allow delete: if isAdmin();
     }
 
     // =====================================================================
@@ -351,7 +361,10 @@ service cloud.firestore {
                     && chatHasParticipants(resource.data)
                     && request.auth.uid in resource.data.participants
                     && chatHasParticipants(request.resource.data)
-                    && participantsUnchanged();
+                    && participantsUnchanged()
+                    && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                      'updatedAt','lastMessage','lastSenderId','lastMessageAt','unreadBy','chatType','participantIds','participants'
+                    ]);
       allow delete: if isAdmin();
 
       match /messages/{messageId} {
@@ -361,7 +374,18 @@ service cloud.firestore {
         allow create: if isSignedIn()
                       && chatHasParticipants(get(/databases/$(database)/documents/chats/$(chatId)).data)
                       && request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participants
-                      && request.resource.data.senderId == request.auth.uid;
+                      && request.resource.data.senderId == request.auth.uid
+                      && request.resource.data.keys().hasOnly(['data','senderId','createdAt','type','text'])
+                      && (!('createdAt' in request.resource.data) || request.resource.data.createdAt is int)
+                      && (!('type' in request.resource.data) || isString(request.resource.data.type))
+                      && (
+                        (request.resource.data.keys().hasAny(['text']) && isNonEmptyString(request.resource.data.text) && request.resource.data.text.size() <= 2000)
+                        || (request.resource.data.keys().hasAny(['data']) && request.resource.data.data is map
+                            && request.resource.data.data.keys().hasAny(['text'])
+                            && request.resource.data.data.text is string
+                            && request.resource.data.data.text.size() > 0
+                            && request.resource.data.data.text.size() <= 2000)
+                      );
         allow update, delete: if isAdmin();
       }
 
