@@ -134,28 +134,32 @@ service cloud.firestore {
 
     // =====================================================================
     // PRIVATE NOTIFICATIONS  (notifications/{uid}/items/{id} + any nested)
-    // Owner can read/manage own notifications. Cross-user business-event
-    // notifications must be created by trusted backend (Cloud Functions/Admin SDK).
-    // Clients cannot fabricate notifications for other users.
+    // Owner can read own notifications and mark them read. All business-event
+    // notification creation is trusted backend-only (Cloud Functions/Admin SDK).
+    // Clients cannot forge, tamper with, or delete notification records.
     // =====================================================================
     match /notifications/{userId} {
       allow read: if isOwner(userId) || isAdmin();
-      allow create: if isOwner(userId);
-      allow update, delete: if isOwner(userId) || isAdmin();
+      allow create: if false;
+      allow update, delete: if false;
 
       match /items/{itemId} {
         allow read: if isOwner(userId) || isAdmin();
-        allow create: if isOwner(userId)
-                      && (!('recipientId' in request.resource.data) || request.resource.data.recipientId == userId)
-                      && (!('senderId' in request.resource.data) || request.resource.data.senderId == request.auth.uid);
-        // Recipient may update only read-state fields; protected identity/event fields are immutable.
+        // No client-side creation: prevents forged Admin/system notifications.
+        allow create: if false;
+        // Recipient may update only read-state fields; protected fields are immutable.
         allow update: if isOwner(userId)
                       && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read', 'readAt', 'updatedAt'])
+                      && request.resource.data.read is bool
                       && (!('senderId' in resource.data) || request.resource.data.senderId == resource.data.senderId)
                       && (!('recipientId' in resource.data) || request.resource.data.recipientId == resource.data.recipientId)
                       && (!('eventType' in resource.data) || request.resource.data.eventType == resource.data.eventType)
-                      && (!('eventKey' in resource.data) || request.resource.data.eventKey == resource.data.eventKey);
-        allow delete: if isOwner(userId) || isAdmin();
+                      && (!('eventKey' in resource.data) || request.resource.data.eventKey == resource.data.eventKey)
+                      && (!('type' in resource.data) || request.resource.data.type == resource.data.type)
+                      && (!('title' in resource.data) || request.resource.data.title == resource.data.title)
+                      && (!('body' in resource.data) || request.resource.data.body == resource.data.body)
+                      && (!('data' in resource.data) || request.resource.data.data == resource.data.data);
+        allow delete: if false;
       }
 
       match /{document=**} {
@@ -288,11 +292,16 @@ service cloud.firestore {
 
     // =====================================================================
     // JOBS  (jobs/{jobId})
-    // Signed-in read is kept for existing worker/client flows. Writes remain
-    // owner/admin constrained. OwnerId cannot be reassigned.
+    // Participant/admin read only. Direct client writes blocked; trusted
+    // callables/admin SDK own lifecycle writes.
     // =====================================================================
     match /jobs/{jobId} {
-      allow read: if isSignedIn();
+      allow read: if isAdmin()
+                  || (isSignedIn() && (
+                    resource.data.ownerId == request.auth.uid
+                    || resource.data.clientId == request.auth.uid
+                    || resource.data.workerId == request.auth.uid
+                  ));
       // Direct client job creation/mutation is blocked for trusted workflows.
       allow create, update, delete: if isAdmin();
     }
@@ -308,17 +317,11 @@ service cloud.firestore {
 
     // =====================================================================
     // EARNINGS  (earnings/{earningId})  : PRIVATE per-worker income
-    // Admin may read for platform monitoring.
+    // Admin/server controlled writes prevent fabricated earnings records.
     // =====================================================================
     match /earnings/{earningId} {
       allow read: if (isSignedIn() && resource.data.ownerId == request.auth.uid) || isAdmin();
-      allow create: if isSignedIn()
-                    && request.resource.data.ownerId == request.auth.uid;
-      allow update: if isSignedIn()
-                    && resource.data.ownerId == request.auth.uid
-                    && request.resource.data.ownerId == resource.data.ownerId;
-      allow delete: if isAdmin() || (isSignedIn()
-                    && resource.data.ownerId == request.auth.uid);
+      allow create, update, delete: if false;
     }
 
     // =====================================================================
@@ -351,20 +354,72 @@ service cloud.firestore {
     function participantsUnchanged() {
       return request.resource.data.participants == resource.data.participants;
     }
+    function chatParticipantIdsUnchanged() {
+      return !('participantIds' in resource.data)
+        || !('participantIds' in request.resource.data)
+        || request.resource.data.participantIds == resource.data.participantIds;
+    }
+    function validUnreadBy(data) {
+      return !data.keys().hasAny(['unreadBy'])
+        || (data.unreadBy is map
+            && data.unreadBy.keys().hasOnly([data.participants[0], data.participants[1]])
+            && (!data.unreadBy.keys().hasAny([data.participants[0]]) || (data.unreadBy[data.participants[0]] is int && data.unreadBy[data.participants[0]] >= 0))
+            && (!data.unreadBy.keys().hasAny([data.participants[1]]) || (data.unreadBy[data.participants[1]] is int && data.unreadBy[data.participants[1]] >= 0)));
+    }
+    function chatSelfUnreadZero() {
+      return !request.resource.data.keys().hasAny(['unreadBy'])
+        || !request.resource.data.unreadBy.keys().hasAny([request.auth.uid])
+        || request.resource.data.unreadBy[request.auth.uid] == 0;
+    }
+    function validChatMessageMeta(data) {
+      return (!data.keys().hasAny(['lastMessage']) || (data.lastMessage is string && data.lastMessage.size() > 0 && data.lastMessage.size() <= 2000))
+        && (!data.keys().hasAny(['lastSenderId']) || (data.lastSenderId is string && data.lastSenderId.size() > 0))
+        && (!data.keys().hasAny(['lastMessageAt']) || data.lastMessageAt is int)
+        && (!data.keys().hasAny(['updatedAt']) || data.updatedAt is int)
+        && (!data.keys().hasAny(['chatType']) || data.chatType == 'direct');
+    }
+    function validChatCreate() {
+      return validParticipants(request.resource.data)
+        && chatHasParticipants(request.resource.data)
+        && request.resource.data.keys().hasOnly(['participants','participantIds','updatedAt','lastMessage','lastSenderId','lastMessageAt','unreadBy','chatType','createdAt'])
+        && validChatMessageMeta(request.resource.data)
+        && request.resource.data.lastSenderId == request.auth.uid
+        && validUnreadBy(request.resource.data)
+        && chatSelfUnreadZero()
+        && (!request.resource.data.keys().hasAny(['participantIds']) || request.resource.data.participantIds == request.resource.data.participants);
+    }
+    function isChatReadMark() {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['unreadBy'])
+        && request.resource.data.unreadBy.diff(resource.data.unreadBy).affectedKeys().hasAny([request.auth.uid])
+        && request.resource.data.unreadBy.diff(resource.data.unreadBy).affectedKeys().hasOnly([request.auth.uid]);
+    }
+    function isChatMessageUpdate() {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      return changed.hasOnly([
+          'updatedAt','lastMessage','lastSenderId','lastMessageAt','unreadBy','chatType','participantIds','participants'
+        ])
+        && changed.hasAny(['lastMessage', 'lastMessageAt', 'updatedAt', 'lastSenderId'])
+        && request.resource.data.lastSenderId == request.auth.uid
+        && request.resource.data.keys().hasAny(['lastMessage'])
+        && request.resource.data.keys().hasAny(['lastMessageAt'])
+        && request.resource.data.keys().hasAny(['updatedAt']);
+    }
 
     match /chats/{chatId} {
       allow read: if isSignedIn()
                   && chatHasParticipants(resource.data)
                   && request.auth.uid in resource.data.participants;
-      allow create: if isSignedIn() && validParticipants(request.resource.data);
+      allow create: if isSignedIn() && validChatCreate();
       allow update: if isSignedIn()
                     && chatHasParticipants(resource.data)
                     && request.auth.uid in resource.data.participants
                     && chatHasParticipants(request.resource.data)
                     && participantsUnchanged()
-                    && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-                      'updatedAt','lastMessage','lastSenderId','lastMessageAt','unreadBy','chatType','participantIds','participants'
-                    ]);
+                    && chatParticipantIdsUnchanged()
+                    && validChatMessageMeta(request.resource.data)
+                    && validUnreadBy(request.resource.data)
+                    && chatSelfUnreadZero()
+                    && (isChatReadMark() || isChatMessageUpdate());
       allow delete: if isAdmin();
 
       match /messages/{messageId} {
@@ -379,12 +434,13 @@ service cloud.firestore {
                       && (!('createdAt' in request.resource.data) || request.resource.data.createdAt is int)
                       && (!('type' in request.resource.data) || isString(request.resource.data.type))
                       && (
-                        (request.resource.data.keys().hasAny(['text']) && isNonEmptyString(request.resource.data.text) && request.resource.data.text.size() <= 2000)
+                        (request.resource.data.keys().hasAny(['text']) && isNonEmptyString(request.resource.data.text) && request.resource.data.text.size() <= 2000 && request.resource.data.text.matches('.*\\S.*'))
                         || (request.resource.data.keys().hasAny(['data']) && request.resource.data.data is map
                             && request.resource.data.data.keys().hasAny(['text'])
                             && request.resource.data.data.text is string
                             && request.resource.data.data.text.size() > 0
-                            && request.resource.data.data.text.size() <= 2000)
+                            && request.resource.data.data.text.size() <= 2000
+                            && request.resource.data.data.text.matches('.*\\S.*'))
                       );
         allow update, delete: if isAdmin();
       }

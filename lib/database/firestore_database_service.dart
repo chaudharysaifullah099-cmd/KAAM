@@ -250,17 +250,48 @@ class FirestoreDatabaseService implements DatabaseService {
   }
 
   Future<void> _loadJobs() async {
-    final snapshot = await _db.collection('jobs').get();
-    final docs = snapshot.docs.toList()
-      ..sort((a, b) => createdAt(b).compareTo(createdAt(a)));
+    final uid = _uid;
+    final docs = <QueryDocumentSnapshot<Map<String, dynamic>>>[];
+    final seen = <String>{};
+
+    void addDocs(QuerySnapshot<Map<String, dynamic>> snap) {
+      for (final doc in snap.docs) {
+        if (seen.add(doc.id)) docs.add(doc);
+      }
+    }
+
+    if (uid != null && uid.isNotEmpty) {
+      // Bounded, participant-scoped reads (compatible with tightened rules).
+      final ownerSnap = await _db
+          .collection('jobs')
+          .where('ownerId', isEqualTo: uid)
+          .limit(100)
+          .get();
+      addDocs(ownerSnap);
+      final clientSnap = await _db
+          .collection('jobs')
+          .where('clientId', isEqualTo: uid)
+          .limit(100)
+          .get();
+      addDocs(clientSnap);
+      final workerSnap = await _db
+          .collection('jobs')
+          .where('workerId', isEqualTo: uid)
+          .limit(100)
+          .get();
+      addDocs(workerSnap);
+    }
+
+    docs.sort((a, b) => createdAt(b).compareTo(createdAt(a)));
     final jobs = <Map<String, String>>[];
     final applied = <String>{};
-    final uid = _uid;
 
     for (final doc in docs) {
       final data = doc.data();
       final owner = data['ownerId'] as String?;
-      if (owner != null && owner != 'sample' && owner != uid) continue;
+      if (uid == null || (owner != null && owner != uid && data['clientId'] != uid && data['workerId'] != uid)) {
+        continue;
+      }
       final item = stringMap(data['data']);
       if (item.isEmpty) continue;
       jobs.add(item);
@@ -725,9 +756,43 @@ class FirestoreDatabaseService implements DatabaseService {
           );
         }
         final other = participants.firstWhere((p) => p != uid, orElse: () => '');
+        if (other.isEmpty || other == uid) {
+          throw FirebaseException(plugin: 'cloud_firestore', code: 'failed-precondition', message: 'A valid other participant is required.');
+        }
         // Deterministic UID-based chat identity prevents duplicate conversations.
         final chat = _db.collection('chats').doc(deterministicChatIdForParticipants(participants));
+        final chatSnap = await chat.get();
+        if (!chatSnap.exists) {
+          final allowed = await _hasJobRelationship(other);
+          if (!allowed) {
+            throw FirebaseException(
+              plugin: 'cloud_firestore',
+              code: 'permission-denied',
+              message: 'Chat is available only for users with an assigned job relationship.',
+            );
+          }
+        } else {
+          final data = chatSnap.data();
+          final existingParticipants = (data?['participants'] is List)
+              ? (data!['participants'] as List).map((e) => e.toString()).toSet()
+              : <String>{};
+          if (!existingParticipants.contains(uid) || !existingParticipants.contains(other)) {
+            throw FirebaseException(plugin: 'cloud_firestore', code: 'permission-denied', message: 'You do not have access to this conversation.');
+          }
+        }
+
         final now = DateTime.now().millisecondsSinceEpoch;
+        final clientMessageId = (message['clientMessageId'] ?? '').toString().trim();
+        final msgRef = clientMessageId.isNotEmpty
+            ? chat.collection('messages').doc(clientMessageId)
+            : chat.collection('messages').doc();
+        if (clientMessageId.isNotEmpty) {
+          final existingMsg = await msgRef.get();
+          if (existingMsg.exists) {
+            return; // idempotent retry: do not duplicate message/unread increment
+          }
+        }
+
         final chatData = <String, Object?>{
           'updatedAt': now,
           'lastMessageAt': now,
@@ -736,19 +801,22 @@ class FirestoreDatabaseService implements DatabaseService {
           'participants': participants,
           'participantIds': participants, // compatibility alias
           'chatType': 'direct',
+          // Merge updates the unreadBy map field; include both keys so neither side is lost.
           'unreadBy': {
             uid: 0,
-            if (other.isNotEmpty) other: FieldValue.increment(1),
+            other: FieldValue.increment(1),
           },
         };
-        await chat.set(chatData, SetOptions(merge: true));
-        await chat.collection('messages').add({
+        final batch = _db.batch();
+        batch.set(chat, chatData, SetOptions(merge: true));
+        batch.set(msgRef, {
           'data': {...message, 'text': text},
           'text': text,
           'senderId': uid,
           'createdAt': now,
           'type': 'text',
         });
+        await batch.commit();
       });
 
   @override
@@ -1009,6 +1077,22 @@ class FirestoreDatabaseService implements DatabaseService {
       return {'ok': data['ok'] == true, 'message': (data['message'] ?? 'Completion requested.').toString(), 'status': (data['status'] ?? '').toString()};
     } on FirebaseFunctionsException catch (e) {
       return {'ok': false, 'message': e.message ?? 'Could not request completion.'};
+    } catch (e, stack) {
+      _report(e, stack);
+      return {'ok': false, 'message': firestoreMessage(e)};
+    }
+  }
+
+  @override
+  Future<Map<String, dynamic>> startJob(String jobId) async {
+    if (_uid == null) return {'ok': false, 'message': 'You must be signed in.'};
+    try {
+      final callable = FirebaseFunctions.instance.httpsCallable('startJob');
+      final res = await callable.call(<String, dynamic>{'jobId': jobId});
+      final data = Map<String, dynamic>.from(res.data as Map);
+      return {'ok': data['ok'] == true, 'message': (data['message'] ?? 'Work started.').toString(), 'status': (data['status'] ?? '').toString()};
+    } on FirebaseFunctionsException catch (e) {
+      return {'ok': false, 'message': e.message ?? 'Could not start work.'};
     } catch (e, stack) {
       _report(e, stack);
       return {'ok': false, 'message': firestoreMessage(e)};
@@ -1327,11 +1411,56 @@ class FirestoreDatabaseService implements DatabaseService {
     }
   }
 
+  Future<bool> _hasJobRelationship(String otherUserId) async {
+    final uid = _uid;
+    if (uid == null || otherUserId.trim().isEmpty) return false;
+    // Allow chat only when a real job/task assignment exists between the two users.
+    final asClient = await _db
+        .collection('jobs')
+        .where('clientId', isEqualTo: uid)
+        .where('workerId', isEqualTo: otherUserId)
+        .limit(1)
+        .get();
+    if (asClient.docs.isNotEmpty) return true;
+    final asWorker = await _db
+        .collection('jobs')
+        .where('workerId', isEqualTo: uid)
+        .where('clientId', isEqualTo: otherUserId)
+        .limit(1)
+        .get();
+    return asWorker.docs.isNotEmpty;
+  }
+
   @override
   Future<String?> resolveChatIdForParticipant(String otherUserId) async {
     final uid = _uid;
-    if (uid == null || otherUserId.trim().isEmpty) return null;
-    return deterministicChatIdForParticipants([uid, otherUserId]);
+    final other = otherUserId.trim();
+    if (uid == null || other.isEmpty || other == uid) return null;
+    final chatId = deterministicChatIdForParticipants([uid, other]);
+    final chatRef = _db.collection('chats').doc(chatId);
+    final existing = await chatRef.get();
+    if (existing.exists) {
+      final data = existing.data();
+      final participants = (data?['participants'] is List)
+          ? (data!['participants'] as List).map((e) => e.toString()).toList()
+          : <String>[];
+      if (participants.contains(uid) && participants.contains(other)) return chatId;
+      throw FirebaseException(
+        plugin: 'cloud_firestore',
+        code: 'permission-denied',
+        message: 'You do not have access to this conversation.',
+      );
+    }
+    // Do not create/open a new conversation without a verified task/job relationship.
+    final allowed = await _hasJobRelationship(other);
+    if (!allowed) {
+      throw FirebaseException(
+        plugin: 'cloud_firestore',
+        code: 'permission-denied',
+        message: 'Chat is available only for users with an assigned job relationship.',
+      );
+    }
+    return chatId;
   }
 
   @override
@@ -1402,10 +1531,21 @@ class FirestoreDatabaseService implements DatabaseService {
   Future<void> markChatRead(String chatId) => _run(() async {
         final uid = _uid;
         if (uid == null || chatId.isEmpty) return;
-        await _db.collection('chats').doc(chatId).set({
-          'unreadBy': {uid: 0},
-          'updatedAt': DateTime.now().millisecondsSinceEpoch,
-        }, SetOptions(merge: true));
+        final ref = _db.collection('chats').doc(chatId);
+        final snap = await ref.get();
+        if (!snap.exists) return;
+        final data = snap.data();
+        final participants = (data?['participants'] is List)
+            ? (data!['participants'] as List).map((e) => e.toString()).toList()
+            : <String>[];
+        if (!participants.contains(uid)) {
+          throw FirebaseException(plugin: 'cloud_firestore', code: 'permission-denied', message: 'You do not have access to this conversation.');
+        }
+        final unreadBy = (data?['unreadBy'] is Map) ? Map<String, dynamic>.from(data!['unreadBy']) : <String, dynamic>{};
+        final current = (unreadBy[uid] is num) ? (unreadBy[uid] as num).toInt() : 0;
+        if (current == 0) return;
+        // Update only this user's unread counter; do not overwrite other participant's count.
+        await ref.update({'unreadBy.$uid': 0});
       });
 
   @override

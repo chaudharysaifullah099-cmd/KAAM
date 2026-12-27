@@ -25,6 +25,7 @@ class _ChatScreenState extends State<ChatScreen> {
   bool _sending = false;
   String? _chatId;
   String? _error;
+  String _lastMarkedReadSignature = '';
 
   String get chatKey => '${widget.name}|${widget.subtitle}';
   List<Map<String, String>> get localMessages => appState.chat(chatKey);
@@ -161,9 +162,32 @@ class _ChatScreenState extends State<ChatScreen> {
         if (!snap.hasData) return const Center(child: CircularProgressIndicator());
         final messages = snap.data!;
         if (messages.isEmpty) return Center(child: Text('No messages yet. Say hello.', style: TextStyle(color: kGrey)));
+
+        // Mark as read when viewing incoming messages (recipient only; deduped).
+        final lastIncoming = messages.lastWhere(
+          (m) => m['from'] != 'me',
+          orElse: () => const <String, dynamic>{},
+        );
+        final lastIncomingId = (lastIncoming['id'] ?? '').toString();
+        if (lastIncomingId.isNotEmpty && _chatId != null) {
+          final sig = '$_chatId|$lastIncomingId|${messages.length}';
+          if (sig != _lastMarkedReadSignature) {
+            _lastMarkedReadSignature = sig;
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted && _chatId != null) {
+                DatabaseService.instance.markChatRead(_chatId!).catchError((_) {});
+              }
+            });
+          }
+        }
+
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (scrollController.hasClients) {
-            // keep near bottom on first load / new messages
+            final pos = scrollController.position;
+            final nearBottom = (pos.maxScrollExtent - pos.pixels) < 120;
+            if (nearBottom || messages.length <= 2) {
+              scrollController.jumpTo(pos.maxScrollExtent);
+            }
           }
         });
         return ListView.builder(

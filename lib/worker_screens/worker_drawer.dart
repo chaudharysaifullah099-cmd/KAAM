@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../auth/session.dart';
 import '../client_screens/client_home_screen.dart';
+import '../client_screens/messages_screen.dart';
 import '../database/database_service.dart';
 import '../widgets/widgets.dart';
 import 'browse_task_screen.dart';
@@ -118,6 +119,8 @@ class WorkerDrawer extends StatelessWidget {
                           (nav) => go(nav, const MyOffersScreen())),
                   item(context, Icons.payments_outlined, 'Earnings',
                           (nav) => go(nav, const EarningsScreen())),
+                  item(context, Icons.chat_bubble_outline, 'Messages',
+                          (nav) => go(nav, const MessagesScreen(clientMode: false))),
                   item(context, Icons.notifications_none, 'Notifications',
                           (nav) => go(nav, const WorkerNotificationsScreen())),
                   item(context, Icons.person_outline, 'Profile',

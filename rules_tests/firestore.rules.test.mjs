@@ -105,11 +105,11 @@ test('message create requires senderId == auth.uid and participant membership', 
   await assertFails(addDoc(collection(otherDb, 'chats/chat1/messages'), { senderId: 'other1', data: { text: 'intrude' }, createdAt: 2 }));
 });
 
-test('cross-user notification fabrication is blocked; owner can create/read own notification', async () => {
+test('notifications: client cannot forge/create notifications; only backend creates; owner/admin reads enforced', async () => {
   const senderDb = authed('worker1');
   const recipientDb = authed('client1');
   const otherDb = authed('other1');
-  // Cross-user create denied (business events must come from trusted backend).
+  // Cross-user create denied.
   await assertFails(addDoc(collection(senderDb, 'notifications/client1/items'), {
     senderId: 'worker1', recipientId: 'client1', type: 'payment', data: { title: 'Fake payment' }, createdAt: 1
   }));
@@ -117,12 +117,20 @@ test('cross-user notification fabrication is blocked; owner can create/read own 
   await assertFails(addDoc(collection(otherDb, 'notifications/client1/items'), {
     senderId: 'worker1', recipientId: 'client1', data: { title: 'Spoof' }, createdAt: 1
   }));
-  // Owner can create own notification.
-  await assertSucceeds(addDoc(collection(recipientDb, 'notifications/client1/items'), {
+  // Owner cannot self-create/forge own "system" notification (backend-only creation).
+  await assertFails(addDoc(collection(recipientDb, 'notifications/client1/items'), {
     senderId: 'client1', recipientId: 'client1', type: 'local', data: { title: 'Local' }, createdAt: 1
   }));
-  await assertFails(getDoc(doc(otherDb, 'notifications/client1')));
-  await assertSucceeds(getDoc(doc(recipientDb, 'notifications/client1')));
+  // Backend-created notification is readable by owner but not by other user.
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'notifications/client1/items/n_backend'), {
+      senderId: 'system', recipientId: 'client1', type: 'task_review', title: 'Task approved', body: 'ok',
+      data: { taskId: 't1' }, read: false, eventType: 'task.review', eventKey: 'task_review_t1', createdAt: 1
+    });
+  });
+  await assertFails(getDoc(doc(otherDb, 'notifications/client1/items/n_backend')));
+  await assertSucceeds(getDoc(doc(recipientDb, 'notifications/client1/items/n_backend')));
 });
 
 test('direct client review creation is blocked (trusted function required)', async () => {
@@ -224,13 +232,23 @@ test('task create rejects non-open or pre-assigned workflow fields', async () =>
 test('notification owner cannot change protected identity/event fields', async () => {
   await seed(async (db) => {
     await setDoc(doc(db, 'notifications/client1/items/n1'), {
-      senderId: 'system', recipientId: 'client1', eventType: 'offer.accepted', eventKey: 'k1', data: { title: 'x' }, read: false
+      senderId: 'system', recipientId: 'client1', eventType: 'offer.accepted', eventKey: 'k1',
+      type: 'accepted', title: 'Offer accepted', body: 'ok', data: { title: 'x' }, read: false
     });
   });
   const owner = authed('client1');
-  await assertSucceeds(updateDoc(doc(owner, 'notifications/client1/items/n1'), { read: true, readAt: 123 }));
+  const other = authed('worker1');
+  await assertSucceeds(updateDoc(doc(owner, 'notifications/client1/items/n1'), { read: true, readAt: 123, updatedAt: 124 }));
   await assertFails(updateDoc(doc(owner, 'notifications/client1/items/n1'), { eventType: 'payment' }));
   await assertFails(updateDoc(doc(owner, 'notifications/client1/items/n1'), { recipientId: 'worker1' }));
+  await assertFails(updateDoc(doc(owner, 'notifications/client1/items/n1'), { senderId: 'worker1' }));
+  await assertFails(updateDoc(doc(owner, 'notifications/client1/items/n1'), { type: 'payment' }));
+  await assertFails(updateDoc(doc(owner, 'notifications/client1/items/n1'), { title: 'Forged' }));
+  await assertFails(updateDoc(doc(owner, 'notifications/client1/items/n1'), { body: 'Forged' }));
+  await assertFails(updateDoc(doc(owner, 'notifications/client1/items/n1'), { data: { title: 'forged' } }));
+  await assertFails(updateDoc(doc(other, 'notifications/client1/items/n1'), { read: true, readAt: 123, updatedAt: 124 }));
+  await assertFails(deleteDoc(doc(owner, 'notifications/client1/items/n1')));
+  await assertFails(deleteDoc(doc(other, 'notifications/client1/items/n1')));
 });
 
 test('direct client offer create is blocked (trusted function required)', async () => {
@@ -509,4 +527,112 @@ test('Phase4.1: unauthorized mirror modifications are rejected', async () => {
   await assertFails(updateDoc(doc(worker, 'tasks/m1_open'), { title: 'hijack', updatedAt: 2 }));
   await assertFails(updateDoc(doc(other, 'tasks/m1_open'), { status: 'Open', updatedAt: 2 }));
   await assertFails(setDoc(doc(worker, 'tasks/m2_open'), { taskId: 'm2', ownerId: 'client1', kind: 'open', title: 'x', status: 'Open' }));
+});
+
+
+test('Phase4.4: valid participant can create direct chat and read own conversation', async () => {
+  const db = authed('client1');
+  await assertSucceeds(setDoc(doc(db, 'chats/chat_cw_1'), {
+    participants: ['client1', 'worker1'],
+    participantIds: ['client1', 'worker1'],
+    chatType: 'direct',
+    lastMessage: 'Hello',
+    lastSenderId: 'client1',
+    lastMessageAt: 1000,
+    updatedAt: 1000,
+    unreadBy: { client1: 0, worker1: 1 },
+    createdAt: 1000,
+  }));
+  await assertSucceeds(getDoc(doc(db, 'chats/chat_cw_1')));
+  await assertFails(getDoc(doc(authed('other1'), 'chats/chat_cw_1')));
+});
+
+test('Phase4.4: chat create rejects spoofed sender/invalid metadata', async () => {
+  const db = authed('client1');
+  await assertFails(setDoc(doc(db, 'chats/badmeta1'), {
+    participants: ['client1', 'worker1'], participantIds: ['client1', 'worker1'], chatType: 'direct',
+    lastMessage: 'Hi', lastSenderId: 'worker1', lastMessageAt: 1, updatedAt: 1, unreadBy: { client1: 0, worker1: 1 }
+  }));
+  await assertFails(setDoc(doc(db, 'chats/badmeta2'), {
+    participants: ['client1', 'worker1'], participantIds: ['client1', 'worker1'], chatType: 'direct',
+    lastMessage: '', lastSenderId: 'client1', lastMessageAt: 1, updatedAt: 1, unreadBy: { client1: 0, worker1: 1 }
+  }));
+  await assertFails(setDoc(doc(db, 'chats/badmeta3'), {
+    participants: ['client1', 'worker1'], participantIds: ['client1', 'worker1'], chatType: 'direct',
+    lastMessage: 'Hi', lastSenderId: 'client1', lastMessageAt: 1, updatedAt: 1, unreadBy: { client1: 1, worker1: 1 }
+  }));
+});
+
+test('Phase4.4: participant can send valid message; empty/whitespace and invalid shape rejected', async () => {
+  await seed(async (db) => {
+    await setDoc(doc(db, 'chats/chat_msg_1'), {
+      participants: ['client1', 'worker1'], participantIds: ['client1', 'worker1'], chatType: 'direct',
+      lastMessage: 'Hello', lastSenderId: 'client1', lastMessageAt: 1, updatedAt: 1, unreadBy: { client1: 0, worker1: 1 }
+    });
+  });
+  const clientDb = authed('client1');
+  await assertSucceeds(setDoc(doc(clientDb, 'chats/chat_msg_1/messages/m_ok'), { senderId: 'client1', text: 'Hello', data: { text: 'Hello' }, createdAt: 2, type: 'text' }));
+  await assertFails(setDoc(doc(clientDb, 'chats/chat_msg_1/messages/m_empty'), { senderId: 'client1', text: '', createdAt: 2, type: 'text' }));
+  await assertFails(setDoc(doc(clientDb, 'chats/chat_msg_1/messages/m_ws'), { senderId: 'client1', text: '   ', createdAt: 2, type: 'text' }));
+  await assertFails(setDoc(doc(clientDb, 'chats/chat_msg_1/messages/m_bad'), { senderId: 'client1', text: 'x', createdAt: 2, type: 'text', extra: true }));
+  await assertFails(setDoc(doc(clientDb, 'chats/chat_msg_1/messages/m_spoof'), { senderId: 'worker1', text: 'spoof', createdAt: 2, type: 'text' }));
+});
+
+test('Phase4.4: unrelated and unassigned users cannot read messages', async () => {
+  await seed(async (db) => {
+    await setDoc(doc(db, 'chats/chat_priv_1'), {
+      participants: ['client1', 'worker1'], participantIds: ['client1', 'worker1'], chatType: 'direct',
+      lastMessage: 'Hello', lastSenderId: 'client1', lastMessageAt: 1, updatedAt: 1, unreadBy: { client1: 0, worker1: 1 }
+    });
+    await setDoc(doc(db, 'chats/chat_priv_1/messages/m1'), { senderId: 'client1', text: 'secret', data: { text: 'secret' }, createdAt: 1, type: 'text' });
+  });
+  await assertFails(getDoc(doc(authed('worker2'), 'chats/chat_priv_1')));
+  await assertFails(getDoc(doc(authed('worker2'), 'chats/chat_priv_1/messages/m1')));
+  await assertFails(getDoc(doc(authed('other1'), 'chats/chat_priv_1')));
+  await assertFails(getDoc(doc(authed('other1'), 'chats/chat_priv_1/messages/m1')));
+});
+
+test('Phase4.4: mark-read update allowed only for own unread key; cannot alter other participant read state', async () => {
+  await seed(async (db) => {
+    await setDoc(doc(db, 'chats/chat_read_1'), {
+      participants: ['client1', 'worker1'], participantIds: ['client1', 'worker1'], chatType: 'direct',
+      lastMessage: 'Hello', lastSenderId: 'client1', lastMessageAt: 1, updatedAt: 1, unreadBy: { client1: 0, worker1: 3 }
+    });
+  });
+  const workerDb = authed('worker1');
+  const clientDb = authed('client1');
+  await assertSucceeds(updateDoc(doc(workerDb, 'chats/chat_read_1'), { 'unreadBy.worker1': 0 }));
+  await assertFails(updateDoc(doc(workerDb, 'chats/chat_read_1'), { 'unreadBy.client1': 5 }));
+  await assertFails(updateDoc(doc(clientDb, 'chats/chat_read_1'), { unreadBy: { client1: 0, worker1: 0 } }));
+});
+
+test('Phase4.4: message send chat update requires sender identity and preserves self unread zero', async () => {
+  await seed(async (db) => {
+    await setDoc(doc(db, 'chats/chat_upd_1'), {
+      participants: ['client1', 'worker1'], participantIds: ['client1', 'worker1'], chatType: 'direct',
+      lastMessage: 'Hello', lastSenderId: 'client1', lastMessageAt: 1, updatedAt: 1, unreadBy: { client1: 0, worker1: 1 }
+    });
+  });
+  const workerDb = authed('worker1');
+  await assertSucceeds(updateDoc(doc(workerDb, 'chats/chat_upd_1'), {
+    lastMessage: 'Reply', lastSenderId: 'worker1', lastMessageAt: 2, updatedAt: 2,
+    unreadBy: { client1: 2, worker1: 0 }, participants: ['client1', 'worker1'], participantIds: ['client1', 'worker1'], chatType: 'direct',
+  }));
+  await assertFails(updateDoc(doc(workerDb, 'chats/chat_upd_1'), {
+    lastMessage: 'Spoof', lastSenderId: 'client1', lastMessageAt: 3, updatedAt: 3, unreadBy: { client1: 3, worker1: 0 },
+  }));
+});
+
+test('Phase4.4: cannot change chat participants or forge participantIds', async () => {
+  await seed(async (db) => {
+    await setDoc(doc(db, 'chats/chat_part_1'), {
+      participants: ['client1', 'worker1'], participantIds: ['client1', 'worker1'], chatType: 'direct',
+      lastMessage: 'Hello', lastSenderId: 'client1', lastMessageAt: 1, updatedAt: 1, unreadBy: { client1: 0, worker1: 1 }
+    });
+  });
+  const clientDb = authed('client1');
+  await assertFails(updateDoc(doc(clientDb, 'chats/chat_part_1'), {
+    lastMessage: 'x', lastSenderId: 'client1', lastMessageAt: 2, updatedAt: 2,
+    unreadBy: { client1: 0, other1: 1 }, participants: ['client1', 'other1'], participantIds: ['client1', 'other1'], chatType: 'direct'
+  }));
 });

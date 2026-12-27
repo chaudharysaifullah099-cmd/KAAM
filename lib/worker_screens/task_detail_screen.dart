@@ -74,12 +74,6 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
 
     if (!mounted || formResult == null) return;
 
-    final job = <String, String>{
-      'title': task['title'] ?? '',
-      'status': 'Pending',
-      'price': formResult['price'] ?? task['price'] ?? '',
-      'client': task['client'] ?? 'Client',
-    };
     final offer = <String, String>{
       'taskId': (task['taskId'] ?? task['docId'] ?? task['id'] ?? '').toString(),
       'taskTitle': task['title'] ?? '',
@@ -102,10 +96,8 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
 
     setState(() {
       appliedTasks.add(task['title'] ?? '');
-      myJobs.insert(0, job);
       _submittingOffer = false;
     });
-    DatabaseService.instance.addJob(job);
 
     appState.addNotification(
       client: false,
