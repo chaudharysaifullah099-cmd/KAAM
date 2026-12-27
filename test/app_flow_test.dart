@@ -62,7 +62,7 @@ void main() {
     expect(find.text('Login'), findsOneWidget);
   });
 
-  testWidgets('a worker who signs up lands on the worker home', (tester) async {
+  testWidgets('a worker who signs up lands on the worker home (gated until admin verification)', (tester) async {
     usePhoneSize(tester);
     await tester.pumpWidget(const KaamApp());
     await tester.pump(const Duration(seconds: 2));
@@ -101,8 +101,14 @@ void main() {
 
     expect(find.byType(WorkerHomeScreen), findsOneWidget);
     expect(find.textContaining('Hi, Ali'), findsOneWidget);
-    expect(find.text('Your KAAM Score'), findsOneWidget);
+    // Unverified worker must not access protected worker portal features.
+    expect(find.text('Admin verification required'), findsOneWidget);
+    expect(find.text('Go to Verification'), findsOneWidget);
+    expect(find.text('Browse All Tasks'), findsNothing);
+    expect(find.text('Your KAAM Score'), findsNothing);
     expect(UserSession.skills, contains('Design'));
+    expect(UserSession.isWorkerProfileComplete, isTrue);
+    expect(UserSession.isWorkerApproved, isFalse);
   });
 
   testWidgets('a client who signs up lands on the client home', (tester) async {

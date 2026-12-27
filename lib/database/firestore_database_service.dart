@@ -411,6 +411,17 @@ class FirestoreDatabaseService implements DatabaseService {
           if (accountStatus != null && accountStatus.isNotEmpty) {
             UserSession.accountStatus = accountStatus;
           }
+          final approval = (user['workerApprovalStatus'] ?? user['verificationStatus'] ?? '')
+              .toString()
+              .trim()
+              .toLowerCase();
+          if (approval.isNotEmpty) {
+            UserSession.workerApprovalStatus = approval;
+          } else if ((user['role'] ?? '').toString().toLowerCase() == 'worker') {
+            UserSession.workerApprovalStatus = 'not_requested';
+          }
+          final approvalReason = (user['workerApprovalReason'] ?? user['rejectionReason'] ?? '').toString().trim();
+          UserSession.workerApprovalReason = approvalReason;
           final language = user['language'] as String?;
           if (language != null && language.isNotEmpty) {
             appState.language = language;
@@ -685,13 +696,9 @@ class FirestoreDatabaseService implements DatabaseService {
 
   @override
   Future<void> addEarning(Map<String, String> earning) => _run(() async {
-        final uid = _uid;
-        if (uid == null) return;
-        await _db.collection('earnings').add({
-          'ownerId': uid,
-          'data': earning,
-          'createdAt': DateTime.now().millisecondsSinceEpoch,
-        });
+        // Disabled: earnings/payment records are server/admin-authoritative.
+        // Firestore rules deny client earnings writes; this method is intentionally a no-op.
+        return;
       });
 
   @override
@@ -1234,6 +1241,36 @@ class FirestoreDatabaseService implements DatabaseService {
     final snap = await _db.collection('jobs').where('workerId', isEqualTo: uid).get();
     final items = snap.docs.map(_jobFromDoc).toList();
     items.sort((a, b) => b['id']!.compareTo(a['id']!));
+    return items;
+  }
+
+  @override
+  Future<List<Map<String, String>>> getMyEarnings() async {
+    final uid = _uid;
+    if (uid == null) return [];
+    final snap = await _db.collection('earnings').where('ownerId', isEqualTo: uid).get();
+    final items = <Map<String, String>>[];
+    for (final doc in snap.docs) {
+      final data = doc.data();
+      final nested = stringMap(data['data']);
+      final status = (data['status'] ?? data['verificationStatus'] ?? nested['status'] ?? 'Pending').toString();
+      final amountRaw = (data['amount'] ?? nested['amount'] ?? '').toString();
+      final title = (data['title'] ?? nested['title'] ?? data['taskTitle'] ?? nested['taskTitle'] ?? 'Task payment').toString();
+      final created = data['createdAt'];
+      String date = (data['date'] ?? nested['date'] ?? '').toString();
+      if (date.isEmpty && created is int && created > 0) {
+        final dt = DateTime.fromMillisecondsSinceEpoch(created).toLocal();
+        date = '${dt.year}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')}';
+      }
+      items.add({
+        'id': doc.id,
+        'title': title,
+        'amount': amountRaw,
+        'status': status,
+        'date': date,
+      });
+    }
+    items.sort((a, b) => (b['id'] ?? '').compareTo(a['id'] ?? ''));
     return items;
   }
 

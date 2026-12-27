@@ -91,7 +91,12 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
         name: user.displayName ?? name,
         email: user.email.isEmpty ? email : user.email,
       );
+      // Do not persist the default role before explicit role selection.
+      // Firestore rules allow one-time role selection only when no valid role is set.
+      final prevRole = UserSession.role;
+      UserSession.role = '';
       DatabaseService.instance.saveProfile();
+      UserSession.role = prevRole.isEmpty ? 'client' : prevRole;
       // Navigation change: after successfully creating an account, return to
       // Login so the user signs in manually.
       _goToLogin();
@@ -128,7 +133,11 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
         name: user.displayName ?? UserSession.nameFromEmail(user.email),
         email: user.email,
       );
+      // Do not persist the default role before explicit role selection.
+      final prevRole = UserSession.role;
+      UserSession.role = '';
       DatabaseService.instance.saveProfile();
+      UserSession.role = prevRole.isEmpty ? 'client' : prevRole;
       final isAdmin = await AuthService.instance.isCurrentUserAdmin();
       UserSession.setAdminClaim(isAdmin);
       if (isAdmin) {

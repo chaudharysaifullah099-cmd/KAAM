@@ -78,6 +78,8 @@ abstract class DatabaseService {
 
   Future<List<Map<String, String>>> getMyJobs();
 
+  Future<List<Map<String, String>>> getMyEarnings();
+
   Future<Map<String, String>?> getJobForTask(String taskId);
 
   Future<Map<String, dynamic>> acceptOfferTransaction(String offerId);
@@ -225,6 +227,9 @@ class NoOpDatabaseService implements DatabaseService {
 
   @override
   Future<List<Map<String, String>>> getMyJobs() async => [];
+
+  @override
+  Future<List<Map<String, String>>> getMyEarnings() async => [];
 
   @override
   Future<Map<String, String>?> getJobForTask(String taskId) async => null;
