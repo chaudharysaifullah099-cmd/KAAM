@@ -295,3 +295,16 @@
 ode --check functions/index.js PASS (exit 0); lutter analyze PASS (No issues found); lutter test PASS (27/27, exit 0). Rules emulator (kaam-efa04-rules-test): Firestore rules PASS (exit 0); Storage rules PASS (fail 0, exit 0). Full Functions/Auth/Firestore/Storage integration (kaam-efa04-rules-test) PASS on clean rerun (83 tests, 83 pass, 0 fail, 0 cancelled, 0 skipped, exit 0); first integration attempt exited code 1 before summary capture, immediate clean rerun passed (transient, no backend code changed).
 - APK rebuilt after Dart changes: lutter build apk --release --flavor prod PASS (√ Built build\app\outputs\flutter-apk\app-prod-release.apk (55.5MB)). Verified: C:\flutter dev\Projects\kaam\build\app\outputs\flutter-apk\app-prod-release.apk, 58,181,244 bytes, 2026-12-27 08:06:36 AM local, package com.example.kaam v1.0.0+1 minSdk24 targetSdk36, pksigner verified signer CN=Android Debug (debug-signed, NOT production-signed).
 - Limitations: physical device QA BLOCKED (no connected device); production signing not configured; real payment processing/admin payment verification not implemented; FCM push not configured. See docs/PHASE_4_10_DEVICE_VERIFICATION_REPORT.md.
+
+---
+
+## Post-Phase 4.10 corrective fix (2026-12-27)
+
+See `docs/ADMIN_WORKER_MANAGEMENT_FIX_REPORT.md`.
+
+- Added dedicated Admin Worker Management UI (pending queue, details, approve/reject with reason, suspend/reactivate with reason, confirmation, feedback, empty/loading/error states).
+- Hardened `adminSetAccountStatus` callable: reason-required suspension, deterministic notifications, audit metadata, idempotent repeat behavior, reactivation preserves approval status (no auto-approve), blocks invalid reactivation states.
+- Blocked suspended/inactive worker verification requests server-side; worker portal gating now blocks suspended accounts.
+- Firestore rules tightened: account-status/suspension metadata and approval reconcile/note/op fields are callable/Admin-SDK only (no admin-client direct writes).
+- Tests: `node --check` PASS; `flutter analyze` PASS; `flutter test` 27 PASS; Firestore rules 37 PASS; Storage rules 5 PASS; Functions integration 87 PASS; fail-point guard 1 PASS. Fault-injection suites not rerun (require emulator restart with fail-point env).
+- Prod APK rebuilt (`build\app\outputs\flutter-apk\app-prod-release.apk`, 58,427,104 bytes, debug-signed). No physical Android device connected; no manual device UI verification.

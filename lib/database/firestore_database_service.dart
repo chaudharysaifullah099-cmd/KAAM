@@ -411,6 +411,8 @@ class FirestoreDatabaseService implements DatabaseService {
           if (accountStatus != null && accountStatus.isNotEmpty) {
             UserSession.accountStatus = accountStatus;
           }
+          UserSession.accountStatusReason =
+              (user['accountStatusReason'] ?? user['suspensionReason'] ?? '').toString().trim();
           final approval = (user['workerApprovalStatus'] ?? user['verificationStatus'] ?? '')
               .toString()
               .trim()

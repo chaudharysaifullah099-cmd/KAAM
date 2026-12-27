@@ -66,19 +66,23 @@ test('user cannot self-escalate role/admin or change protected account fields', 
   await assertSucceeds(updateDoc(doc(db, 'users/client1'), { name: 'Client One', city: 'Lahore' }));
 });
 
-test('admin can read user and moderate allowed fields but cannot directly write trusted approval fields', async () => {
+test('admin can read user but cannot directly write trusted approval/suspension fields (callable-only)', async () => {
   await seed(async (db) => {
     await setDoc(doc(db, 'users/client1'), { name: 'Client 1', role: 'client', accountStatus: 'active' });
     await setDoc(doc(db, 'users/worker1'), { name: 'Worker 1', role: 'worker', accountStatus: 'active', workerApprovalStatus: 'pending' });
   });
   const db = authed('admin1', { admin: true });
   await assertSucceeds(getDoc(doc(db, 'users/client1')));
-  await assertSucceeds(updateDoc(doc(db, 'users/client1'), { accountStatus: 'suspended' }));
-  // F1: admin client cannot bypass trusted callable for approval/verification fields.
+  // Admin client cannot bypass trusted callable for account suspension/status fields.
+  await assertFails(updateDoc(doc(db, 'users/client1'), { accountStatus: 'suspended' }));
+  await assertFails(updateDoc(doc(db, 'users/client1'), { accountStatus: 'active', accountStatusReason: 'x' }));
+  await assertFails(updateDoc(doc(db, 'users/worker1'), { suspendedBy: 'admin1', suspendedAt: 1 }));
+  // Admin client cannot bypass trusted callable for approval/verification fields.
   await assertFails(updateDoc(doc(db, 'users/worker1'), { workerApprovalStatus: 'approved', workerApproved: true }));
   await assertFails(updateDoc(doc(db, 'users/worker1'), { workerApprovalStatus: 'rejected' }));
   await assertFails(updateDoc(doc(db, 'users/worker1'), { verificationStatus: 'verified' }));
   await assertFails(updateDoc(doc(db, 'users/worker1'), { workerApprovalReviewedBy: 'admin1' }));
+  await assertFails(updateDoc(doc(db, 'users/worker1'), { workerApprovalReconcileRequired: false }));
 });
 
 test('chat with participants is restricted to participants only', async () => {

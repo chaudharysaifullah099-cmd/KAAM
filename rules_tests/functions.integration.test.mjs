@@ -999,14 +999,19 @@ test('Phase3.4 adminSetAccountStatus/adminDeleteContent: admin-only, validates i
     await setDoc(doc(db, 'tasks/p34task1'), { ownerId: user.uid, title: 'T', status: 'Open' });
   });
 
-  const nonAdmin = await callFn('adminSetAccountStatus', { targetUserId: user.uid, status: 'suspended' }, other.idToken);
+  const nonAdmin = await callFn('adminSetAccountStatus', { targetUserId: user.uid, status: 'suspended', reason: 'Test suspension' }, other.idToken);
   assert.equal(fnErr(nonAdmin), true);
 
-  const ok = await callFn('adminSetAccountStatus', { targetUserId: user.uid, status: 'suspended' }, admin.idToken);
+  const missingReason = await callFn('adminSetAccountStatus', { targetUserId: user.uid, status: 'suspended' }, admin.idToken);
+  assert.equal(fnErr(missingReason), true, 'suspension without reason must fail');
+
+  const ok = await callFn('adminSetAccountStatus', { targetUserId: user.uid, status: 'suspended', reason: 'Test suspension' }, admin.idToken);
   assert.equal(fnOk(ok), true, errStatus(ok));
   await seed(async (db) => {
     const snap = await getDoc(doc(db, `users/${user.uid}`));
     assert.equal(snap.data().accountStatus, 'suspended');
+    assert.equal(snap.data().accountStatusReason, 'Test suspension');
+    assert.equal(snap.data().suspendedBy, admin.uid);
   });
 
   const bad = await callFn('adminSetAccountStatus', { targetUserId: user.uid, status: 'nope' }, admin.idToken);
@@ -1024,6 +1029,143 @@ test('Phase3.4 adminSetAccountStatus/adminDeleteContent: admin-only, validates i
 
   const missing = await callFn('adminDeleteContent', { targetType: 'task', targetId: 'missing' }, admin.idToken);
   assert.equal(fnErr(missing), true);
+});
+
+test('Phase4.10 setWorkerApproval: rejection without reason is blocked', async () => {
+  const admin = await signup('p410-rej-admin@example.com', 'Passw0rd!');
+  const workerU = await signup('p410-rej-worker@example.com', 'Passw0rd!');
+  await setClaimsAndRefresh(admin, { admin: true });
+  await seed(async (db) => {
+    await setDoc(doc(db, `users/${workerU.uid}`), { role: 'worker', name: 'W', accountStatus: 'active', workerApprovalStatus: 'pending', verificationStatus: 'pending' });
+  });
+  const bad = await callFn('setWorkerApproval', { targetUserId: workerU.uid, action: 'reject', reason: '' }, admin.idToken);
+  assert.equal(fnErr(bad), true, JSON.stringify(bad.body));
+});
+
+test('Phase4.10 adminSetAccountStatus: suspension/reactivation semantics, reason required, no self-reactivation, deterministic no-dup', async () => {
+  const admin = await signup('p410-admin@example.com', 'Passw0rd!');
+  const workerU = await signup('p410-worker@example.com', 'Passw0rd!');
+  const other = await signup('p410-other@example.com', 'Passw0rd!');
+  await setClaimsAndRefresh(admin, { admin: true });
+  await seed(async (db) => {
+    await setDoc(doc(db, `users/${workerU.uid}`), { role: 'worker', name: 'W', accountStatus: 'active', workerApprovalStatus: 'approved', verificationStatus: 'verified' });
+    await setDoc(doc(db, `users/${other.uid}`), { role: 'client', name: 'Other', accountStatus: 'active' });
+  });
+
+  // Non-admin cannot suspend/reactivate
+  const nonAdminSuspend = await callFn('adminSetAccountStatus', { targetUserId: workerU.uid, status: 'suspended', reason: 'x' }, other.idToken);
+  assert.equal(fnErr(nonAdminSuspend), true);
+  const nonAdminReactivate = await callFn('adminSetAccountStatus', { targetUserId: workerU.uid, status: 'active' }, other.idToken);
+  assert.equal(fnErr(nonAdminReactivate), true);
+
+  // Worker cannot self-reactivate/suspend
+  const selfSuspend = await callFn('adminSetAccountStatus', { targetUserId: workerU.uid, status: 'suspended', reason: 'self' }, workerU.idToken);
+  assert.equal(fnErr(selfSuspend), true);
+
+  // Suspension without reason blocked
+  const noReason = await callFn('adminSetAccountStatus', { targetUserId: workerU.uid, status: 'suspended', reason: '' }, admin.idToken);
+  assert.equal(fnErr(noReason), true);
+
+  // Admin can suspend approved worker with reason
+  const s1 = await callFn('adminSetAccountStatus', { targetUserId: workerU.uid, status: 'suspended', reason: 'Policy violation' }, admin.idToken);
+  assert.equal(fnOk(s1), true, errStatus(s1));
+  await seed(async (db) => {
+    const snap = await getDoc(doc(db, `users/${workerU.uid}`));
+    const d = snap.data();
+    assert.equal(d.accountStatus, 'suspended');
+    assert.equal(d.accountStatusReason, 'Policy violation');
+    assert.equal(d.suspendedBy, admin.uid);
+    // Approval status preserved
+    assert.equal(d.workerApprovalStatus, 'approved');
+  });
+
+  // Repeat suspension is idempotent (no duplicate audit/notification records from repeated effect)
+  const s2 = await callFn('adminSetAccountStatus', { targetUserId: workerU.uid, status: 'suspended', reason: 'Policy violation' }, admin.idToken);
+  assert.equal(fnOk(s2), true, errStatus(s2));
+  assert.equal(s2.body?.result?.idempotent, true);
+
+  // Suspended worker cannot reactivate themselves
+  const selfReact = await callFn('adminSetAccountStatus', { targetUserId: workerU.uid, status: 'active' }, workerU.idToken);
+  assert.equal(fnErr(selfReact), true);
+
+  // Admin reactivates
+  const r1 = await callFn('adminSetAccountStatus', { targetUserId: workerU.uid, status: 'active', reason: 'Resolved' }, admin.idToken);
+  assert.equal(fnOk(r1), true, errStatus(r1));
+  await seed(async (db) => {
+    const snap = await getDoc(doc(db, `users/${workerU.uid}`));
+    const d = snap.data();
+    assert.equal(d.accountStatus, 'active');
+    assert.equal(d.reactivatedBy, admin.uid);
+    // Must not auto-approve/unapprove - preserved
+    assert.equal(d.workerApprovalStatus, 'approved');
+  });
+
+  // Repeat reactivation is idempotent
+  const r2 = await callFn('adminSetAccountStatus', { targetUserId: workerU.uid, status: 'active' }, admin.idToken);
+  assert.equal(fnOk(r2), true, errStatus(r2));
+  assert.equal(r2.body?.result?.idempotent, true);
+});
+
+test('Phase4.10 suspended worker cannot submit offer (server-side)', async () => {
+  const client = await signup('p410-offer-client@example.com', 'Passw0rd!');
+  const workerU = await signup('p410-offer-worker@example.com', 'Passw0rd!');
+  const admin = await signup('p410-offer-admin@example.com', 'Passw0rd!');
+  await setClaimsAndRefresh(admin, { admin: true });
+  await seed(async (db) => {
+    await setDoc(doc(db, `users/${client.uid}`), { role: 'client', name: 'C', accountStatus: 'active' });
+    await setDoc(doc(db, `users/${workerU.uid}`), { role: 'worker', name: 'W', accountStatus: 'active', workerApprovalStatus: 'approved', verificationStatus: 'verified', canAcceptTasks: true });
+    await setDoc(doc(db, 'tasks/p410t1'), { kind: 'client', taskId: 'p410t1', ownerId: client.uid, title: 'T', status: 'Open', approvalStatus: 'approved', data: { title: 'T', status: 'Open' }, createdAt: Date.now(), updatedAt: Date.now() });
+    await setDoc(doc(db, 'tasks/p410t1_open'), { kind: 'open', taskId: 'p410t1', ownerId: client.uid, title: 'T', status: 'Open', data: { title: 'T', status: 'Open' }, createdAt: Date.now(), updatedAt: Date.now() });
+  });
+
+  // Suspend the worker
+  const susp = await callFn('adminSetAccountStatus', { targetUserId: workerU.uid, status: 'suspended', reason: 'Abuse' }, admin.idToken);
+  assert.equal(fnOk(susp), true, errStatus(susp));
+
+  const offer = await callFn('submitOffer', { taskId: 'p410t1', taskTitle: 'T', taskOwnerId: client.uid, price: '100', message: 'I can do this work safely and quickly.' }, workerU.idToken);
+  assert.equal(fnErr(offer), true, JSON.stringify(offer.body));
+  assert.match(String(errStatus(offer) + ' ' + JSON.stringify(offer.body || {})), /permission-denied|active|suspend|not active/i);
+});
+
+test('Phase4.10 reactivated unverified worker remains blocked until approved; worker cannot self-write protected status', async () => {
+  const admin = await signup('p410-react-admin@example.com', 'Passw0rd!');
+  const workerU = await signup('p410-react-worker@example.com', 'Passw0rd!');
+  const client = await signup('p410-react-client@example.com', 'Passw0rd!');
+  await setClaimsAndRefresh(admin, { admin: true });
+  await seed(async (db) => {
+    await setDoc(doc(db, `users/${client.uid}`), { role: 'client', name: 'C', accountStatus: 'active' });
+    // Worker is pending (not approved) but active, then suspended and reactivated.
+    await setDoc(doc(db, `users/${workerU.uid}`), { role: 'worker', name: 'W', accountStatus: 'active', workerApprovalStatus: 'pending', verificationStatus: 'pending' });
+    await setDoc(doc(db, 'tasks/p410t2'), { kind: 'client', taskId: 'p410t2', ownerId: client.uid, title: 'T2', status: 'Open', approvalStatus: 'approved', data: { title: 'T2', status: 'Open' }, createdAt: Date.now(), updatedAt: Date.now() });
+    await setDoc(doc(db, 'tasks/p410t2_open'), { kind: 'open', taskId: 'p410t2', ownerId: client.uid, title: 'T2', status: 'Open', data: { title: 'T2', status: 'Open' }, createdAt: Date.now(), updatedAt: Date.now() });
+  });
+
+  // Worker cannot self-write protected status fields directly (Firestore rules)
+  const workerCtx = testEnv.authenticatedContext(workerU.uid);
+  const workerDb = workerCtx.firestore();
+  let selfWriteBlocked = false;
+  try {
+    await setDoc(doc(workerDb, `users/${workerU.uid}`), { accountStatus: 'active', workerApprovalStatus: 'approved' }, { merge: true });
+  } catch (e) {
+    selfWriteBlocked = true;
+  }
+  assert.equal(selfWriteBlocked, true, 'worker must not self-write protected status fields');
+
+  const susp = await callFn('adminSetAccountStatus', { targetUserId: workerU.uid, status: 'suspended', reason: 'Check' }, admin.idToken);
+  assert.equal(fnOk(susp), true, errStatus(susp));
+  const react = await callFn('adminSetAccountStatus', { targetUserId: workerU.uid, status: 'active', reason: 'Recheck' }, admin.idToken);
+  assert.equal(fnOk(react), true, errStatus(react));
+
+  await seed(async (db) => {
+    const snap = await getDoc(doc(db, `users/${workerU.uid}`));
+    assert.equal(snap.data().accountStatus, 'active');
+    assert.equal(snap.data().workerApprovalStatus, 'pending'); // still not approved
+  });
+
+  // Still blocked from submitting offer because not approved.
+  const offer = await callFn('submitOffer', { taskId: 'p410t2', taskTitle: 'T2', taskOwnerId: client.uid, price: '100', message: 'I can do this work safely and quickly.' }, workerU.idToken);
+  assert.equal(fnErr(offer), true, JSON.stringify(offer.body));
+  assert.match(String(errStatus(offer) + ' ' + JSON.stringify(offer.body || {})), /permission-denied|not approved|active|suspend/i);
 });
 
 test('Phase3.4 adminSetWorkerVerificationNote: admin-only, validates input, stores note + audit, does not change approval status', async () => {

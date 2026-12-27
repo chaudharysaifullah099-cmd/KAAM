@@ -16,6 +16,7 @@ class UserSession {
   /// Account status from Firestore (e.g. active/suspended). Client-side UX
   /// only; real enforcement should also disable the Firebase Auth user via Admin SDK.
   static String accountStatus = 'active';
+  static String accountStatusReason = '';
   /// Worker verification state mirrored from Firestore (server-authoritative for access).
   /// Values: not_requested, pending, approved, rejected (or empty/unknown).
   static String workerApprovalStatus = 'not_requested';
@@ -36,7 +37,13 @@ class UserSession {
     return s == 'approved' || s == 'verified';
   }
 
-  static bool get canAccessWorkerPortal => isWorker && isWorkerProfileComplete && isWorkerApproved;
+  static bool get isAccountSuspended {
+    final s = accountStatus.trim().toLowerCase();
+    return const ['suspended', 'deleted', 'blocked', 'inactive', 'disabled'].contains(s);
+  }
+
+  static bool get canAccessWorkerPortal =>
+      isWorker && isWorkerProfileComplete && isWorkerApproved && !isAccountSuspended;
 
   static String get firstName {
     for (final part in name.trim().split(RegExp(r'\s+'))) {
@@ -128,6 +135,7 @@ class UserSession {
     UserSession.skills.clear();
     UserSession.isAdmin = false;
     UserSession.accountStatus = 'active';
+    UserSession.accountStatusReason = '';
     UserSession.workerApprovalStatus = 'not_requested';
     UserSession.workerApprovalReason = '';
   }

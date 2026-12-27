@@ -6,6 +6,7 @@ import '../auth/session.dart';
 import '../welcome_screens/get_started_screen.dart';
 import '../widgets/widgets.dart';
 import 'admin_service.dart';
+import 'admin_worker_management_screen.dart';
 
 class AdminDashboardScreen extends StatefulWidget {
   const AdminDashboardScreen({super.key});
@@ -43,6 +44,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
 
     final pages = [
       const _OverviewTab(),
+      const AdminWorkerManagementScreen(),
       const _UsersTab(),
       const _TasksTab(),
       const _JobsOffersTab(),
@@ -50,7 +52,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       const _ReportsTab(),
       const _ActivityTab(),
     ];
-    final titles = ['Overview', 'Users', 'Tasks', 'Jobs & Offers', 'Reviews', 'Reports', 'Activity'];
+    final titles = ['Overview', 'Worker Management', 'Users', 'Tasks', 'Jobs & Offers', 'Reviews', 'Reports', 'Activity'];
 
     return Scaffold(
       backgroundColor: kSurface,
@@ -72,6 +74,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         onDestinationSelected: (i) => setState(() => _index = i),
         destinations: const [
           NavigationDestination(icon: Icon(Icons.dashboard_outlined), selectedIcon: Icon(Icons.dashboard), label: 'Overview'),
+          NavigationDestination(icon: Icon(Icons.verified_user_outlined), selectedIcon: Icon(Icons.verified_user), label: 'Workers'),
           NavigationDestination(icon: Icon(Icons.people_outline), selectedIcon: Icon(Icons.people), label: 'Users'),
           NavigationDestination(icon: Icon(Icons.assignment_outlined), selectedIcon: Icon(Icons.assignment), label: 'Tasks'),
           NavigationDestination(icon: Icon(Icons.work_outline), selectedIcon: Icon(Icons.work), label: 'Jobs'),
@@ -210,9 +213,9 @@ class _UsersTabState extends State<_UsersTab> {
     }
   }
 
-  Future<void> _setAccountStatus(BuildContext context, String userId, String status) async {
+  Future<void> _setAccountStatus(BuildContext context, String userId, String status, {String? reason}) async {
     try {
-      await AdminService.instance.setAccountStatus(userId: userId, status: status);
+      await AdminService.instance.setAccountStatus(userId: userId, status: status, reason: reason);
       if (context.mounted) showAppToast(context, 'Account status updated to $status.');
     } catch (e) {
       if (context.mounted) showAppToast(context, 'Action failed: $e');
@@ -403,9 +406,18 @@ class _UsersTabState extends State<_UsersTab> {
                     OutlinedButton(
                       onPressed: () async {
                         final next = accountStatus == 'suspended' ? 'active' : 'suspended';
-                        final ok = await _confirmAdminAction(context, title: '${next == 'suspended' ? 'Suspend' : 'Reactivate'} account?', message: 'This will set account status to "$next" for $name.');
+                        String? reason;
+                        if (next == 'suspended') {
+                          reason = await _promptForNote(context, title: 'Suspend account', hint: 'Suspension reason (required)');
+                          if (reason == null || !context.mounted) return;
+                          if (reason.trim().isEmpty) { showAppToast(context, 'Suspension reason is required.'); return; }
+                        } else {
+                          reason = await _promptForNote(context, title: 'Reactivate account', hint: 'Optional note');
+                          if (reason == null || !context.mounted) return;
+                        }
+                        final ok = await _confirmAdminAction(context, title: '${next == 'suspended' ? 'Suspend' : 'Reactivate'} account?', message: 'This will set account status to "$next" for $name.${next == 'active' ? ' Reactivation does not auto-approve an unverified worker.' : ''}');
                         if (!ok) return;
-                        if (context.mounted) await _setAccountStatus(context, d.id, next);
+                        if (context.mounted) await _setAccountStatus(context, d.id, next, reason: reason.trim().isEmpty ? null : reason.trim());
                       },
                       child: Text(accountStatus == 'suspended' ? 'Reactivate' : 'Suspend'),
                     ),

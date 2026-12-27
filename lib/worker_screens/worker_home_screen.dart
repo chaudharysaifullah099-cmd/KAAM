@@ -141,6 +141,20 @@ class _WorkerHomeScreenState extends State<WorkerHomeScreen> {
     final profileComplete = UserSession.isWorkerProfileComplete;
     final status = UserSession.workerApprovalStatus.trim().toLowerCase();
     final reason = UserSession.workerApprovalReason.trim();
+    final accountSuspended = UserSession.isAccountSuspended;
+    final accountReason = UserSession.accountStatusReason.trim();
+
+    if (accountSuspended) {
+      final reasonText = accountReason.isEmpty ? '' : '\n\nReason: $accountReason';
+      return _gateCard(
+        icon: Icons.block_outlined,
+        title: 'Account suspended',
+        message:
+            'Your worker account is currently suspended. You cannot access protected worker features, submit offers, or accept jobs while suspended. Contact support/admin if you believe this is a mistake.$reasonText',
+        buttonText: 'Refresh status',
+        onPressed: _refresh,
+      );
+    }
 
     if (!profileComplete) {
       return _gateCard(

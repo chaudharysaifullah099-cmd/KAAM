@@ -35,6 +35,14 @@ service cloud.firestore {
     function userProtectedFieldsUnchanged() {
       return !request.resource.data.diff(resource.data).affectedKeys().hasAny([
         'accountStatus',
+        'accountStatusReason',
+        'accountStatusUpdatedAt',
+        'accountStatusUpdatedBy',
+        'suspensionReason',
+        'suspendedAt',
+        'suspendedBy',
+        'reactivatedAt',
+        'reactivatedBy',
         'isAdmin',
         'adminClaimedAt',
         'createdByAdmin',
@@ -53,9 +61,15 @@ service cloud.firestore {
         'workerApprovalReason',
         'workerApprovalRequestedAt',
         'workerApprovalUpdatedAt',
+        'workerApprovalReconcileRequired',
+        'workerApprovalOpId',
+        'workerApprovalNote',
+        'workerApprovalNoteUpdatedAt',
+        'workerApprovalNoteUpdatedBy',
         'workerApprovedAt',
         'workerRejectedAt',
         'verificationStatus',
+        'verificationNote',
         'verifiedAt'
       ]);
     }
@@ -68,10 +82,43 @@ service cloud.firestore {
         'workerApprovalReason',
         'workerApprovalRequestedAt',
         'workerApprovalUpdatedAt',
+        'workerApprovalReconcileRequired',
+        'workerApprovalOpId',
+        'workerApprovalNote',
+        'workerApprovalNoteUpdatedAt',
+        'workerApprovalNoteUpdatedBy',
         'workerApprovedAt',
         'workerRejectedAt',
         'verificationStatus',
+        'verificationNote',
         'verifiedAt'
+      ]);
+    }
+    function clientCannotWriteAccountStatusFields() {
+      // Suspension/account-status metadata is server-controlled (Admin SDK callables only).
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+        'accountStatus',
+        'accountStatusReason',
+        'accountStatusUpdatedAt',
+        'accountStatusUpdatedBy',
+        'suspensionReason',
+        'suspendedAt',
+        'suspendedBy',
+        'reactivatedAt',
+        'reactivatedBy'
+      ]);
+    }
+    function clientCannotCreateAccountStatusFields() {
+      return !request.resource.data.keys().hasAny([
+        'accountStatus',
+        'accountStatusReason',
+        'accountStatusUpdatedAt',
+        'accountStatusUpdatedBy',
+        'suspensionReason',
+        'suspendedAt',
+        'suspendedBy',
+        'reactivatedAt',
+        'reactivatedBy'
       ]);
     }
     function chatHasParticipants(data) {
@@ -116,19 +163,21 @@ service cloud.firestore {
           && notEscalatingToAdmin()
           && ownerSelfRoleAllowed()
           && clientCannotCreateTrustedApprovalFields()
+          && clientCannotCreateAccountStatusFields()
           && request.resource.data.keys().hasOnly([
             'name','email','role','city','bio','skills','workPreference',
             'language','toggles','updatedAt','createdAt',
             'lastFcmToken','fcmTokens'
           ]))
-        || (isAdmin() && notEscalatingToAdmin() && clientCannotCreateTrustedApprovalFields());
+        || (isAdmin() && notEscalatingToAdmin() && clientCannotCreateTrustedApprovalFields() && clientCannotCreateAccountStatusFields());
       allow update: if (isOwner(userId)
           && notEscalatingToAdmin()
           && ownerSelfRoleAllowed()
           && userProtectedFieldsUnchanged()
           && clientCannotWriteTrustedApprovalFields()
+          && clientCannotWriteAccountStatusFields()
           && ownerAllowedUserKeys())
-        || (isAdmin() && notEscalatingToAdmin() && clientCannotWriteTrustedApprovalFields());
+        || (isAdmin() && notEscalatingToAdmin() && clientCannotWriteTrustedApprovalFields() && clientCannotWriteAccountStatusFields());
       allow delete: if isOwner(userId) || isAdmin();
     }
 
