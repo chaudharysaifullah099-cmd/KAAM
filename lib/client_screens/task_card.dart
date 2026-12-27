@@ -85,9 +85,9 @@ class _TaskCardState extends State<TaskCard> {
     setState(() => _busy = true);
     try {
       if (taskId.isNotEmpty) {
-        DatabaseService.instance.updateTaskById(taskId, changes);
+        await DatabaseService.instance.updateTaskById(taskId, changes);
       } else {
-        DatabaseService.instance.updateTask(title, changes);
+        await DatabaseService.instance.updateTask(title, changes);
       }
       final idx = myTasks.indexWhere((t) =>
           (taskId.isNotEmpty && (t['docId'] == taskId || t['taskId'] == taskId)) ||
@@ -95,9 +95,18 @@ class _TaskCardState extends State<TaskCard> {
       if (idx != -1) {
         final updated = Map<String, String>.from(myTasks[idx]);
         updated.addAll(changes);
+        updated['status'] = 'Pending Admin Approval';
+        updated['info'] = 'Waiting for admin approval';
         myTasks[idx] = updated;
       }
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Task updated and sent for admin review.')));
+      }
       await _notifyChanged();
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))));
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -286,10 +295,14 @@ class _TaskCardState extends State<TaskCard> {
     KaamThemeScope.watch(context);
     final status = task['status'] ?? 'Open';
     final reviewed = task['action'] == 'Reviewed';
-    final canCancel = status == 'Open';
     final statusLower = status.toLowerCase();
-    final canDispute = !_busy && statusLower != 'open' && statusLower != 'completed' && statusLower != 'cancelled';
+    final isPendingApproval = statusLower == 'pending admin approval';
+    final isRejected = statusLower == 'rejected';
+    final canEdit = statusLower == 'open' || isPendingApproval || isRejected;
+    final canCancel = statusLower == 'open' || isPendingApproval || isRejected;
+    final canDispute = !_busy && statusLower != 'open' && statusLower != 'completed' && statusLower != 'cancelled' && !isPendingApproval && !isRejected;
     final canConfirm = status == 'CompletionRequested';
+    final rejectionReason = (task['taskApprovalReason'] ?? task['rejectionReason'] ?? '').toString().trim();
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(14),
@@ -323,16 +336,30 @@ class _TaskCardState extends State<TaskCard> {
                         if (v == 'dispute') _raiseDispute(context);
                       },
                 itemBuilder: (_) => [
-                  const PopupMenuItem(value: 'edit', child: Text('Edit')),
+                  if (canEdit) const PopupMenuItem(value: 'edit', child: Text('Edit')),
                   if (canCancel) const PopupMenuItem(value: 'cancel', child: Text('Cancel Task')),
                   if (canDispute) const PopupMenuItem(value: 'dispute', child: Text('Raise dispute')),
-                  const PopupMenuItem(value: 'delete', child: Text('Delete')),
                 ],
                 icon: Icon(Icons.more_vert, size: 18, color: _busy ? kBorder : kGrey),
               ),
             ],
           ),
           const SizedBox(height: 10),
+          if (isRejected && rejectionReason.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(color: const Color(0xFFFDECEC), borderRadius: BorderRadius.circular(8), border: Border.all(color: const Color(0xFFF2CACA))),
+                child: Text('Rejection reason: $rejectionReason', style: TextStyle(fontSize: 12, color: kDark)),
+              ),
+            ),
+          if (isPendingApproval)
+            Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: Align(alignment: Alignment.centerLeft, child: Text('Waiting for admin review before workers can see this task.', style: TextStyle(fontSize: 12, color: kGrey))),
+            ),
           Row(
             children: [
               Expanded(
@@ -348,6 +375,10 @@ class _TaskCardState extends State<TaskCard> {
                   filled: true,
                   onPressed: _busy ? null : () => _confirmCompletion(context),
                 )
+              else if (isPendingApproval)
+                Text('Pending review', style: TextStyle(fontSize: 12, color: kGrey, fontWeight: FontWeight.w600))
+              else if (isRejected)
+                Text('Rejected', style: TextStyle(fontSize: 12, color: const Color(0xFFD64545), fontWeight: FontWeight.w600))
               else
                 SmallButton(
                   text: reviewed ? 'Reviewed' : (task['action'] ?? 'View'),

@@ -3,7 +3,7 @@ import { before, after, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { initializeTestEnvironment } from '@firebase/rules-unit-testing';
-import { doc, getDoc, setDoc, getDocs, collection } from 'firebase/firestore';
+import { doc, getDoc, setDoc, getDocs, collection, query, where } from 'firebase/firestore';
 
 const require = createRequire(import.meta.url);
 const admin = require('../functions/node_modules/firebase-admin');
@@ -157,6 +157,7 @@ test('acceptOffer: wrong owner is rejected', async () => {
 
 test('acceptOffer: success creates one job, updates task, rejects competitors, creates deterministic notification', async () => {
   await seed(async (db) => {
+    await setDoc(doc(db, `users/${worker.uid}`), { role: 'worker', name: 'Worker One', accountStatus: 'active', workerApprovalStatus: 'approved', verificationStatus: 'verified', canAcceptTasks: true });
     await setDoc(doc(db, 'tasks/task1'), { taskId: 'task1', ownerId: client.uid, kind: 'client', title: 'Fix sink', status: 'Open', data: { status: 'Open' } });
     await setDoc(doc(db, 'tasks/task1_open'), { taskId: 'task1', ownerId: client.uid, kind: 'open', title: 'Fix sink', status: 'Open', data: { status: 'Open' } });
     await setDoc(doc(db, 'offers/offer1'), { taskId: 'task1', taskTitle: 'Fix sink', taskOwnerId: client.uid, workerId: worker.uid, workerName: 'Worker One', price: '500', status: 'Pending' });
@@ -185,6 +186,7 @@ test('acceptOffer: success creates one job, updates task, rejects competitors, c
 
 test('acceptOffer: repeated acceptance is rejected (idempotent/safe)', async () => {
   await seed(async (db) => {
+    await setDoc(doc(db, `users/${worker.uid}`), { role: 'worker', name: 'Worker One', accountStatus: 'active', workerApprovalStatus: 'approved', verificationStatus: 'verified', canAcceptTasks: true });
     await setDoc(doc(db, 'tasks/task1'), { taskId: 'task1', ownerId: client.uid, kind: 'client', title: 'Fix sink', status: 'Open', data: { status: 'Open' } });
     await setDoc(doc(db, 'offers/offer1'), { taskId: 'task1', taskTitle: 'Fix sink', taskOwnerId: client.uid, workerId: worker.uid, workerName: 'Worker One', price: '500', status: 'Pending' });
   });
@@ -196,6 +198,8 @@ test('acceptOffer: repeated acceptance is rejected (idempotent/safe)', async () 
 
 test('acceptOffer: concurrent acceptance yields one success, one job, one accepted offer', async () => {
   await seed(async (db) => {
+    await setDoc(doc(db, `users/${worker.uid}`), { role: 'worker', name: 'Worker One', accountStatus: 'active', workerApprovalStatus: 'approved', verificationStatus: 'verified', canAcceptTasks: true });
+    await setDoc(doc(db, `users/${other.uid}`), { role: 'worker', name: 'Other', accountStatus: 'active', workerApprovalStatus: 'approved', verificationStatus: 'verified', canAcceptTasks: true });
     await setDoc(doc(db, 'tasks/taskR'), { taskId: 'taskR', ownerId: client.uid, kind: 'client', title: 'Race', status: 'Open', data: { status: 'Open' } });
     await setDoc(doc(db, 'offers/offerRa'), { taskId: 'taskR', taskTitle: 'Race', taskOwnerId: client.uid, workerId: worker.uid, workerName: 'Worker One', price: '100', status: 'Pending' });
     await setDoc(doc(db, 'offers/offerRb'), { taskId: 'taskR', taskTitle: 'Race', taskOwnerId: client.uid, workerId: other.uid, workerName: 'Other', price: '200', status: 'Pending' });
@@ -330,6 +334,7 @@ test('submitOffer: duplicate active offer is rejected (deterministic id)', async
 
 test('acceptOffer: competing pending offer present at acceptance is rejected transactionally (transactional query)', async () => {
   await seed(async (db) => {
+    await setDoc(doc(db, `users/${worker.uid}`), { role: 'worker', name: 'Worker One', accountStatus: 'active', workerApprovalStatus: 'approved', verificationStatus: 'verified', canAcceptTasks: true });
     await setDoc(doc(db, 'tasks/taskQ'), { taskId: 'taskQ', ownerId: client.uid, kind: 'client', title: 'Query race', status: 'Open', data: { status: 'Open' } });
     await setDoc(doc(db, 'offers/offerQ1'), { taskId: 'taskQ', taskTitle: 'Query race', taskOwnerId: client.uid, workerId: worker.uid, workerName: 'Worker One', price: '100', status: 'Pending' });
     await setDoc(doc(db, 'offers/offerQ2'), { taskId: 'taskQ', taskTitle: 'Query race', taskOwnerId: client.uid, workerId: other.uid, workerName: 'Other', price: '200', status: 'Pending' });
@@ -813,6 +818,24 @@ test('Phase3 cancelTask: owner cancels open task and pending offers rejected ato
   });
 });
 
+test('Phase4 cancelTask: cancels Open task and syncs open mirror to Cancelled', async () => {
+  const owner = await signup('p4cancel-owner@example.com', 'Passw0rd!');
+  await seed(async (db) => {
+    await setDoc(doc(db, `users/${owner.uid}`), { role: 'client', name: 'Owner' });
+    await setDoc(doc(db, 'tasks/p4ct1'), { taskId: 'p4ct1', ownerId: owner.uid, kind: 'client', title: 'C', status: 'Open', data: { status: 'Open' }, createdAt: Date.now() });
+    await setDoc(doc(db, 'tasks/p4ct1_open'), { taskId: 'p4ct1', ownerId: owner.uid, kind: 'open', title: 'C', status: 'Open', data: { status: 'Open' }, createdAt: Date.now() });
+  });
+  const res = await callFn('cancelTask', { taskId: 'p4ct1' }, owner.idToken);
+  assert.equal(fnOk(res), true, errStatus(res));
+  await seed(async (db) => {
+    const task = await getDoc(doc(db, 'tasks/p4ct1'));
+    const mirror = await getDoc(doc(db, 'tasks/p4ct1_open'));
+    assert.equal(task.data().status, 'Cancelled');
+    assert.equal(mirror.exists(), true);
+    assert.equal(mirror.data().status, 'Cancelled');
+  });
+});
+
 test('Phase3 cancelTask: rejects unauthorized/invalid states/missing/unauthenticated', async () => {
   const owner = await signup('p3-owner5@example.com', 'Passw0rd!');
   const other = await signup('p3-other5@example.com', 'Passw0rd!');
@@ -1003,6 +1026,101 @@ test('Phase3.4 adminSetAccountStatus/adminDeleteContent: admin-only, validates i
   assert.equal(fnErr(missing), true);
 });
 
+test('Phase3.4 adminSetWorkerVerificationNote: admin-only, validates input, stores note + audit, does not change approval status', async () => {
+  const admin = await signup('p34note-admin@example.com', 'Passw0rd!');
+  const workerU = await signup('p34note-worker@example.com', 'Passw0rd!');
+  const other = await signup('p34note-other@example.com', 'Passw0rd!');
+  await setClaimsAndRefresh(admin, { admin: true });
+  await seed(async (db) => {
+    await setDoc(doc(db, `users/${workerU.uid}`), { role: 'worker', name: 'Worker', workerApprovalStatus: 'pending', verificationStatus: 'pending' });
+    await setDoc(doc(db, `users/${other.uid}`), { role: 'client', name: 'Other' });
+  });
+
+  const nonAdmin = await callFn('adminSetWorkerVerificationNote', { targetUserId: workerU.uid, note: 'hello' }, other.idToken);
+  assert.equal(fnErr(nonAdmin), true);
+
+  const missing = await callFn('adminSetWorkerVerificationNote', { targetUserId: workerU.uid, note: '' }, admin.idToken);
+  assert.equal(fnErr(missing), true);
+
+  const notWorker = await callFn('adminSetWorkerVerificationNote', { targetUserId: other.uid, note: 'x' }, admin.idToken);
+  assert.equal(fnErr(notWorker), true);
+
+  const ok = await callFn('adminSetWorkerVerificationNote', { targetUserId: workerU.uid, note: 'Documents checked' }, admin.idToken);
+  assert.equal(fnOk(ok), true, errStatus(ok));
+  await seed(async (db) => {
+    const snap = await getDoc(doc(db, `users/${workerU.uid}`));
+    assert.equal(snap.data().workerApprovalNote, 'Documents checked');
+    assert.equal(snap.data().verificationNote, 'Documents checked');
+    assert.equal(snap.data().workerApprovalStatus, 'pending'); // unchanged
+  });
+});
+
+test('Phase4 adminReviewTask: admin can approve pending task (creates open mirror) / reject requires reason; non-admin and invalid transitions blocked', async () => {
+  const admin = await signup('p4task-admin@example.com', 'Passw0rd!');
+  const owner = await signup('p4task-owner@example.com', 'Passw0rd!');
+  const other = await signup('p4task-other@example.com', 'Passw0rd!');
+  const workerU = await signup('p4task-worker@example.com', 'Passw0rd!');
+  await setClaimsAndRefresh(admin, { admin: true });
+  await seed(async (db) => {
+    await setDoc(doc(db, `users/${owner.uid}`), { role: 'client', name: 'Owner' });
+    await setDoc(doc(db, `users/${other.uid}`), { role: 'client', name: 'Other' });
+    await setDoc(doc(db, `users/${workerU.uid}`), { role: 'worker', name: 'Worker' });
+    await setDoc(doc(db, 'tasks/p4t1'), { kind: 'client', taskId: 'p4t1', ownerId: owner.uid, title: 'Paint', status: 'Pending Admin Approval', data: { title: 'Paint', category: 'Other', budget: '1000', location: 'Lahore', workType: 'On-site', description: 'Paint wall' }, createdAt: Date.now(), updatedAt: Date.now() });
+    await setDoc(doc(db, 'tasks/p4t2'), { kind: 'client', taskId: 'p4t2', ownerId: owner.uid, title: 'Clean', status: 'Pending Admin Approval', data: { title: 'Clean', category: 'Other', budget: '500', location: 'Lahore', workType: 'On-site', description: 'Clean room' }, createdAt: Date.now(), updatedAt: Date.now() });
+    await setDoc(doc(db, 'tasks/p4t3'), { kind: 'client', taskId: 'p4t3', ownerId: owner.uid, title: 'Assigned', status: 'Assigned', data: { title: 'Assigned' }, createdAt: Date.now(), updatedAt: Date.now() });
+  });
+
+  const unauth = await callFn('adminReviewTask', { taskId: 'p4t1', action: 'approve' }, null);
+  assert.equal(fnErr(unauth), true);
+
+  const nonAdmin = await callFn('adminReviewTask', { taskId: 'p4t1', action: 'approve' }, other.idToken);
+  assert.equal(fnErr(nonAdmin), true);
+
+  const workerTry = await callFn('adminReviewTask', { taskId: 'p4t1', action: 'approve' }, workerU.idToken);
+  assert.equal(fnErr(workerTry), true);
+
+  const missingId = await callFn('adminReviewTask', { action: 'approve' }, admin.idToken);
+  assert.equal(fnErr(missingId), true);
+
+  const badAction = await callFn('adminReviewTask', { taskId: 'p4t1', action: 'nope' }, admin.idToken);
+  assert.equal(fnErr(badAction), true);
+
+  const missingReason = await callFn('adminReviewTask', { taskId: 'p4t2', action: 'reject' }, admin.idToken);
+  assert.equal(fnErr(missingReason), true);
+
+  const approved = await callFn('adminReviewTask', { taskId: 'p4t1', action: 'approve' }, admin.idToken);
+  assert.equal(fnOk(approved), true, errStatus(approved));
+  await seed(async (db) => {
+    const task = await getDoc(doc(db, 'tasks/p4t1'));
+    assert.equal(task.data().status, 'Open');
+    assert.equal(task.data().approvalStatus, 'approved');
+    const open = await getDoc(doc(db, 'tasks/p4t1_open'));
+    assert.equal(open.exists(), true);
+    assert.equal(open.data().status, 'Open');
+    assert.equal(open.data().taskId, 'p4t1');
+    assert.equal(open.data().ownerId, owner.uid);
+  });
+
+  const rejected = await callFn('adminReviewTask', { taskId: 'p4t2', action: 'reject', reason: 'Incomplete details' }, admin.idToken);
+  assert.equal(fnOk(rejected), true, errStatus(rejected));
+  await seed(async (db) => {
+    const task = await getDoc(doc(db, 'tasks/p4t2'));
+    assert.equal(task.data().status, 'Rejected');
+    assert.equal(task.data().approvalStatus, 'rejected');
+    assert.equal(task.data().taskApprovalReason, 'Incomplete details');
+    const open = await getDoc(doc(db, 'tasks/p4t2_open'));
+    assert.equal(open.exists(), false);
+  });
+
+  const repeatApprove = await callFn('adminReviewTask', { taskId: 'p4t1', action: 'approve' }, admin.idToken);
+  assert.equal(fnErr(repeatApprove), true);
+  const repeatReject = await callFn('adminReviewTask', { taskId: 'p4t2', action: 'reject', reason: 'again' }, admin.idToken);
+  assert.equal(fnErr(repeatReject), true);
+
+  const assigned = await callFn('adminReviewTask', { taskId: 'p4t3', action: 'approve' }, admin.idToken);
+  assert.equal(fnErr(assigned), true);
+});
+
 test('Phase3.5 createDispute/updateDisputeStatus: participant can create, duplicate/open blocked, admin can resolve, non-admin blocked', async () => {
   const owner = await signup('p35d-owner@example.com', 'Passw0rd!');
   const workerU = await signup('p35d-worker@example.com', 'Passw0rd!');
@@ -1182,4 +1300,315 @@ test('Phase3.3 confirmJobCompletion: rate limiting blocks excessive confirmation
   const limited = await callFn('confirmJobCompletion', { jobId: 'p33cjr30' }, owner.idToken);
   assert.equal(fnErr(limited), true);
   assert.match(errStatus(limited), /RESOURCE_EXHAUSTED|Rate limit/i);
+});
+
+test('Phase4.1 adminReviewTask: writes audit log and owner notification; repeated transition does not duplicate', async () => {
+  const admin = await signup('p41audit-admin@example.com', 'Passw0rd!');
+  const owner = await signup('p41audit-owner@example.com', 'Passw0rd!');
+  const other = await signup('p41audit-other@example.com', 'Passw0rd!');
+  await setClaimsAndRefresh(admin, { admin: true });
+  await seed(async (db) => {
+    await setDoc(doc(db, `users/${owner.uid}`), { role: 'client', name: 'Owner' });
+    await setDoc(doc(db, `users/${other.uid}`), { role: 'client', name: 'Other' });
+    await setDoc(doc(db, 'tasks/p41a1'), { kind: 'client', taskId: 'p41a1', ownerId: owner.uid, title: 'Audit', status: 'Pending Admin Approval', data: { title: 'Audit', description: 'd', category: 'Other', budget: '100', location: 'L', workType: 'On-site' }, createdAt: Date.now(), updatedAt: Date.now() });
+  });
+
+  const ok = await callFn('adminReviewTask', { taskId: 'p41a1', action: 'approve' }, admin.idToken);
+  assert.equal(fnOk(ok), true, errStatus(ok));
+
+  await seed(async (db) => {
+    // Audit log exists for this task/action.
+    const logs = await getDocs(query(collection(db, 'admin_logs'), where('targetId', '==', 'p41a1'), where('action', '==', 'task_approved')));
+    assert.ok(logs.docs.length >= 1);
+    const log = logs.docs[0].data();
+    assert.equal(log.targetType, 'task');
+    assert.equal(log.adminUid, admin.uid);
+    assert.equal(log.meta?.to, 'Open');
+
+    // Owner notification exists.
+    const notifs = await getDocs(collection(db, `notifications/${owner.uid}/items`));
+    const match = notifs.docs.find(d => (d.data().type === 'task_review' && d.data().data?.taskId === 'p41a1' && d.data().data?.status === 'Open'));
+    assert.ok(match, 'owner should receive approval notification');
+    assert.equal(match.data().recipientId, owner.uid);
+    assert.equal(match.data().senderId, admin.uid);
+    assert.equal(match.data().read, false);
+
+    // Unrelated user has no notification.
+    const otherNotifs = await getDocs(collection(db, `notifications/${other.uid}/items`));
+    const leak = otherNotifs.docs.find(d => d.data().data?.taskId === 'p41a1');
+    assert.equal(leak, undefined);
+  });
+
+  // Repeat approve should fail (no duplicate side effects/state transition).
+  const repeat = await callFn('adminReviewTask', { taskId: 'p41a1', action: 'approve' }, admin.idToken);
+  assert.equal(fnErr(repeat), true);
+  await seed(async (db) => {
+    const logs = await getDocs(query(collection(db, 'admin_logs'), where('targetId', '==', 'p41a1'), where('action', '==', 'task_approved')));
+    assert.equal(logs.docs.length, 1);
+  });
+});
+
+test('Phase4.1 adminReviewTask rejection: writes audit + notification with reason; no open mirror', async () => {
+  const admin = await signup('p41rej-admin@example.com', 'Passw0rd!');
+  const owner = await signup('p41rej-owner@example.com', 'Passw0rd!');
+  await setClaimsAndRefresh(admin, { admin: true });
+  await seed(async (db) => {
+    await setDoc(doc(db, `users/${owner.uid}`), { role: 'client', name: 'Owner' });
+    await setDoc(doc(db, 'tasks/p41r1'), { kind: 'client', taskId: 'p41r1', ownerId: owner.uid, title: 'Reject me', status: 'Pending Admin Approval', data: { title: 'Reject me', description: 'd' }, createdAt: Date.now(), updatedAt: Date.now() });
+  });
+  const bad = await callFn('adminReviewTask', { taskId: 'p41r1', action: 'reject', reason: '' }, admin.idToken);
+  assert.equal(fnErr(bad), true);
+  const ok = await callFn('adminReviewTask', { taskId: 'p41r1', action: 'reject', reason: 'Missing budget details' }, admin.idToken);
+  assert.equal(fnOk(ok), true, errStatus(ok));
+  await seed(async (db) => {
+    const task = await getDoc(doc(db, 'tasks/p41r1'));
+    assert.equal(task.data().status, 'Rejected');
+    assert.equal(task.data().taskApprovalReason, 'Missing budget details');
+    assert.equal((await getDoc(doc(db, 'tasks/p41r1_open'))).exists(), false);
+    const logs = await getDocs(query(collection(db, 'admin_logs'), where('targetId', '==', 'p41r1'), where('action', '==', 'task_rejected')));
+    assert.ok(logs.docs.length >= 1);
+    assert.equal(logs.docs[0].data().meta?.reason, 'Missing budget details');
+    const notifs = await getDocs(collection(db, `notifications/${owner.uid}/items`));
+    const match = notifs.docs.find(d => d.data().data?.taskId === 'p41r1' && d.data().data?.status === 'Rejected');
+    assert.ok(match);
+    assert.match(String(match.data().body || ''), /Missing budget details/);
+  });
+});
+
+test('Phase4.1 editTask: owner can edit pending task and it stays pending; editing open task resets to pending and removes mirror; invalid states/unauthorized blocked', async () => {
+  const owner = await signup('p41edit-owner@example.com', 'Passw0rd!');
+  const other = await signup('p41edit-other@example.com', 'Passw0rd!');
+  await seed(async (db) => {
+    await setDoc(doc(db, `users/${owner.uid}`), { role: 'client', name: 'Owner' });
+    await setDoc(doc(db, `users/${other.uid}`), { role: 'client', name: 'Other' });
+    await setDoc(doc(db, 'tasks/p41e_pending'), { kind: 'client', taskId: 'p41e_pending', ownerId: owner.uid, title: 'Old', status: 'Pending Admin Approval', data: { title: 'Old', description: 'old' }, createdAt: Date.now(), updatedAt: Date.now() });
+    await setDoc(doc(db, 'tasks/p41e_open'), { kind: 'client', taskId: 'p41e_open', ownerId: owner.uid, title: 'Open', status: 'Open', approvalStatus: 'approved', reviewedBy: 'admin-x', data: { title: 'Open', description: 'old' }, createdAt: Date.now(), updatedAt: Date.now() });
+    await setDoc(doc(db, 'tasks/p41e_open_open'), { kind: 'open', taskId: 'p41e_open', ownerId: owner.uid, title: 'Open', status: 'Open', data: { title: 'Open', status: 'Open' }, createdAt: Date.now(), updatedAt: Date.now() });
+    await setDoc(doc(db, 'tasks/p41e_assigned'), { kind: 'client', taskId: 'p41e_assigned', ownerId: owner.uid, title: 'Assigned', status: 'Assigned', data: { title: 'Assigned', description: 'x' }, createdAt: Date.now(), updatedAt: Date.now() });
+    await setDoc(doc(db, 'tasks/p41e_prog'), { kind: 'client', taskId: 'p41e_prog', ownerId: owner.uid, title: 'Prog', status: 'In Progress', data: { title: 'Prog', description: 'x' }, createdAt: Date.now(), updatedAt: Date.now() });
+    await setDoc(doc(db, 'tasks/p41e_done'), { kind: 'client', taskId: 'p41e_done', ownerId: owner.uid, title: 'Done', status: 'Completed', data: { title: 'Done', description: 'x' }, createdAt: Date.now(), updatedAt: Date.now() });
+  });
+
+  const unauth = await callFn('editTask', { taskId: 'p41e_pending', title: 'X', description: 'Y' }, null);
+  assert.equal(fnErr(unauth), true);
+  const notOwner = await callFn('editTask', { taskId: 'p41e_pending', title: 'X', description: 'Y' }, other.idToken);
+  assert.equal(fnErr(notOwner), true);
+
+  const editPending = await callFn('editTask', { taskId: 'p41e_pending', title: 'New', description: 'New desc', category: 'Cleaning', budget: '200', location: 'Lahore', workType: 'On-site' }, owner.idToken);
+  assert.equal(fnOk(editPending), true, errStatus(editPending));
+  await seed(async (db) => {
+    const t = await getDoc(doc(db, 'tasks/p41e_pending'));
+    assert.equal(t.data().status, 'Pending Admin Approval');
+    assert.equal(t.data().title, 'New');
+    assert.equal(t.data().approvalStatus, 'pending_admin_approval');
+  });
+
+  const editOpen = await callFn('editTask', { taskId: 'p41e_open', title: 'Edited Open', description: 'Changed', category: 'Other', budget: '300', location: 'Lahore', workType: 'On-site' }, owner.idToken);
+  assert.equal(fnOk(editOpen), true, errStatus(editOpen));
+  await seed(async (db) => {
+    const t = await getDoc(doc(db, 'tasks/p41e_open'));
+    assert.equal(t.data().status, 'Pending Admin Approval');
+    assert.equal(t.data().title, 'Edited Open');
+    assert.equal(t.data().approvalStatus, 'pending_admin_approval');
+    assert.equal(t.data().reviewedBy, null);
+    assert.equal((await getDoc(doc(db, 'tasks/p41e_open_open'))).exists(), false);
+  });
+
+  for (const id of ['p41e_assigned', 'p41e_prog', 'p41e_done']) {
+    const r = await callFn('editTask', { taskId: id, title: 'No', description: 'Nope' }, owner.idToken);
+    assert.equal(fnErr(r), true, `should block edit for ${id}: ${JSON.stringify(r.body)}`);
+  }
+});
+
+test('Phase4.1 worker eligibility: unapproved/suspended workers cannot accept approved open task; approved worker can', async () => {
+  const owner = await signup('p41acc-owner@example.com', 'Passw0rd!');
+  const approvedWorker = await signup('p41acc-ok@example.com', 'Passw0rd!');
+  const pendingWorker = await signup('p41acc-pending@example.com', 'Passw0rd!');
+  const suspendedWorker = await signup('p41acc-suspended@example.com', 'Passw0rd!');
+  await seed(async (db) => {
+    await setDoc(doc(db, `users/${owner.uid}`), { role: 'client', name: 'Owner', accountStatus: 'active' });
+    await setDoc(doc(db, `users/${approvedWorker.uid}`), { role: 'worker', name: 'Ok', accountStatus: 'active', workerApprovalStatus: 'approved', verificationStatus: 'verified', canAcceptTasks: true });
+    await setDoc(doc(db, `users/${pendingWorker.uid}`), { role: 'worker', name: 'Pending', accountStatus: 'active', workerApprovalStatus: 'pending', verificationStatus: 'pending' });
+    await setDoc(doc(db, `users/${suspendedWorker.uid}`), { role: 'worker', name: 'Susp', accountStatus: 'suspended', workerApprovalStatus: 'approved', verificationStatus: 'verified', canAcceptTasks: true });
+    await setDoc(doc(db, 'tasks/p41acc1'), { kind: 'client', taskId: 'p41acc1', ownerId: owner.uid, title: 'Acc', status: 'Open', approvalStatus: 'approved', data: { title: 'Acc' }, createdAt: Date.now(), updatedAt: Date.now() });
+    await setDoc(doc(db, 'tasks/p41acc1_open'), { kind: 'open', taskId: 'p41acc1', ownerId: owner.uid, title: 'Acc', status: 'Open', data: { title: 'Acc', status: 'Open' }, createdAt: Date.now(), updatedAt: Date.now() });
+    await setDoc(doc(db, 'offers/p41o_pending'), { offerId: 'p41o_pending', taskId: 'p41acc1', taskTitle: 'Acc', taskOwnerId: owner.uid, workerId: pendingWorker.uid, workerName: 'Pending', price: '100', status: 'Pending', createdAt: Date.now() });
+    await setDoc(doc(db, 'offers/p41o_suspended'), { offerId: 'p41o_suspended', taskId: 'p41acc1', taskTitle: 'Acc', taskOwnerId: owner.uid, workerId: suspendedWorker.uid, workerName: 'Susp', price: '100', status: 'Pending', createdAt: Date.now() });
+    await setDoc(doc(db, 'offers/p41o_ok'), { offerId: 'p41o_ok', taskId: 'p41acc1', taskTitle: 'Acc', taskOwnerId: owner.uid, workerId: approvedWorker.uid, workerName: 'Ok', price: '100', status: 'Pending', createdAt: Date.now() });
+  });
+
+  const rPending = await callFn('acceptOffer', { offerId: 'p41o_pending' }, owner.idToken);
+  assert.equal(fnErr(rPending), true, JSON.stringify(rPending.body));
+  const rSusp = await callFn('acceptOffer', { offerId: 'p41o_suspended' }, owner.idToken);
+  assert.equal(fnErr(rSusp), true, JSON.stringify(rSusp.body));
+
+  const ok = await callFn('acceptOffer', { offerId: 'p41o_ok' }, owner.idToken);
+  assert.equal(fnOk(ok), true, errStatus(ok));
+  await seed(async (db) => {
+    const offer = await getDoc(doc(db, 'offers/p41o_ok'));
+    assert.equal(offer.data().status, 'Accepted');
+  });
+});
+
+test('Phase4.1 cancelTask: allows cancelling rejected pre-assignment task and keeps no mirror', async () => {
+  const owner = await signup('p41cancel-owner@example.com', 'Passw0rd!');
+  await seed(async (db) => {
+    await setDoc(doc(db, `users/${owner.uid}`), { role: 'client', name: 'Owner' });
+    await setDoc(doc(db, 'tasks/p41c_rej'), { kind: 'client', taskId: 'p41c_rej', ownerId: owner.uid, title: 'R', status: 'Rejected', data: { title: 'R' }, createdAt: Date.now(), updatedAt: Date.now() });
+  });
+  const ok = await callFn('cancelTask', { taskId: 'p41c_rej' }, owner.idToken);
+  assert.equal(fnOk(ok), true, errStatus(ok));
+  await seed(async (db) => {
+    const t = await getDoc(doc(db, 'tasks/p41c_rej'));
+    assert.equal(t.data().status, 'Cancelled');
+    assert.equal((await getDoc(doc(db, 'tasks/p41c_rej_open'))).exists(), false);
+  });
+});
+
+test('Phase4.2 acceptOffer: concurrent acceptance yields exactly one success, one job, consistent offers/task/mirror, loser cannot create assignment', async () => {
+  const owner = await signup('p42race-owner@example.com', 'Passw0rd!');
+  const w1 = await signup('p42race-w1@example.com', 'Passw0rd!');
+  const w2 = await signup('p42race-w2@example.com', 'Passw0rd!');
+  await seed(async (db) => {
+    await setDoc(doc(db, `users/${owner.uid}`), { role: 'client', name: 'Owner', accountStatus: 'active' });
+    await setDoc(doc(db, `users/${w1.uid}`), { role: 'worker', name: 'W1', accountStatus: 'active', workerApprovalStatus: 'approved', verificationStatus: 'verified', canAcceptTasks: true, workerApproved: true });
+    await setDoc(doc(db, `users/${w2.uid}`), { role: 'worker', name: 'W2', accountStatus: 'active', workerApprovalStatus: 'approved', verificationStatus: 'verified', canAcceptTasks: true, workerApproved: true });
+    await setDoc(doc(db, 'tasks/p42race'), { kind: 'client', taskId: 'p42race', ownerId: owner.uid, title: 'Race Task', status: 'Open', data: { title: 'Race Task', status: 'Open' }, createdAt: Date.now(), updatedAt: Date.now() });
+    await setDoc(doc(db, 'tasks/p42race_open'), { kind: 'open', taskId: 'p42race', ownerId: owner.uid, title: 'Race Task', status: 'Open', data: { title: 'Race Task', status: 'Open' }, createdAt: Date.now(), updatedAt: Date.now() });
+    await setDoc(doc(db, 'offers/p42o1'), { offerId: 'p42o1', taskId: 'p42race', taskTitle: 'Race Task', taskOwnerId: owner.uid, workerId: w1.uid, workerName: 'W1', price: '100', status: 'Pending', createdAt: Date.now() });
+    await setDoc(doc(db, 'offers/p42o2'), { offerId: 'p42o2', taskId: 'p42race', taskTitle: 'Race Task', taskOwnerId: owner.uid, workerId: w2.uid, workerName: 'W2', price: '120', status: 'Pending', createdAt: Date.now() });
+  });
+  const [r1, r2] = await Promise.all([
+    callFn('acceptOffer', { offerId: 'p42o1' }, owner.idToken),
+    callFn('acceptOffer', { offerId: 'p42o2' }, owner.idToken),
+  ]);
+  const okCount = (fnOk(r1) ? 1 : 0) + (fnOk(r2) ? 1 : 0);
+  assert.equal(okCount, 1, `r1=${errStatus(r1)} r2=${errStatus(r2)}`);
+  const o1 = await readDoc('offers/p42o1');
+  const o2 = await readDoc('offers/p42o2');
+  const jobs = (await readCollection('jobs')).filter((j) => j.taskId === 'p42race');
+  const task = await readDoc('tasks/p42race');
+  const mirror = await readDoc('tasks/p42race_open');
+  assert.equal(jobs.length, 1);
+  assert.deepEqual([o1.status, o2.status].sort(), ['Accepted', 'Rejected']);
+  assert.equal(task.status, 'In Progress');
+  assert.equal(task.acceptedOfferId, jobs[0].offerId);
+  assert.equal(mirror.status, 'In Progress');
+  const acceptedOfferId = o1.status === 'Accepted' ? 'p42o1' : 'p42o2';
+  const winnerWorker = o1.status === 'Accepted' ? w1.uid : w2.uid;
+  const loserOfferId = acceptedOfferId === 'p42o1' ? 'p42o2' : 'p42o1';
+  assert.equal(jobs[0].workerId, winnerWorker);
+  assert.equal(jobs[0].offerId, acceptedOfferId);
+  // Losing worker cannot create another assignment after race.
+  const loserRetry = await callFn('acceptOffer', { offerId: loserOfferId }, owner.idToken);
+  assert.equal(fnErr(loserRetry), true, JSON.stringify(loserRetry.body));
+  const jobsAfter = (await readCollection('jobs')).filter((j) => j.taskId === 'p42race');
+  assert.equal(jobsAfter.length, 1);
+});
+
+test('Phase4.2 acceptOffer: repeated same-worker acceptance/retry creates no duplicate jobs, audit events, or notifications', async () => {
+  const owner = await signup('p42retry-owner@example.com', 'Passw0rd!');
+  const w = await signup('p42retry-worker@example.com', 'Passw0rd!');
+  await seed(async (db) => {
+    await setDoc(doc(db, `users/${owner.uid}`), { role: 'client', name: 'Owner', accountStatus: 'active' });
+    await setDoc(doc(db, `users/${w.uid}`), { role: 'worker', name: 'Worker', accountStatus: 'active', workerApprovalStatus: 'approved', verificationStatus: 'verified', canAcceptTasks: true, workerApproved: true });
+    await setDoc(doc(db, 'tasks/p42retry'), { kind: 'client', taskId: 'p42retry', ownerId: owner.uid, title: 'Retry Task', status: 'Open', data: { title: 'Retry Task', status: 'Open' }, createdAt: Date.now(), updatedAt: Date.now() });
+    await setDoc(doc(db, 'tasks/p42retry_open'), { kind: 'open', taskId: 'p42retry', ownerId: owner.uid, title: 'Retry Task', status: 'Open', data: { title: 'Retry Task', status: 'Open' }, createdAt: Date.now(), updatedAt: Date.now() });
+    await setDoc(doc(db, 'offers/p42retryo'), { offerId: 'p42retryo', taskId: 'p42retry', taskTitle: 'Retry Task', taskOwnerId: owner.uid, workerId: w.uid, workerName: 'Worker', price: '100', status: 'Pending', createdAt: Date.now() });
+  });
+  const first = await callFn('acceptOffer', { offerId: 'p42retryo' }, owner.idToken);
+  assert.equal(fnOk(first), true, errStatus(first));
+  const second = await callFn('acceptOffer', { offerId: 'p42retryo' }, owner.idToken);
+  const third = await callFn('acceptOffer', { offerId: 'p42retryo' }, owner.idToken);
+  assert.equal(fnErr(second), true);
+  assert.equal(fnErr(third), true);
+  const jobs = (await readCollection('jobs')).filter((j) => j.taskId === 'p42retry');
+  const notifs = (await readCollection(`notifications/${w.uid}/items`)).filter((n) => n.eventType === 'offer.accepted' && n.data?.offerId === 'p42retryo');
+  const audits = (await readCollection('admin_logs')).filter((l) => l.action === 'offer_accepted' && (l.targetId === 'p42retryo' || l.meta?.offerId === 'p42retryo'));
+  assert.equal(jobs.length, 1);
+  assert.equal(notifs.length, 1);
+  assert.ok(audits.length <= 1);
+});
+
+test('Phase4.2 acceptOffer: two different tasks can be accepted independently', async () => {
+  const owner = await signup('p42two-owner@example.com', 'Passw0rd!');
+  const w1 = await signup('p42two-w1@example.com', 'Passw0rd!');
+  const w2 = await signup('p42two-w2@example.com', 'Passw0rd!');
+  await seed(async (db) => {
+    for (const [tid, w, name, oid] of [['p42t1', w1.uid, 'W1', 'p42t1o'], ['p42t2', w2.uid, 'W2', 'p42t2o']]) {
+      await setDoc(doc(db, `users/${owner.uid}`), { role: 'client', name: 'Owner', accountStatus: 'active' });
+      await setDoc(doc(db, `users/${w}`), { role: 'worker', name, accountStatus: 'active', workerApprovalStatus: 'approved', verificationStatus: 'verified', canAcceptTasks: true, workerApproved: true });
+      await setDoc(doc(db, `tasks/${tid}`), { kind: 'client', taskId: tid, ownerId: owner.uid, title: tid, status: 'Open', data: { title: tid, status: 'Open' }, createdAt: Date.now(), updatedAt: Date.now() });
+      await setDoc(doc(db, `tasks/${tid}_open`), { kind: 'open', taskId: tid, ownerId: owner.uid, title: tid, status: 'Open', data: { title: tid, status: 'Open' }, createdAt: Date.now(), updatedAt: Date.now() });
+      await setDoc(doc(db, `offers/${oid}`), { offerId: oid, taskId: tid, taskTitle: tid, taskOwnerId: owner.uid, workerId: w, workerName: name, price: '100', status: 'Pending', createdAt: Date.now() });
+    }
+  });
+  const [r1, r2] = await Promise.all([
+    callFn('acceptOffer', { offerId: 'p42t1o' }, owner.idToken),
+    callFn('acceptOffer', { offerId: 'p42t2o' }, owner.idToken),
+  ]);
+  assert.equal(fnOk(r1), true, errStatus(r1));
+  assert.equal(fnOk(r2), true, errStatus(r2));
+  const jobs = (await readCollection('jobs')).filter((j) => j.taskId === 'p42t1' || j.taskId === 'p42t2');
+  assert.equal(jobs.length, 2);
+});
+
+test('Phase4.2 acceptOffer: stale mirror/cancelled/assigned/unavailable task cannot be accepted', async () => {
+  const owner = await signup('p42stale-owner@example.com', 'Passw0rd!');
+  const w = await signup('p42stale-worker@example.com', 'Passw0rd!');
+  await seed(async (db) => {
+    await setDoc(doc(db, `users/${owner.uid}`), { role: 'client', name: 'Owner', accountStatus: 'active' });
+    await setDoc(doc(db, `users/${w.uid}`), { role: 'worker', name: 'W', accountStatus: 'active', workerApprovalStatus: 'approved', verificationStatus: 'verified', canAcceptTasks: true, workerApproved: true });
+    // stale mirror says Open but canonical is Cancelled
+    await setDoc(doc(db, 'tasks/p42stale1'), { kind: 'client', taskId: 'p42stale1', ownerId: owner.uid, title: 'Stale', status: 'Cancelled', data: { title: 'Stale' }, createdAt: Date.now(), updatedAt: Date.now() });
+    await setDoc(doc(db, 'tasks/p42stale1_open'), { kind: 'open', taskId: 'p42stale1', ownerId: owner.uid, title: 'Stale', status: 'Open', data: { title: 'Stale', status: 'Open' }, createdAt: Date.now(), updatedAt: Date.now() });
+    await setDoc(doc(db, 'offers/p42stale1o'), { offerId: 'p42stale1o', taskId: 'p42stale1', taskTitle: 'Stale', taskOwnerId: owner.uid, workerId: w.uid, workerName: 'W', price: '100', status: 'Pending', createdAt: Date.now() });
+    // already assigned
+    await setDoc(doc(db, 'tasks/p42assigned'), { kind: 'client', taskId: 'p42assigned', ownerId: owner.uid, title: 'Assigned', status: 'In Progress', acceptedOfferId: 'x', acceptedWorkerId: 'x', data: { title: 'Assigned' }, createdAt: Date.now(), updatedAt: Date.now() });
+    await setDoc(doc(db, 'offers/p42assignedo'), { offerId: 'p42assignedo', taskId: 'p42assigned', taskTitle: 'Assigned', taskOwnerId: owner.uid, workerId: w.uid, workerName: 'W', price: '100', status: 'Pending', createdAt: Date.now() });
+  });
+  const stale = await callFn('acceptOffer', { offerId: 'p42stale1o' }, owner.idToken);
+  const assigned = await callFn('acceptOffer', { offerId: 'p42assignedo' }, owner.idToken);
+  assert.equal(fnErr(stale), true, JSON.stringify(stale.body));
+  assert.equal(fnErr(assigned), true, JSON.stringify(assigned.body));
+  const jobs = (await readCollection('jobs')).filter((j) => j.taskId === 'p42stale1' || j.taskId === 'p42assigned');
+  assert.equal(jobs.length, 0);
+});
+
+test('Phase4.2 worker eligibility: missing profile/role/pending/unverified/canAcceptTasks disabled/reconcile/deleted/inactive/blocked rejected; owner cannot spoof worker id', async () => {
+  const owner = await signup('p42elig-owner@example.com', 'Passw0rd!');
+  const missing = await signup('p42elig-missing@example.com', 'Passw0rd!');
+  const wrongRole = await signup('p42elig-role@example.com', 'Passw0rd!');
+  const unverified = await signup('p42elig-unverified@example.com', 'Passw0rd!');
+  const canAcceptFalse = await signup('p42elig-canfalse@example.com', 'Passw0rd!');
+  const reconcile = await signup('p42elig-reconcile@example.com', 'Passw0rd!');
+  const deleted = await signup('p42elig-deleted@example.com', 'Passw0rd!');
+  const inactive = await signup('p42elig-inactive@example.com', 'Passw0rd!');
+  const ok = await signup('p42elig-ok@example.com', 'Passw0rd!');
+  await seed(async (db) => {
+    await setDoc(doc(db, `users/${owner.uid}`), { role: 'client', name: 'Owner', accountStatus: 'active' });
+    // missing profile: no users/{missing.uid}
+    await setDoc(doc(db, `users/${wrongRole.uid}`), { role: 'client', name: 'Client', accountStatus: 'active', workerApprovalStatus: 'approved', canAcceptTasks: true });
+    await setDoc(doc(db, `users/${unverified.uid}`), { role: 'worker', name: 'U', accountStatus: 'active', workerApprovalStatus: 'pending', verificationStatus: 'pending', canAcceptTasks: false });
+    await setDoc(doc(db, `users/${canAcceptFalse.uid}`), { role: 'worker', name: 'F', accountStatus: 'active', workerApprovalStatus: 'approved', verificationStatus: 'verified', canAcceptTasks: false, workerApproved: true });
+    await setDoc(doc(db, `users/${reconcile.uid}`), { role: 'worker', name: 'R', accountStatus: 'active', workerApprovalStatus: 'approved', verificationStatus: 'verified', canAcceptTasks: true, workerApproved: true, workerApprovalReconcileRequired: true });
+    await setDoc(doc(db, `users/${deleted.uid}`), { role: 'worker', name: 'D', accountStatus: 'deleted', workerApprovalStatus: 'approved', verificationStatus: 'verified', canAcceptTasks: true });
+    await setDoc(doc(db, `users/${inactive.uid}`), { role: 'worker', name: 'I', accountStatus: 'inactive', workerApprovalStatus: 'approved', verificationStatus: 'verified', canAcceptTasks: true });
+    await setDoc(doc(db, `users/${ok.uid}`), { role: 'worker', name: 'Ok', accountStatus: 'active', workerApprovalStatus: 'approved', verificationStatus: 'verified', canAcceptTasks: true, workerApproved: true });
+    await setDoc(doc(db, 'tasks/p42elig'), { kind: 'client', taskId: 'p42elig', ownerId: owner.uid, title: 'Elig', status: 'Open', data: { title: 'Elig' }, createdAt: Date.now(), updatedAt: Date.now() });
+    await setDoc(doc(db, 'tasks/p42elig_open'), { kind: 'open', taskId: 'p42elig', ownerId: owner.uid, title: 'Elig', status: 'Open', data: { title: 'Elig', status: 'Open' }, createdAt: Date.now(), updatedAt: Date.now() });
+    const pairs = [[missing.uid,'p42e_missing'],[wrongRole.uid,'p42e_role'],[unverified.uid,'p42e_unverified'],[canAcceptFalse.uid,'p42e_false'],[reconcile.uid,'p42e_reconcile'],[deleted.uid,'p42e_deleted'],[inactive.uid,'p42e_inactive'],[ok.uid,'p42e_ok']];
+    for (const [wid, oid] of pairs) {
+      await setDoc(doc(db, `offers/${oid}`), { offerId: oid, taskId: 'p42elig', taskTitle: 'Elig', taskOwnerId: owner.uid, workerId: wid, workerName: 'W', price: '100', status: 'Pending', createdAt: Date.now() });
+    }
+  });
+  for (const oid of ['p42e_missing','p42e_role','p42e_unverified','p42e_false','p42e_reconcile','p42e_deleted','p42e_inactive']) {
+    const r = await callFn('acceptOffer', { offerId: oid }, owner.idToken);
+    assert.equal(fnErr(r), true, `${oid} should be rejected: ${JSON.stringify(r.body)}`);
+  }
+  // spoofed workerId in payload is ignored; server uses offer.workerId (missing profile) so still rejected
+  const spoof = await callFn('acceptOffer', { offerId: 'p42e_missing', workerId: ok.uid }, owner.idToken);
+  assert.equal(fnErr(spoof), true, 'spoofed workerId must not bypass eligibility');
+  const okRes = await callFn('acceptOffer', { offerId: 'p42e_ok' }, owner.idToken);
+  assert.equal(fnOk(okRes), true, errStatus(okRes));
 });

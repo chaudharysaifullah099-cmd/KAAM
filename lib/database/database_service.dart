@@ -13,9 +13,9 @@ abstract class DatabaseService {
 
   void addTask(Map<String, String> task);
 
-  void updateTask(String title, Map<String, String> changes);
+  Future<void> updateTask(String title, Map<String, String> changes);
 
-  void updateTaskById(String taskId, Map<String, String> changes);
+  Future<void> updateTaskById(String taskId, Map<String, String> changes);
 
   void addJob(Map<String, String> job);
 
@@ -27,7 +27,7 @@ abstract class DatabaseService {
 
   Future<Map<String, dynamic>> addReview(Map<String, String> review);
 
-  void addChatMessage(String key, Map<String, String> message, {List<String> participantIds = const []});
+  Future<void> addChatMessage(String key, Map<String, String> message, {List<String> participantIds = const []});
 
   void addNotification({
     required bool client,
@@ -56,6 +56,8 @@ abstract class DatabaseService {
   Future<Map<String, dynamic>> withdrawOffer(String offerId);
 
   Future<Map<String, dynamic>> cancelTask(String taskId);
+
+  Future<Map<String, dynamic>> editTask({required String taskId, required Map<String, String> changes});
 
   Future<Map<String, dynamic>> createReport({required String targetType, required String targetId, required String reason, String details = ''});
   Future<Map<String, dynamic>> createDispute({required String taskId, required String reason, String details = ''});
@@ -92,6 +94,17 @@ abstract class DatabaseService {
   Future<List<Map<String, String>>> getSavedJobs();
 
   Future<bool> isJobSaved(String title);
+
+  // Chat
+  Stream<List<Map<String, dynamic>>> watchChatMessages(String chatId, {int limit = 100});
+  Stream<List<Map<String, dynamic>>> watchMyConversations({int limit = 50});
+  Future<void> markChatRead(String chatId);
+  Future<String?> resolveChatIdForParticipant(String otherUserId);
+
+  // Notifications
+  Stream<List<Map<String, dynamic>>> watchMyNotifications({int limit = 100});
+  Future<void> markNotificationRead(String notificationId);
+  Future<void> markAllNotificationsRead();
 }
 
 class NoOpDatabaseService implements DatabaseService {
@@ -116,10 +129,10 @@ class NoOpDatabaseService implements DatabaseService {
   void addTask(Map<String, String> task) {}
 
   @override
-  void updateTask(String title, Map<String, String> changes) {}
+  Future<void> updateTask(String title, Map<String, String> changes) async {}
 
   @override
-  void updateTaskById(String taskId, Map<String, String> changes) {}
+  Future<void> updateTaskById(String taskId, Map<String, String> changes) async {}
 
   @override
   void addJob(Map<String, String> job) {}
@@ -138,7 +151,7 @@ class NoOpDatabaseService implements DatabaseService {
       const {'ok': false, 'message': 'Not implemented'};
 
   @override
-  void addChatMessage(String key, Map<String, String> message, {List<String> participantIds = const []}) {}
+  Future<void> addChatMessage(String key, Map<String, String> message, {List<String> participantIds = const []}) async {}
 
   @override
   void addNotification({
@@ -178,6 +191,9 @@ class NoOpDatabaseService implements DatabaseService {
 
   @override
   Future<Map<String, dynamic>> cancelTask(String taskId) async => const {'ok': false, 'message': 'Not implemented'};
+
+  @override
+  Future<Map<String, dynamic>> editTask({required String taskId, required Map<String, String> changes}) async => const {'ok': false, 'message': 'Not implemented'};
 
   @override
   Future<Map<String, dynamic>> createReport({required String targetType, required String targetId, required String reason, String details = ''}) async => const {'ok': false, 'message': 'Not implemented'};
@@ -229,4 +245,19 @@ class NoOpDatabaseService implements DatabaseService {
 
   @override
   Future<bool> isJobSaved(String title) async => false;
+
+  @override
+  Stream<List<Map<String, dynamic>>> watchChatMessages(String chatId, {int limit = 100}) => const Stream.empty();
+  @override
+  Stream<List<Map<String, dynamic>>> watchMyConversations({int limit = 50}) => const Stream.empty();
+  @override
+  Future<void> markChatRead(String chatId) async {}
+  @override
+  Future<String?> resolveChatIdForParticipant(String otherUserId) async => null;
+  @override
+  Stream<List<Map<String, dynamic>>> watchMyNotifications({int limit = 100}) => const Stream.empty();
+  @override
+  Future<void> markNotificationRead(String notificationId) async {}
+  @override
+  Future<void> markAllNotificationsRead() async {}
 }

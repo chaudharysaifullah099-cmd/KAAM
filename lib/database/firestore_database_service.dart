@@ -506,9 +506,9 @@ class FirestoreDatabaseService implements DatabaseService {
             : _db.collection('tasks').doc().id;
         final now = DateTime.now().millisecondsSinceEpoch;
         final clientRef = _db.collection('tasks').doc(taskId);
-        final openRef = _db.collection('tasks').doc('${taskId}_open');
-        final batch = _db.batch();
-        batch.set(clientRef, {
+        // Phase 4: new client submissions go to Admin approval first.
+        // The open/worker-visible mirror is created only when Admin approves.
+        await clientRef.set({
           'kind': 'client',
           'taskId': taskId,
           'ownerId': uid,
@@ -518,36 +518,11 @@ class FirestoreDatabaseService implements DatabaseService {
             'docId': taskId,
           },
           'title': task['title'] ?? '',
-          'status': task['status'] ?? 'Open',
+          'status': task['status'] ?? 'Pending Admin Approval',
+          'approvalStatus': 'pending_admin_approval',
           'createdAt': now,
           'updatedAt': now,
         }, SetOptions(merge: true));
-        batch.set(openRef, {
-          'kind': 'open',
-          'taskId': taskId,
-          'ownerId': uid,
-          'data': {
-            'taskId': taskId,
-            'title': task['title'] ?? '',
-            'category': task['category'] ?? 'Other',
-            'due': task['deadline'] != null
-                ? 'Due ${task['deadline']}'
-                : 'Due soon',
-            'price': (task['budget'] ?? '0').replaceAll(RegExp(r'[^0-9]'), ''),
-            'where': task['location'] ?? 'Remote',
-            'mode': task['workType'] ?? 'Remote',
-            'km': '',
-            'client': UserSession.name.isEmpty ? 'Client' : UserSession.name,
-            'ownerId': uid,
-            'posted': 'Just now',
-            'description': task['description'] ?? '',
-          },
-          'title': task['title'] ?? '',
-          'status': 'Open',
-          'createdAt': now,
-          'updatedAt': now,
-        }, SetOptions(merge: true));
-        await batch.commit();
       });
 
   @override
@@ -610,84 +585,25 @@ class FirestoreDatabaseService implements DatabaseService {
   @override
   Future<void> updateTaskById(String taskId, Map<String, String> changes) => _run(() async {
         final uid = _uid;
-        if (uid == null || taskId.isEmpty) return;
-        final byField = await _db.collection('tasks').where('taskId', isEqualTo: taskId).get();
-        final docs = <DocumentSnapshot<Map<String, dynamic>>>[...byField.docs];
-        if (docs.isEmpty) {
-          final clientDoc = await _db.collection('tasks').doc(taskId).get();
-          if (clientDoc.exists) docs.add(clientDoc);
-          final openDoc = await _db.collection('tasks').doc('${taskId}_open').get();
-          if (openDoc.exists) docs.add(openDoc);
+        if (uid == null || taskId.isEmpty) {
+          throw Exception('Task update requires a signed-in owner.');
         }
-        if (docs.isEmpty) {
-          // Legacy fallback: no stable ID match.
-          return;
+        // Trusted callable enforces ownership/state/re-review and mirror sync.
+        final res = await editTask(taskId: taskId, changes: changes);
+        if (res['ok'] != true) {
+          throw Exception((res['message'] ?? 'Could not update task.').toString());
         }
-        final batch = _db.batch();
-        for (final doc in docs) {
-          final data = doc.data();
-          if (data == null) continue;
-          if (data['ownerId'] != uid) continue;
-          final kind = data['kind'];
-          final update = <String, Object?>{'updatedAt': DateTime.now().millisecondsSinceEpoch};
-          if (kind == 'client') {
-            for (final entry in changes.entries) {
-              update['data.${entry.key}'] = entry.value;
-            }
-            if (changes.containsKey('status')) update['status'] = changes['status'];
-            if (changes.containsKey('title')) update['title'] = changes['title'];
-          } else if (kind == 'open') {
-            if (changes.containsKey('title')) {
-              update['data.title'] = changes['title'];
-              update['title'] = changes['title'];
-            }
-            if (changes.containsKey('category')) update['data.category'] = changes['category'];
-            if (changes.containsKey('description')) update['data.description'] = changes['description'];
-            if (changes.containsKey('budget')) {
-              update['data.price'] = (changes['budget'] ?? '').replaceAll(RegExp(r'[^0-9]'), '');
-            }
-            if (changes.containsKey('location')) update['data.where'] = changes['location'];
-            if (changes.containsKey('workType')) update['data.mode'] = changes['workType'];
-            if (changes.containsKey('deadline')) {
-              final d = changes['deadline'] ?? '';
-              update['data.due'] = d.isEmpty ? 'Due soon' : 'Due $d';
-            }
-            if (changes.containsKey('status')) update['status'] = changes['status'];
-          } else {
-            continue;
-          }
-          batch.update(doc.reference, update);
-        }
-        await batch.commit();
       });
 
   @override
   Future<void> deleteTaskById(String taskId) => _run(() async {
-        final uid = _uid;
-        if (uid == null || taskId.isEmpty) return;
-        final byField = await _db.collection('tasks').where('taskId', isEqualTo: taskId).get();
-        final docs = <DocumentSnapshot<Map<String, dynamic>>>[...byField.docs];
-        if (docs.isEmpty) {
-          final clientDoc = await _db.collection('tasks').doc(taskId).get();
-          if (clientDoc.exists) docs.add(clientDoc);
-          final openDoc = await _db.collection('tasks').doc('${taskId}_open').get();
-          if (openDoc.exists) docs.add(openDoc);
+        if (_uid == null || taskId.isEmpty) {
+          throw Exception('Task delete requires a signed-in owner.');
         }
-        final batch = _db.batch();
-        var deletedTitle = '';
-        for (final doc in docs) {
-          final data = doc.data();
-          if (data == null) continue;
-          if (data['ownerId'] != uid) continue;
-          deletedTitle = (data['title'] ?? deletedTitle).toString();
-          batch.delete(doc.reference);
-        }
-        await batch.commit();
-        if (deletedTitle.isNotEmpty) {
-          await deleteOffersForTask(deletedTitle);
-          try {
-            await _db.collection('savedJobs').doc(_savedJobDocId(deletedTitle)).delete();
-          } catch (_) {}
+        // Safe lifecycle path: use cancelTask callable (prevents orphaned mirrors/jobs/offers).
+        final res = await cancelTask(taskId);
+        if (res['ok'] != true) {
+          throw Exception((res['message'] ?? 'Could not delete/cancel task.').toString());
         }
       });
 
@@ -789,6 +705,13 @@ class FirestoreDatabaseService implements DatabaseService {
         if (uid == null) {
           throw FirebaseException(plugin: 'cloud_firestore', code: 'unauthenticated', message: 'You must be signed in.');
         }
+        final text = (message['text'] ?? '').toString().trim();
+        if (text.isEmpty) {
+          throw FirebaseException(plugin: 'cloud_firestore', code: 'invalid-argument', message: 'Message cannot be empty.');
+        }
+        if (text.length > 2000) {
+          throw FirebaseException(plugin: 'cloud_firestore', code: 'invalid-argument', message: 'Message is too long.');
+        }
         final participants = <String>{
           uid,
           ...participantIds.where((e) => e.trim().isNotEmpty),
@@ -801,21 +724,30 @@ class FirestoreDatabaseService implements DatabaseService {
             message: 'A valid other participant is required to start chat.',
           );
         }
+        final other = participants.firstWhere((p) => p != uid, orElse: () => '');
         // Deterministic UID-based chat identity prevents duplicate conversations.
         final chat = _db.collection('chats').doc(deterministicChatIdForParticipants(participants));
+        final now = DateTime.now().millisecondsSinceEpoch;
         final chatData = <String, Object?>{
-          'updatedAt': DateTime.now().millisecondsSinceEpoch,
-          'lastMessage': (message['text'] ?? '').toString(),
+          'updatedAt': now,
+          'lastMessageAt': now,
+          'lastMessage': text,
           'lastSenderId': uid,
           'participants': participants,
           'participantIds': participants, // compatibility alias
           'chatType': 'direct',
+          'unreadBy': {
+            uid: 0,
+            if (other.isNotEmpty) other: FieldValue.increment(1),
+          },
         };
         await chat.set(chatData, SetOptions(merge: true));
         await chat.collection('messages').add({
-          'data': message,
+          'data': {...message, 'text': text},
+          'text': text,
           'senderId': uid,
-          'createdAt': DateTime.now().millisecondsSinceEpoch,
+          'createdAt': now,
+          'type': 'text',
         });
       });
 
@@ -1009,6 +941,33 @@ class FirestoreDatabaseService implements DatabaseService {
   }
 
   @override
+  Future<Map<String, dynamic>> editTask({required String taskId, required Map<String, String> changes}) async {
+    if (_uid == null) return {'ok': false, 'message': 'You must be signed in.'};
+    if (taskId.trim().isEmpty) return {'ok': false, 'message': 'Task ID is missing.'};
+    try {
+      final callable = FirebaseFunctions.instance.httpsCallable('editTask');
+      final payload = <String, dynamic>{
+        'taskId': taskId.trim(),
+        'title': (changes['title'] ?? '').trim(),
+        'description': (changes['description'] ?? '').trim(),
+        'category': (changes['category'] ?? '').trim(),
+        'budget': (changes['budget'] ?? '').trim(),
+        'location': (changes['location'] ?? '').trim(),
+        'deadline': (changes['deadline'] ?? '').trim(),
+        'workType': (changes['workType'] ?? '').trim(),
+      };
+      final res = await callable.call(payload);
+      final data = Map<String, dynamic>.from(res.data as Map);
+      return {'ok': data['ok'] == true, 'message': (data['message'] ?? 'Task updated.').toString(), 'status': (data['status'] ?? '').toString()};
+    } on FirebaseFunctionsException catch (e) {
+      return {'ok': false, 'message': e.message ?? 'Could not update task.'};
+    } catch (e, stack) {
+      _report(e, stack);
+      return {'ok': false, 'message': firestoreMessage(e)};
+    }
+  }
+
+  @override
   Future<Map<String, dynamic>> createReport({required String targetType, required String targetId, required String reason, String details = ''}) async {
     if (_uid == null) return {'ok': false, 'message': 'You must be signed in.'};
     try {
@@ -1090,24 +1049,29 @@ class FirestoreDatabaseService implements DatabaseService {
 
   Map<String, String> _taskFromDoc(DocumentSnapshot<Map<String, dynamic>> d) {
     final data = d.data() ?? {};
+    final nested = (data['data'] is Map) ? Map<String, dynamic>.from(data['data'] as Map) : const <String, dynamic>{};
+    final status = (data['status'] ?? 'Open').toString();
     return {
       'id': d.id,
       'docId': d.id,
-      'taskId': d.id,
+      'taskId': (data['taskId'] ?? d.id).toString(),
       'ownerId': (data['ownerId'] ?? '').toString(),
-      'title': (data['title'] ?? '').toString(),
-      'category': (data['category'] ?? '').toString(),
-      'budget': (data['budget'] ?? '').toString(),
-      'status': (data['status'] ?? 'Open').toString(),
-      'info': (data['info'] ?? '').toString(),
-      'action': (data['action'] ?? (data['status'] == 'Open' ? 'View Offers' : 'View')).toString(),
-      'location': (data['location'] ?? '').toString(),
-      'deadline': (data['deadline'] ?? '').toString(),
-      'workType': (data['workType'] ?? '').toString(),
-      'imagePath': (data['imagePath'] ?? '').toString(),
+      'title': (data['title'] ?? nested['title'] ?? '').toString(),
+      'category': (data['category'] ?? nested['category'] ?? '').toString(),
+      'budget': (data['budget'] ?? nested['budget'] ?? '').toString(),
+      'status': status,
+      'info': (data['info'] ?? (status == 'Pending Admin Approval' ? 'Waiting for admin approval' : (status == 'Rejected' ? 'Rejected by admin' : ''))).toString(),
+      'action': (data['action'] ?? (status == 'Open' ? 'View Offers' : 'View')).toString(),
+      'location': (data['location'] ?? nested['location'] ?? '').toString(),
+      'deadline': (data['deadline'] ?? nested['deadline'] ?? '').toString(),
+      'workType': (data['workType'] ?? nested['workType'] ?? '').toString(),
+      'description': (data['description'] ?? nested['description'] ?? '').toString(),
+      'imagePath': (data['imagePath'] ?? nested['imagePath'] ?? '').toString(),
       'workerId': (data['workerId'] ?? '').toString(),
       'clientId': (data['clientId'] ?? data['ownerId'] ?? '').toString(),
       'jobId': (data['jobId'] ?? '').toString(),
+      'taskApprovalReason': (data['taskApprovalReason'] ?? '').toString(),
+      'approvalStatus': (data['approvalStatus'] ?? '').toString(),
     };
   }
 
@@ -1143,7 +1107,14 @@ class FirestoreDatabaseService implements DatabaseService {
     final uid = _uid;
     if (uid == null) return [];
     final snap = await _db.collection('tasks').where('ownerId', isEqualTo: uid).get();
-    final items = snap.docs.map(_taskFromDoc).toList();
+    final items = snap.docs
+        .map(_taskFromDoc)
+        .where((t) {
+          // Hide worker-visible mirror duplicates from owner's task list.
+          final id = (t['id'] ?? '').toString();
+          return !id.endsWith('_open');
+        })
+        .toList();
     items.sort((a, b) => b['id']!.compareTo(a['id']!));
     return items;
   }
@@ -1152,7 +1123,11 @@ class FirestoreDatabaseService implements DatabaseService {
   Future<List<Map<String, String>>> getOpenTasksForWorker() async {
     final uid = _uid;
     if (uid == null) return [];
-    final snap = await _db.collection('tasks').where('status', isEqualTo: 'Open').get();
+    final snap = await _db
+        .collection('tasks')
+        .where('status', isEqualTo: 'Open')
+        .where('kind', isEqualTo: 'open')
+        .get();
     final items = snap.docs.map(_taskFromDoc).where((t) => (t['ownerId'] ?? '') != uid).toList();
     items.sort((a, b) => b['id']!.compareTo(a['id']!));
     return items;
@@ -1351,4 +1326,145 @@ class FirestoreDatabaseService implements DatabaseService {
       return false;
     }
   }
+
+  @override
+  Future<String?> resolveChatIdForParticipant(String otherUserId) async {
+    final uid = _uid;
+    if (uid == null || otherUserId.trim().isEmpty) return null;
+    return deterministicChatIdForParticipants([uid, otherUserId]);
+  }
+
+  @override
+  Stream<List<Map<String, dynamic>>> watchChatMessages(String chatId, {int limit = 100}) {
+    final uid = _uid;
+    if (uid == null || chatId.isEmpty) return const Stream.empty();
+    return _db
+        .collection('chats')
+        .doc(chatId)
+        .collection('messages')
+        .orderBy('createdAt', descending: false)
+        .limitToLast(limit)
+        .snapshots()
+        .map((snap) => snap.docs.map((d) {
+              final data = d.data();
+              final inner = (data['data'] is Map) ? Map<String, dynamic>.from(data['data']) : <String, dynamic>{};
+              return <String, dynamic>{
+                'id': d.id,
+                'text': (data['text'] ?? inner['text'] ?? '').toString(),
+                'senderId': (data['senderId'] ?? '').toString(),
+                'createdAt': data['createdAt'],
+                'type': (data['type'] ?? inner['type'] ?? 'text').toString(),
+                'from': (data['senderId'] ?? '') == uid ? 'me' : 'them',
+              };
+            }).toList());
+  }
+
+  @override
+  Stream<List<Map<String, dynamic>>> watchMyConversations({int limit = 50}) {
+    final uid = _uid;
+    if (uid == null) return const Stream.empty();
+    // Avoid composite-index dependency; sort client-side.
+    return _db
+        .collection('chats')
+        .where('participants', arrayContains: uid)
+        .limit(limit)
+        .snapshots()
+        .map((snap) {
+      final items = snap.docs.map((d) {
+        final data = d.data();
+        final participants = (data['participants'] is List)
+            ? (data['participants'] as List).map((e) => e.toString()).toList()
+            : <String>[];
+        final other = participants.firstWhere((e) => e != uid, orElse: () => '');
+        final unreadBy = (data['unreadBy'] is Map) ? Map<String, dynamic>.from(data['unreadBy']) : <String, dynamic>{};
+        return <String, dynamic>{
+          'id': d.id,
+          'participants': participants,
+          'otherUserId': other,
+          'lastMessage': (data['lastMessage'] ?? '').toString(),
+          'lastSenderId': (data['lastSenderId'] ?? '').toString(),
+          'updatedAt': data['updatedAt'],
+          'unreadCount': (unreadBy[uid] is num) ? (unreadBy[uid] as num).toInt() : 0,
+        };
+      }).toList();
+      items.sort((a, b) {
+        final av = a['updatedAt'];
+        final bv = b['updatedAt'];
+        final ai = av is num ? av.toInt() : 0;
+        final bi = bv is num ? bv.toInt() : 0;
+        return bi.compareTo(ai);
+      });
+      return items;
+    });
+  }
+
+  @override
+  Future<void> markChatRead(String chatId) => _run(() async {
+        final uid = _uid;
+        if (uid == null || chatId.isEmpty) return;
+        await _db.collection('chats').doc(chatId).set({
+          'unreadBy': {uid: 0},
+          'updatedAt': DateTime.now().millisecondsSinceEpoch,
+        }, SetOptions(merge: true));
+      });
+
+  @override
+  Stream<List<Map<String, dynamic>>> watchMyNotifications({int limit = 100}) {
+    final uid = _uid;
+    if (uid == null) return const Stream.empty();
+    return _db
+        .collection('notifications')
+        .doc(uid)
+        .collection('items')
+        .orderBy('createdAt', descending: true)
+        .limit(limit)
+        .snapshots()
+        .map((snap) => snap.docs.map((d) {
+              final data = d.data();
+              final inner = (data['data'] is Map) ? Map<String, dynamic>.from(data['data']) : <String, dynamic>{};
+              return <String, dynamic>{
+                'id': d.id,
+                'type': (data['type'] ?? inner['type'] ?? '').toString(),
+                'title': (data['title'] ?? inner['title'] ?? '').toString(),
+                'body': (data['body'] ?? inner['body'] ?? '').toString(),
+                'read': data['read'] == true,
+                'createdAt': data['createdAt'],
+                'senderId': (data['senderId'] ?? inner['senderId'] ?? '').toString(),
+                'eventType': (data['eventType'] ?? '').toString(),
+                'raw': data,
+                'data': inner,
+              };
+            }).toList());
+  }
+
+  @override
+  Future<void> markNotificationRead(String notificationId) => _run(() async {
+        final uid = _uid;
+        if (uid == null || notificationId.isEmpty) return;
+        await _db.collection('notifications').doc(uid).collection('items').doc(notificationId).set({
+          'read': true,
+          'readAt': DateTime.now().millisecondsSinceEpoch,
+          'updatedAt': DateTime.now().millisecondsSinceEpoch,
+        }, SetOptions(merge: true));
+      });
+
+  @override
+  Future<void> markAllNotificationsRead() => _run(() async {
+        final uid = _uid;
+        if (uid == null) return;
+        final snap = await _db
+            .collection('notifications')
+            .doc(uid)
+            .collection('items')
+            .where('read', isEqualTo: false)
+            .limit(200)
+            .get();
+        if (snap.docs.isEmpty) return;
+        final batch = _db.batch();
+        final now = DateTime.now().millisecondsSinceEpoch;
+        for (final d in snap.docs) {
+          batch.set(d.reference, {'read': true, 'readAt': now, 'updatedAt': now}, SetOptions(merge: true));
+        }
+        await batch.commit();
+      });
 }

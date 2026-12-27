@@ -1,46 +1,13 @@
 import 'package:flutter/material.dart';
 
 import '../client_screens/chat_screen.dart';
-import '../state/app_state.dart';
+import '../database/database_service.dart';
 import '../widgets/widgets.dart';
 import 'earning_screen.dart';
 import 'my_job_screen.dart';
-import 'task_detail_screen.dart';
-import 'worker_sample_data.dart';
 
 class WorkerNotificationsScreen extends StatelessWidget {
   const WorkerNotificationsScreen({super.key});
-
-  // Sample data. This will come from Firebase later.
-  static const sampleItems = <Map<String, String>>[
-    {
-      'type': 'accepted',
-      'title': 'Your offer for "Logo Redesign for Bakery" was accepted',
-      'time': '10 min ago',
-    },
-    {
-      'type': 'task',
-      'title': 'New task near you: "Install Windows on 3 PCs"',
-      'time': '1 hour ago',
-      'target': 'Install Windows on 3 PCs',
-    },
-    {
-      'type': 'message',
-      'title': 'Ayesha Khan sent you a message',
-      'time': '3 hours ago',
-      'target': 'Ayesha Khan',
-    },
-    {
-      'type': 'payment',
-      'title': 'Payment of Rs. 2,000 received',
-      'time': 'Yesterday',
-    },
-  ];
-
-  List<Map<String, String>> get items => [
-        ...appState.workerNotifications,
-        ...sampleItems,
-      ];
 
   IconData iconFor(String type) {
     switch (type) {
@@ -50,84 +17,58 @@ class WorkerNotificationsScreen extends StatelessWidget {
         return Icons.chat_bubble_outline;
       case 'payment':
         return Icons.payments_outlined;
+      case 'report_status':
+        return Icons.flag_outlined;
+      case 'dispute_status':
+        return Icons.gavel_outlined;
+      case 'verification':
+        return Icons.verified_outlined;
       default:
         return Icons.check_circle_outline;
     }
   }
 
-  void open(BuildContext context, Map<String, String> item) {
-    Widget screen;
-    switch (item['type']) {
-      case 'task':
-        final task = openTasks.firstWhere(
-          (t) => t['title'] == item['target'],
-          orElse: () => openTasks.first,
-        );
-        screen = TaskDetailsScreen(task: task);
-        break;
-      case 'message':
-        screen = ChatScreen(
-          name: item['target'] ?? 'Client',
-          otherUserId: item['senderId'] ?? item['otherUserId'] ?? item['userId'] ?? '',
-        );
-        break;
-      case 'payment':
-        screen = const EarningsScreen();
-        break;
-      default:
-        screen = const MyJobsScreen(initialFilter: 'In Progress');
-    }
-    Navigator.push(context, MaterialPageRoute(builder: (_) => screen));
+  String _timeLabel(dynamic v) {
+    if (v is! int && v is! num) return '';
+    final dt = DateTime.fromMillisecondsSinceEpoch((v as num).toInt()).toLocal();
+    final now = DateTime.now();
+    final diff = now.difference(dt);
+    if (diff.inMinutes < 1) return 'Just now';
+    if (diff.inMinutes < 60) return '${diff.inMinutes} min ago';
+    if (diff.inHours < 24) return '${diff.inHours} hr ago';
+    return '${dt.year}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')}';
   }
 
-  Widget notificationCard(BuildContext context, Map<String, String> item) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: kBorder),
-      ),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(12),
-        onTap: () => open(context, item),
-        child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Row(
-            children: [
-              Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: kLightGreen,
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(iconFor(item['type'] ?? ''), size: 20, color: kGreen),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      item['title'] ?? '',
-                      style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w500,
-                          color: kDark),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      item['time'] ?? '',
-                      style: TextStyle(fontSize: 11, color: kGrey),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
+  Future<void> _open(BuildContext context, Map<String, dynamic> item) async {
+    final id = (item['id'] ?? '').toString();
+    if (id.isNotEmpty && item['read'] != true) {
+      try { await DatabaseService.instance.markNotificationRead(id); } catch (_) {}
+    }
+    if (!context.mounted) return;
+    final type = (item['type'] ?? '').toString();
+    final data = (item['data'] is Map) ? Map<String, dynamic>.from(item['data']) : <String, dynamic>{};
+    switch (type) {
+      case 'message':
+        Navigator.push(context, MaterialPageRoute(builder: (_) => ChatScreen(
+          name: (data['senderName'] ?? data['target'] ?? 'Chat').toString(),
+          otherUserId: (data['senderId'] ?? item['senderId'] ?? '').toString(),
+          subtitle: (data['target'] ?? '').toString(),
+        )));
+        return;
+      case 'payment':
+        Navigator.push(context, MaterialPageRoute(builder: (_) => const EarningsScreen()));
+        return;
+      case 'accepted':
+        Navigator.push(context, MaterialPageRoute(builder: (_) => const MyJobsScreen(initialFilter: 'In Progress')));
+        return;
+      default:
+        await showDialog<void>(context: context, builder: (ctx) => AlertDialog(
+          title: Text((item['title'] ?? 'Notification').toString()),
+          content: Text('${(item['body'] ?? '').toString().isNotEmpty ? '${item['body']}\n\n' : ''}Type: $type\n${_timeLabel(item['createdAt'])}'),
+          actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close'))],
+        ));
+        return;
+    }
   }
 
   @override
@@ -135,18 +76,58 @@ class WorkerNotificationsScreen extends StatelessWidget {
     KaamThemeScope.watch(context);
     return Scaffold(
       backgroundColor: kSurface,
-      appBar: kaamAppBar('Notifications'),
+      appBar: kaamAppBar('Notifications', actions: [
+        TextButton(onPressed: () async {
+          try {
+            await DatabaseService.instance.markAllNotificationsRead();
+            if (context.mounted) showAppToast(context, 'All notifications marked as read.');
+          } catch (e) {
+            if (context.mounted) showAppToast(context, 'Could not mark all read: $e');
+          }
+        }, child: const Text('Mark all read'))
+      ]),
       body: SafeArea(
-        child: SingleChildScrollView(
-          child: ResponsiveWrapper(
-            child: AnimatedBuilder(
-              animation: appState,
-              builder: (context, _) => Column(
-                children:
-                    items.map((item) => notificationCard(context, item)).toList(),
-              ),
-            ),
-          ),
+        child: StreamBuilder<List<Map<String, dynamic>>>(
+          stream: DatabaseService.instance.watchMyNotifications(limit: 100),
+          builder: (context, snap) {
+            if (snap.hasError) return Center(child: Padding(padding: const EdgeInsets.all(24), child: Text('Could not load notifications: ${snap.error}', style: TextStyle(color: kGrey))));
+            if (!snap.hasData) return const Center(child: CircularProgressIndicator());
+            final items = snap.data!;
+            if (items.isEmpty) return Center(child: Padding(padding: const EdgeInsets.all(24), child: Text('No notifications yet.', style: TextStyle(color: kGrey))));
+            return ListView.builder(
+              padding: const EdgeInsets.all(16),
+              itemCount: items.length,
+              itemBuilder: (context, i) {
+                final item = items[i];
+                final read = item['read'] == true;
+                final type = (item['type'] ?? '').toString();
+                final title = (item['title'] ?? '').toString();
+                final body = (item['body'] ?? '').toString();
+                return Container(
+                  margin: const EdgeInsets.only(bottom: 12),
+                  decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), border: Border.all(color: kBorder), color: read ? kCard : kLightGreen.withValues(alpha: 0.35)),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(12),
+                    onTap: () => _open(context, item),
+                    child: Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Row(children: [
+                        Container(width: 40, height: 40, decoration: BoxDecoration(color: kLightGreen, borderRadius: BorderRadius.circular(10)), child: Icon(iconFor(type), size: 20, color: kGreen)),
+                        const SizedBox(width: 12),
+                        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Text(title.isEmpty ? 'Notification' : title, style: TextStyle(fontSize: 13, fontWeight: read ? FontWeight.w500 : FontWeight.w700, color: kDark)),
+                          if (body.isNotEmpty) ...[const SizedBox(height: 2), Text(body, style: TextStyle(fontSize: 12, color: kGrey))],
+                          const SizedBox(height: 2),
+                          Text(_timeLabel(item['createdAt']), style: TextStyle(fontSize: 11, color: kGrey)),
+                        ])),
+                        if (!read) Container(width: 8, height: 8, decoration: const BoxDecoration(color: kGreen, shape: BoxShape.circle)),
+                      ]),
+                    ),
+                  ),
+                );
+              },
+            );
+          },
         ),
       ),
     );

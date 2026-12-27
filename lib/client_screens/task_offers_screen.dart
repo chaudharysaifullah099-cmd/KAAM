@@ -27,6 +27,7 @@ class TaskOffersScreen extends StatefulWidget {
 class _TaskOffersScreenState extends State<TaskOffersScreen> {
   bool _loading = true;
   bool _accepting = false;
+  String? _error;
   List<Map<String, String>> _offers = [];
   int? acceptedIndex;
 
@@ -37,14 +38,26 @@ class _TaskOffersScreenState extends State<TaskOffersScreen> {
   }
 
   Future<void> _load() async {
-    final offers = await DatabaseService.instance.getOffersForTask(widget.taskId.isNotEmpty ? widget.taskId : widget.taskTitle);
-    if (!mounted) return;
-    final accepted = offers.indexWhere((o) => (o['status'] ?? '') == 'Accepted');
     setState(() {
-      _offers = offers;
-      acceptedIndex = accepted >= 0 ? accepted : null;
-      _loading = false;
+      _loading = true;
+      _error = null;
     });
+    try {
+      final offers = await DatabaseService.instance.getOffersForTask(widget.taskId.isNotEmpty ? widget.taskId : widget.taskTitle);
+      if (!mounted) return;
+      final accepted = offers.indexWhere((o) => (o['status'] ?? '') == 'Accepted');
+      setState(() {
+        _offers = offers;
+        acceptedIndex = accepted >= 0 ? accepted : null;
+        _loading = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _error = 'Could not load offers. Please try again.';
+        _loading = false;
+      });
+    }
   }
 
   Future<void> accept(int index) async {
@@ -284,8 +297,11 @@ class _TaskOffersScreenState extends State<TaskOffersScreen> {
       backgroundColor: kSurface,
       appBar: kaamAppBar('Offers'),
       body: SafeArea(
-        child: SingleChildScrollView(
-          child: ResponsiveWrapper(
+        child: RefreshIndicator(
+          onRefresh: _load,
+          child: SingleChildScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            child: ResponsiveWrapper(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -307,6 +323,21 @@ class _TaskOffersScreenState extends State<TaskOffersScreen> {
                     padding: EdgeInsets.only(top: 40),
                     child: CircularProgressIndicator(color: kGreen),
                   ))
+                else if (_error != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 40),
+                    child: Center(
+                      child: Column(
+                        children: [
+                          Icon(Icons.error_outline, size: 40, color: kGrey),
+                          const SizedBox(height: 8),
+                          Text(_error!, style: TextStyle(fontSize: 13, color: kDark), textAlign: TextAlign.center),
+                          const SizedBox(height: 10),
+                          SmallButton(text: 'Retry', onPressed: _load),
+                        ],
+                      ),
+                    ),
+                  )
                 else if (_offers.isEmpty)
                   Padding(
                     padding: const EdgeInsets.only(top: 40),
@@ -337,6 +368,7 @@ class _TaskOffersScreenState extends State<TaskOffersScreen> {
             ),
           ),
         ),
+      ),
       ),
     );
   }

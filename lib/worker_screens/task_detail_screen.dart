@@ -23,6 +23,7 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
   bool _saving = false;
   bool _saved = false;
   bool _checkedSaved = false;
+  bool _submittingOffer = false;
 
   String? get _uid => FirebaseAuth.instance.currentUser?.uid;
   bool get _isOwnTask => (task['ownerId'] ?? '') == _uid;
@@ -61,6 +62,7 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
   }
 
   Future<void> sendOffer() async {
+    if (_submittingOffer) return;
     if (_isOwnTask) {
       showAppToast(context, 'You cannot send an offer on your own task.');
       return;
@@ -87,9 +89,11 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
       'message': formResult['message'] ?? '',
     };
 
+    setState(() => _submittingOffer = true);
     final result = await DatabaseService.instance.submitOffer(offer);
     if (!mounted) return;
     if (result['ok'] != true) {
+      setState(() => _submittingOffer = false);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text((result['message'] ?? 'Could not send offer.').toString())),
       );
@@ -99,6 +103,7 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
     setState(() {
       appliedTasks.add(task['title'] ?? '');
       myJobs.insert(0, job);
+      _submittingOffer = false;
     });
     DatabaseService.instance.addJob(job);
 
@@ -214,8 +219,8 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
                   )
                 else
                   PrimaryButton(
-                    text: applied ? 'Offer Sent' : 'Send Offer',
-                    onPressed: applied ? null : sendOffer,
+                    text: applied ? 'Offer Sent' : (_submittingOffer ? 'Sending...' : 'Send Offer'),
+                    onPressed: (applied || _submittingOffer) ? null : sendOffer,
                   ),
                 const SizedBox(height: 12),
                 OutlineGreenButton(

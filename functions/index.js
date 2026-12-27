@@ -34,9 +34,17 @@ const RATE_LIMITS = Object.freeze({
   submitReview: { max: envInt('KAAM_RL_SUBMIT_REVIEW_MAX', 20), windowMs: envInt('KAAM_RL_SUBMIT_REVIEW_WINDOW_MS', 60_000) },
   withdrawOffer: { max: envInt('KAAM_RL_WITHDRAW_OFFER_MAX', 30), windowMs: envInt('KAAM_RL_WITHDRAW_OFFER_WINDOW_MS', 60_000) },
   cancelTask: { max: envInt('KAAM_RL_CANCEL_TASK_MAX', 20), windowMs: envInt('KAAM_RL_CANCEL_TASK_WINDOW_MS', 60_000) },
+  editTask: { max: envInt('KAAM_RL_EDIT_TASK_MAX', 30), windowMs: envInt('KAAM_RL_EDIT_TASK_WINDOW_MS', 60_000) },
   createReport: { max: envInt('KAAM_RL_CREATE_REPORT_MAX', 10), windowMs: envInt('KAAM_RL_CREATE_REPORT_WINDOW_MS', 10 * 60_000) },
   requestJobCompletion: { max: envInt('KAAM_RL_REQUEST_JOB_COMPLETION_MAX', 30), windowMs: envInt('KAAM_RL_REQUEST_JOB_COMPLETION_WINDOW_MS', 60_000) },
   confirmJobCompletion: { max: envInt('KAAM_RL_CONFIRM_JOB_COMPLETION_MAX', 30), windowMs: envInt('KAAM_RL_CONFIRM_JOB_COMPLETION_WINDOW_MS', 60_000) },
+  updateReportStatus: { max: envInt('KAAM_RL_UPDATE_REPORT_STATUS_MAX', 60), windowMs: envInt('KAAM_RL_UPDATE_REPORT_STATUS_WINDOW_MS', 60_000) },
+  adminSetAccountStatus: { max: envInt('KAAM_RL_ADMIN_ACCOUNT_STATUS_MAX', 60), windowMs: envInt('KAAM_RL_ADMIN_ACCOUNT_STATUS_WINDOW_MS', 60_000) },
+  adminDeleteContent: { max: envInt('KAAM_RL_ADMIN_DELETE_MAX', 60), windowMs: envInt('KAAM_RL_ADMIN_DELETE_WINDOW_MS', 60_000) },
+  createDispute: { max: envInt('KAAM_RL_CREATE_DISPUTE_MAX', 20), windowMs: envInt('KAAM_RL_CREATE_DISPUTE_WINDOW_MS', 10 * 60_000) },
+  updateDisputeStatus: { max: envInt('KAAM_RL_UPDATE_DISPUTE_STATUS_MAX', 60), windowMs: envInt('KAAM_RL_UPDATE_DISPUTE_STATUS_WINDOW_MS', 60_000) },
+  adminSetWorkerVerificationNote: { max: envInt('KAAM_RL_ADMIN_VERIF_NOTE_MAX', 60), windowMs: envInt('KAAM_RL_ADMIN_VERIF_NOTE_WINDOW_MS', 60_000) },
+  adminReviewTask: { max: envInt('KAAM_RL_ADMIN_REVIEW_TASK_MAX', 60), windowMs: envInt('KAAM_RL_ADMIN_REVIEW_TASK_WINDOW_MS', 60_000) },
 });
 
 async function enforceRateLimit(uid, action) {
@@ -185,10 +193,15 @@ exports.acceptOffer = onCall(async (request) => {
     const existingTaskSnaps = freshTaskSnaps.filter((s) => s.exists);
     if (existingTaskSnaps.length === 0) throw new HttpsError('not-found', 'Task not found.');
 
-    const freshClientTask = existingTaskSnaps.find((d) => (d.data() || {}).kind === 'client') || existingTaskSnaps[0];
+    // Require canonical client task as authoritative source (never trust mirror-only/stale state).
+    const freshClientTask = existingTaskSnaps.find((d) => String((d.data() || {}).kind || '') === 'client');
+    if (!freshClientTask) throw new HttpsError('failed-precondition', 'Task is not available for acceptance.');
     const freshTaskData = freshClientTask.data() || {};
     if (String(freshTaskData.ownerId || '') !== uid) throw new HttpsError('permission-denied', 'You do not own this task.');
     if (String(freshTaskData.status || 'Open') !== 'Open') throw new HttpsError('failed-precondition', 'Task is not open for acceptance.');
+    if (String(freshTaskData.acceptedOfferId || '') || String(freshTaskData.acceptedWorkerId || '') || String(freshTaskData.assignedWorkerId || '')) {
+      throw new HttpsError('failed-precondition', 'Task is not open for acceptance.');
+    }
 
     const resolvedTaskId = freshTaskId || String(freshTaskData.taskId || freshClientTask.id);
     const jobId = `job_${resolvedTaskId}`;
@@ -199,6 +212,41 @@ exports.acceptOffer = onCall(async (request) => {
     const existingJob = await tx.get(jobRef);
     if (existingJob.exists) throw new HttpsError('already-exists', 'A job has already been created for this task.');
 
+    // Verify worker eligibility server-side (fail closed). Never trust client-supplied worker identity.
+    const workerRef = db.collection('users').doc(freshWorkerId);
+    const workerSnap = await tx.get(workerRef);
+    if (!workerSnap.exists) throw new HttpsError('failed-precondition', 'Worker profile not found.');
+    const workerData = workerSnap.data() || {};
+    const workerRole = String(workerData.role || '').trim().toLowerCase();
+    if (workerRole !== 'worker') throw new HttpsError('failed-precondition', 'Offer worker is not eligible.');
+    const accountStatus = String(workerData.accountStatus || 'active').trim().toLowerCase();
+    if (['suspended', 'deleted', 'blocked', 'inactive', 'disabled'].includes(accountStatus)) {
+      throw new HttpsError('failed-precondition', 'Worker account is not active.');
+    }
+    const approvalStatus = String(workerData.workerApprovalStatus || workerData.verificationStatus || '').trim().toLowerCase();
+    const reconcileRequired = workerData.workerApprovalReconcileRequired === true;
+    const workerApprovedFlag = workerData.workerApproved === true;
+    const canAcceptTasks = workerData.canAcceptTasks;
+    const isApprovedStatus = approvalStatus === 'approved' || approvalStatus === 'verified';
+    if (reconcileRequired) {
+      throw new HttpsError('failed-precondition', 'Worker is not approved to accept tasks.');
+    }
+    if (canAcceptTasks === false) {
+      throw new HttpsError('failed-precondition', 'Worker is not approved to accept tasks.');
+    }
+    // Require trusted approved status; fail closed for pending/unverified/rejected/missing.
+    if (!isApprovedStatus) {
+      throw new HttpsError('failed-precondition', 'Worker is not approved to accept tasks.');
+    }
+    // If explicit approval flag exists, it must not contradict approved status.
+    if (workerData.workerApproved === false) {
+      throw new HttpsError('failed-precondition', 'Worker is not approved to accept tasks.');
+    }
+    // Keep compatibility with existing trusted records that carry status+canAcceptTasks true.
+    if (canAcceptTasks !== true && workerApprovedFlag !== true && !isApprovedStatus) {
+      throw new HttpsError('failed-precondition', 'Worker is not approved to accept tasks.');
+    }
+
     // Transactional competing-offer discovery: avoids TOCTOU where a new offer is
     // created after a pre-transaction query but before the transaction writes.
     const competingQuery = resolvedTaskId
@@ -208,6 +256,7 @@ exports.acceptOffer = onCall(async (request) => {
     const competingSnaps = competingSnap.docs.filter((d) => d.ref.path !== offerRef.path);
 
     // ---- WRITES (after all reads) ----
+    maybeThrowTestFailPoint('after_accept_offer_reads_before_writes');
     const now = Date.now();
 
     tx.update(offerRef, { status: 'Accepted', acceptedAt: now, updatedAt: now });
@@ -420,6 +469,13 @@ function assertApprovedWorkerForOffer(roleInfo, authToken, userData) {
   }
   if (!roleInfo.exists) {
     throw new HttpsError('failed-precondition', 'User profile not found.');
+  }
+  const accountStatus = String((userData && userData.accountStatus) || 'active').trim().toLowerCase();
+  if (['suspended', 'deleted', 'blocked', 'inactive', 'disabled'].includes(accountStatus)) {
+    throw new HttpsError('permission-denied', 'Worker account is not active.');
+  }
+  if (userData && userData.canAcceptTasks === false) {
+    throw new HttpsError('permission-denied', 'Worker account is not approved by admin.');
   }
   const claimApproved = authToken && authToken.workerApproved === true;
   const trustedDocStatus = String((userData && userData.workerApprovalStatus) || '').trim().toLowerCase();
@@ -953,17 +1009,117 @@ exports.cancelTask = onCall(async (request) => {
     if (status === 'Completed' || status === 'Cancelled') {
       throw new HttpsError('failed-precondition', 'Task cannot be cancelled in its current state.');
     }
-    if (status === 'In Progress' || status === 'Assigned') {
-      throw new HttpsError('failed-precondition', 'Assigned/in-progress tasks require a supported resolution flow.');
+    if (status === 'In Progress' || status === 'Assigned' || status === 'CompletionRequested' || status === 'Pending Confirmation') {
+      throw new HttpsError('failed-precondition', 'Assigned/in-progress/completion-requested tasks require a supported resolution flow.');
+    }
+    // Only owner-cancellable pre-assignment states.
+    if (!['Open', 'Pending Admin Approval', 'Rejected'].includes(status)) {
+      throw new HttpsError('failed-precondition', `Task cannot be cancelled from status: ${status}.`);
     }
     // All reads before writes (transaction requirement).
     const offersQ = await tx.get(db.collection('offers').where('taskId', '==', taskId).where('status', '==', 'Pending'));
+    const openMirrorRef = db.collection('tasks').doc(`${taskId}_open`);
+    const openMirrorSnap = await tx.get(openMirrorRef);
     tx.update(taskRef, { status: 'Cancelled', cancelledAt: now, updatedAt: now });
+    if (openMirrorSnap.exists) {
+      tx.update(openMirrorRef, { status: 'Cancelled', updatedAt: now, cancelledAt: now });
+    }
     for (const doc of offersQ.docs) {
       tx.update(doc.ref, { status: 'Rejected', updatedAt: now, rejectionReason: 'task_cancelled' });
     }
   });
   return { ok: true, taskId, status: 'Cancelled' };
+});
+
+exports.editTask = onCall(async (request) => {
+  const uid = requireAuth(request);
+  await enforceRateLimit(uid, 'editTask');
+  const data = request.data || {};
+  const taskId = asTrimmedString(data.taskId, 128);
+  if (!taskId) throw new HttpsError('invalid-argument', 'taskId is required.');
+
+  const title = asTrimmedString(data.title, 120);
+  const description = asTrimmedString(data.description, 2000);
+  const category = asTrimmedString(data.category, 80);
+  const budget = asTrimmedString(data.budget, 40);
+  const location = asTrimmedString(data.location, 120);
+  const deadline = asTrimmedString(data.deadline, 60);
+  const workType = asTrimmedString(data.workType, 60);
+  if (!title) throw new HttpsError('invalid-argument', 'title is required.');
+  if (!description) throw new HttpsError('invalid-argument', 'description is required.');
+
+  const taskRef = db.collection('tasks').doc(taskId);
+  const openMirrorRef = db.collection('tasks').doc(`${taskId}_open`);
+  const now = Date.now();
+
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(taskRef);
+    if (!snap.exists) throw new HttpsError('not-found', 'Task not found.');
+    const task = snap.data() || {};
+    if (String(task.ownerId || '') !== uid) throw new HttpsError('permission-denied', 'You do not own this task.');
+    const status = String(task.status || '').trim();
+    if (['Assigned', 'In Progress', 'CompletionRequested', 'Pending Confirmation', 'Completed', 'Cancelled'].includes(status)) {
+      throw new HttpsError('failed-precondition', `Task cannot be edited from status: ${status}.`);
+    }
+    if (!['Pending Admin Approval', 'Rejected', 'Open'].includes(status)) {
+      throw new HttpsError('failed-precondition', `Task cannot be edited from status: ${status || 'unknown'}.`);
+    }
+
+    const openMirrorSnap = await tx.get(openMirrorRef);
+    const existingData = (task.data && typeof task.data === 'object') ? task.data : {};
+    const nextData = {
+      ...existingData,
+      title,
+      description,
+      category: category || String(existingData.category || 'Other'),
+      budget: budget || String(existingData.budget || ''),
+      location: location || String(existingData.location || ''),
+      deadline: deadline || String(existingData.deadline || ''),
+      workType: workType || String(existingData.workType || ''),
+      docId: taskId,
+      taskId,
+    };
+
+    const patch = {
+      title,
+      description,
+      category: category || String(task.category || existingData.category || 'Other'),
+      budget: budget || String(task.budget || existingData.budget || ''),
+      location: location || String(task.location || existingData.location || ''),
+      deadline: deadline || String(task.deadline || existingData.deadline || ''),
+      workType: workType || String(task.workType || existingData.workType || ''),
+      data: nextData,
+      status: 'Pending Admin Approval',
+      approvalStatus: 'pending_admin_approval',
+      taskApprovalReason: null,
+      reviewedBy: null,
+      reviewedAt: null,
+      approvedAt: null,
+      rejectedAt: null,
+      updatedAt: now,
+      resubmittedAt: now,
+      previousStatusBeforeEdit: status,
+    };
+    tx.update(taskRef, patch);
+
+    // Any material edit requires admin re-review; remove stale worker-visible mirror.
+    if (openMirrorSnap.exists) {
+      tx.delete(openMirrorRef);
+    }
+
+    tx.set(db.collection('admin_logs').doc(), {
+      action: 'task_edited_resubmitted',
+      targetType: 'task',
+      targetId: taskId,
+      meta: { from: status, to: 'Pending Admin Approval' },
+      actorUid: uid,
+      actorRole: 'client',
+      createdAt: now,
+      createdAtMs: now,
+    });
+  });
+
+  return { ok: true, taskId, status: 'Pending Admin Approval' };
 });
 
 exports.createReport = onCall(async (request) => {
@@ -1047,6 +1203,15 @@ exports.updateReportStatus = onCall(async (request) => {
       createdAt: now,
       createdAtMs: now,
     });
+    const reporterId = asTrimmedString(before.reporterId, 128);
+    if (reporterId) {
+      const notifId = `report_status_${reportId}_${status}_${now}`;
+      tx.set(db.collection('notifications').doc(reporterId).collection('items').doc(notifId), {
+        type: 'report_status', title: 'Report updated', body: `Your report status is now ${status}.`,
+        data: { reportId, status }, read: false, createdAt: now, updatedAt: now,
+        recipientId: reporterId, senderId: adminUid, eventType: 'report.status', eventKey: notifId,
+      });
+    }
   });
   return { ok: true, reportId, status };
 });
@@ -1065,6 +1230,34 @@ async function adminAudit(adminUid, request, action, targetType, targetId, meta)
   });
 }
 
+exports.adminSetWorkerVerificationNote = onCall(async (request) => {
+  const adminUid = requireAuth(request);
+  await enforceRateLimit(adminUid, 'adminSetWorkerVerificationNote');
+  const token = request.auth && request.auth.token ? request.auth.token : {};
+  if (!isAdminToken(token)) throw new HttpsError('permission-denied', 'Admin access required.');
+  const data = request.data || {};
+  const targetUserId = asTrimmedString(data.targetUserId, 128);
+  const note = asTrimmedString(data.note, 1000);
+  if (!targetUserId) throw new HttpsError('invalid-argument', 'targetUserId is required.');
+  if (!note) throw new HttpsError('invalid-argument', 'note is required.');
+  const ref = db.collection('users').doc(targetUserId);
+  const snap = await ref.get();
+  if (!snap.exists) throw new HttpsError('not-found', 'Target user not found.');
+  const target = snap.data() || {};
+  const role = String(target.role || '').trim().toLowerCase();
+  if (role !== 'worker') throw new HttpsError('failed-precondition', 'Target user is not a worker applicant/account.');
+  const now = Date.now();
+  await ref.set({
+    workerApprovalNote: note,
+    verificationNote: note, // UI compatibility
+    workerApprovalNoteUpdatedAt: now,
+    workerApprovalNoteUpdatedBy: adminUid,
+    updatedAt: now,
+  }, { merge: true });
+  await adminAudit(adminUid, request, 'set_worker_verification_note', 'user', targetUserId, { note: note.slice(0, 500) });
+  return { ok: true, targetUserId };
+});
+
 exports.adminSetAccountStatus = onCall(async (request) => {
   const adminUid = requireAuth(request);
   await enforceRateLimit(adminUid, 'adminSetAccountStatus');
@@ -1082,6 +1275,110 @@ exports.adminSetAccountStatus = onCall(async (request) => {
   await ref.set({ accountStatus: status, updatedAt: Date.now(), accountStatusUpdatedAt: Date.now(), accountStatusUpdatedBy: adminUid }, { merge: true });
   await adminAudit(adminUid, request, 'set_account_status', 'user', targetUserId, { status });
   return { ok: true, targetUserId, status };
+});
+
+exports.adminReviewTask = onCall(async (request) => {
+  const adminUid = requireAuth(request);
+  await enforceRateLimit(adminUid, 'adminReviewTask');
+  const token = request.auth && request.auth.token ? request.auth.token : {};
+  if (!isAdminToken(token)) throw new HttpsError('permission-denied', 'Admin access required.');
+  const data = request.data || {};
+  const taskId = asTrimmedString(data.taskId, 128);
+  const action = asTrimmedString(data.action, 20).toLowerCase();
+  const reason = asTrimmedString(data.reason, 1000);
+  if (!taskId) throw new HttpsError('invalid-argument', 'taskId is required.');
+  if (!['approve', 'reject'].includes(action)) throw new HttpsError('invalid-argument', 'action must be approve or reject.');
+  if (action === 'reject' && !reason) throw new HttpsError('invalid-argument', 'reason is required when rejecting a task.');
+
+  const ref = db.collection('tasks').doc(taskId);
+  const now = Date.now();
+  let ownerId = '';
+  let nextStatus = '';
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new HttpsError('not-found', 'Task not found.');
+    const task = snap.data() || {};
+    ownerId = asTrimmedString(task.ownerId || task.clientId, 128);
+    const status = String(task.status || '').trim();
+    if (status !== 'Pending Admin Approval') {
+      throw new HttpsError('failed-precondition', `Task cannot be reviewed from status: ${status || 'unknown'}.`);
+    }
+    nextStatus = action === 'approve' ? 'Open' : 'Rejected';
+    const patch = {
+      status: nextStatus,
+      approvalStatus: action === 'approve' ? 'approved' : 'rejected',
+      reviewedBy: adminUid,
+      reviewedAt: now,
+      updatedAt: now,
+      taskApprovalReason: reason || null,
+    };
+    if (action === 'approve') {
+      patch.approvedAt = now;
+      patch.rejectedAt = null;
+    } else {
+      patch.rejectedAt = now;
+    }
+    tx.update(ref, patch);
+
+    // On approval, create/update worker-visible open mirror (compatible with existing browse query).
+    if (action === 'approve') {
+      const taskData = (task.data && typeof task.data === 'object') ? task.data : {};
+      const title = String(task.title || taskData.title || 'Task');
+      const openRef = db.collection('tasks').doc(`${taskId}_open`);
+      tx.set(openRef, {
+        kind: 'open',
+        taskId,
+        ownerId,
+        data: {
+          taskId,
+          title,
+          category: String(taskData.category || 'Other'),
+          due: taskData.deadline ? `Due ${taskData.deadline}` : 'Due soon',
+          price: String(taskData.budget || '0').replace(/[^0-9]/g, ''),
+          where: String(taskData.location || 'Remote'),
+          mode: String(taskData.workType || 'Remote'),
+          km: '',
+          client: String(taskData.client || 'Client'),
+          ownerId,
+          posted: 'Just now',
+          description: String(taskData.description || ''),
+        },
+        title,
+        status: 'Open',
+        approvalStatus: 'approved',
+        createdAt: Number(task.createdAt || now),
+        updatedAt: now,
+      }, { merge: true });
+    }
+
+    tx.set(db.collection('admin_logs').doc(), {
+      action: action === 'approve' ? 'task_approved' : 'task_rejected',
+      targetType: 'task',
+      targetId: taskId,
+      meta: { from: status, to: nextStatus, reason: reason.slice(0, 500) },
+      adminUid,
+      adminEmail: (request.auth && request.auth.token && request.auth.token.email) || null,
+      createdAt: now,
+      createdAtMs: now,
+    });
+    if (ownerId) {
+      const notifId = `task_review_${taskId}_${nextStatus}_${now}`;
+      tx.set(db.collection('notifications').doc(ownerId).collection('items').doc(notifId), {
+        type: 'task_review',
+        title: action === 'approve' ? 'Task approved' : 'Task rejected',
+        body: action === 'approve' ? 'Your task was approved and is now visible to workers.' : `Your task was rejected. Reason: ${reason.slice(0, 300)}`,
+        data: { taskId, status: nextStatus },
+        read: false,
+        createdAt: now,
+        updatedAt: now,
+        recipientId: ownerId,
+        senderId: adminUid,
+        eventType: 'task.review',
+        eventKey: notifId,
+      });
+    }
+  });
+  return { ok: true, taskId, status: nextStatus };
 });
 
 exports.adminDeleteContent = onCall(async (request) => {
@@ -1173,6 +1470,15 @@ exports.updateDisputeStatus = onCall(async (request) => {
     tx.update(ref, { status, resolution: resolution.slice(0, 2000), updatedAt: now, reviewedBy: adminUid, reviewedAt: now, statusHistory: history });
     const logRef = db.collection('admin_logs').doc();
     tx.set(logRef, { action: 'update_dispute_status', targetType: 'dispute', targetId: disputeId, meta: { from: beforeStatus, to: status, resolution: resolution.slice(0, 500) }, adminUid, adminEmail: (request.auth.token && request.auth.token.email) || null, createdAt: now, createdAtMs: now });
+    const reporterId = asTrimmedString(before.reporterId, 128);
+    if (reporterId) {
+      const notifId = `dispute_status_${disputeId}_${status}_${now}`;
+      tx.set(db.collection('notifications').doc(reporterId).collection('items').doc(notifId), {
+        type: 'dispute_status', title: 'Dispute updated', body: `Your dispute status is now ${status}.`,
+        data: { disputeId, status, taskId: asTrimmedString(before.taskId, 128) }, read: false, createdAt: now, updatedAt: now,
+        recipientId: reporterId, senderId: adminUid, eventType: 'dispute.status', eventKey: notifId,
+      });
+    }
   });
   return { ok: true, disputeId, status };
 });

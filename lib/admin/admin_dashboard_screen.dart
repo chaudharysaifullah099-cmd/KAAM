@@ -84,14 +84,23 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   }
 }
 
-class _OverviewTab extends StatelessWidget {
+class _OverviewTab extends StatefulWidget {
   const _OverviewTab();
+  @override
+  State<_OverviewTab> createState() => _OverviewTabState();
+}
+
+class _OverviewTabState extends State<_OverviewTab> {
+  late Future<Map<String, int>> _future;
+  @override
+  void initState() { super.initState(); _future = AdminService.instance.getStats(); }
+  void _refresh() => setState(() { _future = AdminService.instance.getStats(); });
 
   @override
   Widget build(BuildContext context) {
     KaamThemeScope.watch(context);
     return FutureBuilder<Map<String, int>>(
-      future: AdminService.instance.getStats(),
+      future: _future,
       builder: (context, snap) {
         if (snap.connectionState == ConnectionState.waiting) {
           return const Center(child: CircularProgressIndicator());
@@ -99,7 +108,11 @@ class _OverviewTab extends StatelessWidget {
         if (snap.hasError) {
           return Center(child: Padding(
             padding: const EdgeInsets.all(24),
-            child: Text('Could not load admin stats.\n${snap.error}', textAlign: TextAlign.center, style: TextStyle(color: kGrey)),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Text('Could not load admin stats.\n${snap.error}', textAlign: TextAlign.center, style: TextStyle(color: kGrey)),
+              const SizedBox(height: 10),
+              OutlinedButton(onPressed: _refresh, child: const Text('Retry')),
+            ]),
           ));
         }
         final s = snap.data ?? {};
@@ -115,57 +128,180 @@ class _OverviewTab extends StatelessWidget {
             ])),
           ]),
         );
-        return ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            Text('Platform overview', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: kDark)),
-            const SizedBox(height: 4),
-            Text('Live Firestore data. Admin access is enforced by Firebase custom claim + Firestore rules.', style: TextStyle(fontSize: 12, color: kGrey)),
-            const SizedBox(height: 16),
-            stat('Total users', s['users'] ?? 0, Icons.groups_outlined),
-            const SizedBox(height: 10),
-            stat('Clients', s['clients'] ?? 0, Icons.person_outline),
-            const SizedBox(height: 10),
-            stat('Workers', s['workers'] ?? 0, Icons.handyman_outlined),
-            const SizedBox(height: 10),
-            stat('Verified users', s['verifiedUsers'] ?? 0, Icons.verified_outlined),
-            const SizedBox(height: 10),
-            stat('Suspended users', s['suspendedUsers'] ?? 0, Icons.block_outlined),
-            const SizedBox(height: 10),
-            stat('Tasks', s['tasks'] ?? 0, Icons.assignment_outlined),
-            const SizedBox(height: 10),
-            stat('Jobs', s['jobs'] ?? 0, Icons.work_outline),
-            const SizedBox(height: 10),
-            stat('Offers', s['offers'] ?? 0, Icons.local_offer_outlined),
-            const SizedBox(height: 10),
-            stat('Reviews', s['reviews'] ?? 0, Icons.star_outline),
-            const SizedBox(height: 10),
-            stat('Notification items', s['notifications'] ?? 0, Icons.notifications_outlined),
-            const SizedBox(height: 16),
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(color: kLightGreen, borderRadius: BorderRadius.circular(12), border: Border.all(color: kBorder)),
-              child: Text(
-                'Single-admin note: only the Firebase Auth UID with custom claim admin=true is treated as admin. '
-                'Provision via backend/provision_admin.js (Admin SDK). Do not grant admin from the client app.',
-                style: TextStyle(fontSize: 12, color: kDark, height: 1.4),
+        return RefreshIndicator(
+          onRefresh: () async { _refresh(); await _future; },
+          child: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              Row(children: [
+                Expanded(child: Text('Platform overview', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: kDark))),
+                IconButton(onPressed: _refresh, icon: const Icon(Icons.refresh), tooltip: 'Refresh'),
+              ]),
+              Text('Live Firestore data. Admin access is enforced by Firebase custom claim + Firestore rules.', style: TextStyle(fontSize: 12, color: kGrey)),
+              const SizedBox(height: 16),
+              stat('Total users', s['users'] ?? 0, Icons.groups_outlined),
+              const SizedBox(height: 10),
+              stat('Clients', s['clients'] ?? 0, Icons.person_outline),
+              const SizedBox(height: 10),
+              stat('Workers', s['workers'] ?? 0, Icons.handyman_outlined),
+              const SizedBox(height: 10),
+              stat('Pending verifications', s['pendingVerifications'] ?? 0, Icons.hourglass_top_outlined),
+              const SizedBox(height: 10),
+              stat('Verified users', s['verifiedUsers'] ?? 0, Icons.verified_outlined),
+              const SizedBox(height: 10),
+              stat('Suspended users', s['suspendedUsers'] ?? 0, Icons.block_outlined),
+              const SizedBox(height: 10),
+              stat('Tasks', s['tasks'] ?? 0, Icons.assignment_outlined),
+              const SizedBox(height: 10),
+              stat('Jobs', s['jobs'] ?? 0, Icons.work_outline),
+              const SizedBox(height: 10),
+              stat('Offers', s['offers'] ?? 0, Icons.local_offer_outlined),
+              const SizedBox(height: 10),
+              stat('Reviews', s['reviews'] ?? 0, Icons.star_outline),
+              const SizedBox(height: 10),
+              stat('Reports (open)', s['openReports'] ?? 0, Icons.flag_outlined),
+              const SizedBox(height: 10),
+              stat('Disputes (open)', s['openDisputes'] ?? 0, Icons.gavel_outlined),
+              const SizedBox(height: 10),
+              stat('Notification items', s['notifications'] ?? 0, Icons.notifications_outlined),
+              const SizedBox(height: 16),
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(color: kLightGreen, borderRadius: BorderRadius.circular(12), border: Border.all(color: kBorder)),
+                child: Text(
+                  'Single-admin note: only the Firebase Auth UID with custom claim admin=true is treated as admin. '
+                  'Provision via backend/provision_admin.js (Admin SDK). Do not grant admin from the client app.',
+                  style: TextStyle(fontSize: 12, color: kDark, height: 1.4),
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         );
       },
     );
   }
 }
 
-class _UsersTab extends StatelessWidget {
+class _UsersTab extends StatefulWidget {
   const _UsersTab();
+  @override
+  State<_UsersTab> createState() => _UsersTabState();
+}
+
+class _UsersTabState extends State<_UsersTab> {
+  String _q = '';
+  String _role = 'all';
+  String _account = 'all';
+  int _limit = 100;
+
+
+  Future<void> _setVerification(BuildContext context, String userId, String status, {String? reason}) async {
+    try {
+      await AdminService.instance.setVerificationStatus(userId: userId, status: status, reason: reason);
+      if (context.mounted) showAppToast(context, 'Verification updated to $status.');
+    } catch (e) {
+      if (context.mounted) showAppToast(context, 'Action failed: $e');
+    }
+  }
+
+  Future<void> _setAccountStatus(BuildContext context, String userId, String status) async {
+    try {
+      await AdminService.instance.setAccountStatus(userId: userId, status: status);
+      if (context.mounted) showAppToast(context, 'Account status updated to $status.');
+    } catch (e) {
+      if (context.mounted) showAppToast(context, 'Action failed: $e');
+    }
+  }
+
+  void _showUserDetails(BuildContext context, String userId, Map<String, dynamic> data) {
+    final name = (data['name'] ?? 'Unknown').toString();
+    final email = (data['email'] ?? '').toString();
+    final role = (data['role'] ?? 'unknown').toString();
+    final accountStatus = (data['accountStatus'] ?? 'active').toString();
+    final verification = (data['verificationStatus'] ?? data['workerApprovalStatus'] ?? 'unverified').toString();
+    final reconcileRequired = data['workerApprovalReconcileRequired'] == true;
+    final reconcileReason = (data['workerApprovalReconcileReason'] ?? '').toString();
+    final approvalNote = (data['workerApprovalNote'] ?? data['verificationNote'] ?? '').toString();
+    final city = (data['city'] ?? '').toString();
+    final updatedAt = data['workerApprovalUpdatedAtMs'] ?? data['verificationUpdatedAtMs'] ?? data['workerApprovalUpdatedAt'] ?? data['workerApprovalReviewedAt'];
+    final updatedText = updatedAt is int ? DateTime.fromMillisecondsSinceEpoch(updatedAt).toLocal().toString() : (updatedAt is num ? DateTime.fromMillisecondsSinceEpoch(updatedAt.toInt()).toLocal().toString() : '');
+    final reviewedBy = (data['workerApprovalReviewedBy'] ?? '').toString();
+    final noteBy = (data['workerApprovalNoteUpdatedBy'] ?? '').toString();
+    final noteAt = data['workerApprovalNoteUpdatedAt'];
+    final noteAtText = noteAt is num ? DateTime.fromMillisecondsSinceEpoch(noteAt.toInt()).toLocal().toString() : '';
+    final accountUpdatedBy = (data['accountStatusUpdatedBy'] ?? '').toString();
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(name),
+        content: SizedBox(width: 560, child: SingleChildScrollView(child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+          Text('UID: $userId', style: TextStyle(fontSize: 12, color: kGrey)),
+          Text('Email: $email'),
+          Text('Role: $role'),
+          Text('City: ${city.isEmpty ? '-' : city}'),
+          Text('Account: $accountStatus'),
+          Text('Verification: $verification'),
+          if (approvalNote.isNotEmpty) Text('Verification note: $approvalNote'),
+          if (updatedText.isNotEmpty) Text('Status updated: $updatedText'),
+          if (reviewedBy.isNotEmpty) Text('Reviewed by (UID): $reviewedBy'),
+          if (noteBy.isNotEmpty || noteAtText.isNotEmpty) Text('Note updated: ${noteAtText.isEmpty ? '-' : noteAtText}${noteBy.isNotEmpty ? ' by $noteBy' : ''}'),
+          Text('Reconcile required: ${reconcileRequired ? 'YES' : 'no'}', style: TextStyle(color: reconcileRequired ? const Color(0xFFD64545) : kDark, fontWeight: reconcileRequired ? FontWeight.w700 : FontWeight.w400)),
+          if (reconcileReason.isNotEmpty) Text('Reconcile reason: $reconcileReason'),
+          if (accountUpdatedBy.isNotEmpty) Text('Account status updated by: $accountUpdatedBy'),
+          const SizedBox(height: 8),
+          Text('Trusted approval/reconciliation is enforced server-side. Use Reconcile if state is inconsistent.', style: TextStyle(fontSize: 12, color: kGrey)),
+          const SizedBox(height: 12),
+          Text('Verification/status history (admin audit logs)', style: TextStyle(fontWeight: FontWeight.w700, color: kDark)),
+          const SizedBox(height: 6),
+          FutureBuilder<List<QueryDocumentSnapshot<Map<String, dynamic>>>>(
+            future: AdminService.instance.getUserAuditLogs(userId, limit: 15),
+            builder: (context, snap) {
+              if (snap.hasError) return Text('History unavailable: ${snap.error}', style: TextStyle(fontSize: 12, color: kGrey));
+              if (!snap.hasData) return const Padding(padding: EdgeInsets.all(8), child: SizedBox(height: 18, width: 18, child: CircularProgressIndicator(strokeWidth: 2)));
+              final docs = snap.data!;
+              if (docs.isEmpty) return Text('No admin audit entries found for this user.', style: TextStyle(fontSize: 12, color: kGrey));
+              return Column(children: docs.map((d) {
+                final m = d.data();
+                final action = (m['action'] ?? '').toString();
+                final by = (m['adminEmail'] ?? m['adminUid'] ?? '').toString();
+                final reason = (m['reason'] ?? '').toString();
+                final when = (m['createdAtMs'] is int) ? DateTime.fromMillisecondsSinceEpoch(m['createdAtMs'] as int).toLocal().toString() : '';
+                return Container(
+                  width: double.infinity,
+                  margin: const EdgeInsets.only(bottom: 6),
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(color: kCard, borderRadius: BorderRadius.circular(8), border: Border.all(color: kBorder)),
+                  child: Text('$action${reason.isNotEmpty ? ' — $reason' : ''}\nBy: $by\n$when', style: TextStyle(fontSize: 11, color: kDark, height: 1.35)),
+                );
+              }).toList());
+            },
+          ),
+        ]))),
+        actions: [
+          if (role == 'worker') TextButton(onPressed: () async {
+            final note = await _promptForNote(context, title: 'Edit verification note', hint: 'Enter verification note (saved server-side, audited)', initial: approvalNote);
+            if (note == null) return;
+            if (note.isEmpty) { if (context.mounted) showAppToast(context, 'Note cannot be empty.'); return; }
+            try { await AdminService.instance.setWorkerVerificationNote(userId: userId, note: note); if (ctx.mounted) Navigator.pop(ctx); if (context.mounted) showAppToast(context, 'Verification note saved.'); }
+            catch (e) { if (context.mounted) showAppToast(context, 'Save note failed: $e'); }
+          }, child: const Text('Edit note')),
+          if (role == 'worker') TextButton(onPressed: () async {
+            final ok = await _confirmAdminAction(context, title: 'Reconcile worker approval?', message: 'This will re-check and reconcile Auth claim vs Firestore state for $name. Use only when reconcile is required or state is inconsistent.');
+            if (!ok) return;
+            try { await AdminService.instance.reconcileWorkerApproval(userId: userId); if (ctx.mounted) Navigator.pop(ctx); if (context.mounted) showAppToast(context, 'Reconciliation requested.'); }
+            catch (e) { if (context.mounted) showAppToast(context, 'Reconcile failed: $e'); }
+          }, child: const Text('Reconcile')),
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
+        ],
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     KaamThemeScope.watch(context);
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: AdminService.instance.usersStream(),
+      stream: AdminService.instance.usersStream(limit: _limit),
       builder: (context, snap) {
         if (snap.hasError) return _err(snap.error);
         if (!snap.hasData) return const Center(child: CircularProgressIndicator());
@@ -175,138 +311,274 @@ class _UsersTab extends StatelessWidget {
             final br = (b.data()['role'] ?? '').toString();
             return ar.compareTo(br);
           });
-        if (docs.isEmpty) return _empty('No users found.');
-        return ListView.separated(
-          padding: const EdgeInsets.all(16),
-          itemCount: docs.length,
-          separatorBuilder: (_, _) => const SizedBox(height: 10),
-          itemBuilder: (context, i) {
-            final d = docs[i];
-            final data = d.data();
-            final name = (data['name'] ?? 'Unknown').toString();
-            final email = (data['email'] ?? '').toString();
-            final role = (data['role'] ?? 'unknown').toString();
-            final verification = (data['verificationStatus'] ?? 'unverified').toString();
-            final accountStatus = (data['accountStatus'] ?? 'active').toString();
-            final city = (data['city'] ?? '').toString();
-            return Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(color: kCard, borderRadius: BorderRadius.circular(12), border: Border.all(color: kBorder)),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Row(children: [
-                  Expanded(child: Text(name, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: kDark))),
-                  _pill(role.toUpperCase(), role == 'worker' ? kGreen : kNavy),
-                ]),
-                const SizedBox(height: 4),
-                Text(email, style: TextStyle(fontSize: 12, color: kGrey)),
-                if (city.isNotEmpty) Text(city, style: TextStyle(fontSize: 12, color: kGrey)),
-                const SizedBox(height: 8),
-                Wrap(spacing: 8, runSpacing: 8, children: [
-                  _pill('Account: $accountStatus', accountStatus == 'suspended' ? const Color(0xFFD64545) : kGreen),
-                  _pill('Verification: $verification', verification == 'verified' ? kGreen : (verification == 'rejected' ? const Color(0xFFD64545) : kGrey)),
-                ]),
-                const SizedBox(height: 10),
-                Wrap(spacing: 8, runSpacing: 8, children: [
-                  OutlinedButton(onPressed: () => _setVerification(context, d.id, 'verified'), child: const Text('Verify')),
-                  OutlinedButton(onPressed: () => _setVerification(context, d.id, 'rejected'), child: const Text('Reject')),
-                  OutlinedButton(onPressed: () => _setVerification(context, d.id, 'unverified'), child: const Text('Reset')),
-                  OutlinedButton(
-                    onPressed: () => _setAccountStatus(context, d.id, accountStatus == 'suspended' ? 'active' : 'suspended'),
-                    child: Text(accountStatus == 'suspended' ? 'Reactivate' : 'Suspend'),
-                  ),
-                ]),
-                const SizedBox(height: 4),
-                Text('UID: ${d.id}', style: TextStyle(fontSize: 10, color: kGrey)),
+        final q = _q.trim().toLowerCase();
+        final filtered = docs.where((d) {
+          final data = d.data();
+          final name = (data['name'] ?? '').toString().toLowerCase();
+          final email = (data['email'] ?? '').toString().toLowerCase();
+          final role = (data['role'] ?? 'unknown').toString().toLowerCase();
+          final account = (data['accountStatus'] ?? 'active').toString().toLowerCase();
+          final matchesQ = q.isEmpty || name.contains(q) || email.contains(q) || d.id.toLowerCase().contains(q);
+          final matchesRole = _role == 'all' || role == _role;
+          final matchesAccount = _account == 'all' || account == _account;
+          return matchesQ && matchesRole && matchesAccount;
+        }).toList();
+        return Column(children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+            child: Column(children: [
+              TextField(
+                decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Search name, email, UID'),
+                onChanged: (v) => setState(() => _q = v),
+              ),
+              const SizedBox(height: 8),
+              Row(children: [
+                Expanded(child: DropdownButtonFormField<String>(
+                  initialValue: _role,
+                  decoration: const InputDecoration(labelText: 'Role'),
+                  items: const [DropdownMenuItem(value: 'all', child: Text('All roles')), DropdownMenuItem(value: 'client', child: Text('Client')), DropdownMenuItem(value: 'worker', child: Text('Worker'))],
+                  onChanged: (v) => setState(() => _role = v ?? 'all'),
+                )),
+                const SizedBox(width: 8),
+                Expanded(child: DropdownButtonFormField<String>(
+                  initialValue: _account,
+                  decoration: const InputDecoration(labelText: 'Account'),
+                  items: const [DropdownMenuItem(value: 'all', child: Text('All statuses')), DropdownMenuItem(value: 'active', child: Text('Active')), DropdownMenuItem(value: 'suspended', child: Text('Suspended'))],
+                  onChanged: (v) => setState(() => _account = v ?? 'all'),
+                )),
               ]),
-            );
-          },
-        );
+            ]),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+            child: Row(children: [
+              Text('${filtered.length} user(s) shown (limit $_limit)', style: TextStyle(fontSize: 12, color: kGrey)),
+              const Spacer(),
+              TextButton(onPressed: () => setState(() => _limit += 100), child: const Text('Load more')),
+              TextButton(onPressed: () => setState(() { _q=''; _role='all'; _account='all'; _limit=100; }), child: const Text('Reset')),
+            ]),
+          ),
+          const SizedBox(height: 8),
+          Expanded(child: filtered.isEmpty ? _empty('No users match the current filters.') : ListView.separated(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            itemCount: filtered.length,
+            separatorBuilder: (_, _) => const SizedBox(height: 10),
+            itemBuilder: (context, i) {
+              final d = filtered[i];
+              final data = d.data();
+              final name = (data['name'] ?? 'Unknown').toString();
+              final email = (data['email'] ?? '').toString();
+              final role = (data['role'] ?? 'unknown').toString();
+              final verification = (data['verificationStatus'] ?? 'unverified').toString();
+              final accountStatus = (data['accountStatus'] ?? 'active').toString();
+              final city = (data['city'] ?? '').toString();
+              return Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(color: kCard, borderRadius: BorderRadius.circular(12), border: Border.all(color: kBorder)),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Row(children: [
+                    Expanded(child: Text(name, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: kDark))),
+                    _pill(role.toUpperCase(), role == 'worker' ? kGreen : kNavy),
+                  ]),
+                  const SizedBox(height: 4),
+                  Text(email, style: TextStyle(fontSize: 12, color: kGrey)),
+                  if (city.isNotEmpty) Text(city, style: TextStyle(fontSize: 12, color: kGrey)),
+                  const SizedBox(height: 8),
+                  Wrap(spacing: 8, runSpacing: 8, children: [
+                    _pill('Account: $accountStatus', accountStatus == 'suspended' ? const Color(0xFFD64545) : kGreen),
+                    _pill('Verification: $verification', verification == 'verified' ? kGreen : (verification == 'rejected' ? const Color(0xFFD64545) : kGrey)),
+                  ]),
+                  const SizedBox(height: 10),
+                  Wrap(spacing: 8, runSpacing: 8, children: [
+                    OutlinedButton(onPressed: () async { final note = await _promptForNote(context, title: 'Approve worker', hint: 'Optional note/reason (saved in audit/status)'); if (note == null || !context.mounted) return; final ok = await _confirmAdminAction(context, title: 'Approve worker?', message: 'Approve verification for $name?'); if (!ok || !context.mounted) return; await _setVerification(context, d.id, 'verified', reason: note); }, child: const Text('Verify')),
+                    OutlinedButton(onPressed: () async { final note = await _promptForNote(context, title: 'Reject worker', hint: 'Optional note/reason (saved in audit/status)'); if (note == null || !context.mounted) return; final ok = await _confirmAdminAction(context, title: 'Reject worker?', message: 'Reject verification for $name?'); if (!ok || !context.mounted) return; await _setVerification(context, d.id, 'rejected', reason: note); }, child: const Text('Reject')),
+                    OutlinedButton(onPressed: () async { final note = await _promptForNote(context, title: 'Reset verification', hint: 'Optional note/reason (saved in audit/status)'); if (note == null || !context.mounted) return; final ok = await _confirmAdminAction(context, title: 'Reset verification?', message: 'Reset verification state for $name?'); if (!ok || !context.mounted) return; await _setVerification(context, d.id, 'unverified', reason: note); }, child: const Text('Reset')),
+                    OutlinedButton(onPressed: () => _showUserDetails(context, d.id, data), child: const Text('Details')),
+                    OutlinedButton(
+                      onPressed: () async {
+                        final next = accountStatus == 'suspended' ? 'active' : 'suspended';
+                        final ok = await _confirmAdminAction(context, title: '${next == 'suspended' ? 'Suspend' : 'Reactivate'} account?', message: 'This will set account status to "$next" for $name.');
+                        if (!ok) return;
+                        if (context.mounted) await _setAccountStatus(context, d.id, next);
+                      },
+                      child: Text(accountStatus == 'suspended' ? 'Reactivate' : 'Suspend'),
+                    ),
+                  ]),
+                  const SizedBox(height: 4),
+                  Text('UID: ${d.id}', style: TextStyle(fontSize: 10, color: kGrey)),
+                ]),
+              );
+            },
+          )),
+        ]);
       },
     );
   }
-
-  static Future<void> _setVerification(BuildContext context, String userId, String status) async {
-    try {
-      await AdminService.instance.setVerificationStatus(userId: userId, status: status);
-      if (context.mounted) showAppToast(context, 'Verification updated to $status.');
-    } catch (e) {
-      if (context.mounted) showAppToast(context, 'Action failed: $e');
-    }
-  }
-
-  static Future<void> _setAccountStatus(BuildContext context, String userId, String status) async {
-    try {
-      await AdminService.instance.setAccountStatus(userId: userId, status: status);
-      if (context.mounted) showAppToast(context, 'Account status updated to $status.');
-    } catch (e) {
-      if (context.mounted) showAppToast(context, 'Action failed: $e');
-    }
-  }
 }
 
-class _TasksTab extends StatelessWidget {
+
+class _TasksTab extends StatefulWidget {
   const _TasksTab();
+  @override
+  State<_TasksTab> createState() => _TasksTabState();
+}
+
+class _TasksTabState extends State<_TasksTab> {
+  String _q = '';
+  String _status = 'all';
+  int _limit = 50;
+
   @override
   Widget build(BuildContext context) {
     KaamThemeScope.watch(context);
-    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: AdminService.instance.tasksStream(),
-      builder: (context, snap) {
-        if (snap.hasError) return _err(snap.error);
-        if (!snap.hasData) return const Center(child: CircularProgressIndicator());
-        final docs = snap.data!.docs;
-        if (docs.isEmpty) return _empty('No tasks found.');
-        return ListView.separated(
-          padding: const EdgeInsets.all(16),
-          itemCount: docs.length,
-          separatorBuilder: (_, _) => const SizedBox(height: 10),
-          itemBuilder: (context, i) {
-            final d = docs[i];
-            final data = d.data();
-            final m = (data['data'] is Map) ? Map<String, dynamic>.from(data['data']) : data;
-            final title = (m['title'] ?? 'Untitled task').toString();
-            final status = (m['status'] ?? data['kind'] ?? '').toString();
-            final owner = (data['ownerId'] ?? '').toString();
-            final budget = (m['budget'] ?? '').toString();
-            return _adminCard(
-              title: title,
-              subtitle: 'Status: $status${budget.isNotEmpty ? ' • Budget: $budget' : ''}\nOwner: $owner',
-              trailing: TextButton(
-                onPressed: () async {
-                  try {
-                    await AdminService.instance.deleteTask(d.id);
-                    if (context.mounted) showAppToast(context, 'Task deleted.');
-                  } catch (e) {
-                    if (context.mounted) showAppToast(context, 'Delete failed: $e');
-                  }
-                },
-                child: const Text('Delete'),
-              ),
-            );
-          },
-        );
-      },
-    );
+    return Column(children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+        child: Column(children: [
+          TextField(
+            decoration: InputDecoration(prefixIcon: const Icon(Icons.search), hintText: 'Search tasks by title/owner/id', border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)), isDense: true),
+            onChanged: (v) => setState(() => _q = v.trim().toLowerCase()),
+          ),
+          const SizedBox(height: 8),
+          Row(children: [
+            Expanded(child: DropdownButtonFormField<String>(
+              initialValue: _status,
+              decoration: InputDecoration(labelText: 'Status', border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)), isDense: true),
+              items: const [
+                DropdownMenuItem(value: 'all', child: Text('All')),
+                DropdownMenuItem(value: 'pending admin approval', child: Text('Pending approval')),
+                DropdownMenuItem(value: 'open', child: Text('Open')),
+                DropdownMenuItem(value: 'accepted', child: Text('Accepted')),
+                DropdownMenuItem(value: 'in_progress', child: Text('In progress')),
+                DropdownMenuItem(value: 'pending_confirmation', child: Text('Pending confirmation')),
+                DropdownMenuItem(value: 'completed', child: Text('Completed')),
+                DropdownMenuItem(value: 'cancelled', child: Text('Cancelled')),
+                DropdownMenuItem(value: 'disputed', child: Text('Disputed')),
+              ],
+              onChanged: (v) => setState(() => _status = v ?? 'all'),
+            )),
+            const SizedBox(width: 8),
+            TextButton(onPressed: () => setState(() { _q = ''; _status = 'all'; _limit = 50; }), child: const Text('Reset')),
+          ]),
+        ]),
+      ),
+      Expanded(child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+        stream: AdminService.instance.tasksStream(limit: _limit),
+        builder: (context, snap) {
+          if (snap.hasError) return _err(snap.error);
+          if (!snap.hasData) return const Center(child: CircularProgressIndicator());
+          var docs = snap.data!.docs;
+          if (_status != 'all') {
+            docs = docs.where((d) {
+              final data = d.data();
+              final m = (data['data'] is Map) ? Map<String, dynamic>.from(data['data']) : data;
+              final s = (m['status'] ?? data['kind'] ?? '').toString().toLowerCase();
+              return s == _status;
+            }).toList();
+          }
+          if (_q.isNotEmpty) {
+            docs = docs.where((d) {
+              final data = d.data();
+              final m = (data['data'] is Map) ? Map<String, dynamic>.from(data['data']) : data;
+              final hay = '${m['title'] ?? ''} ${data['ownerId'] ?? ''} ${d.id} ${m['status'] ?? ''}'.toLowerCase();
+              return hay.contains(_q);
+            }).toList();
+          }
+          if (docs.isEmpty) return _empty('No tasks match the current filters.');
+          return ListView.separated(
+            padding: const EdgeInsets.all(16),
+            itemCount: docs.length + 1,
+            separatorBuilder: (_, _) => const SizedBox(height: 10),
+            itemBuilder: (context, i) {
+              if (i == docs.length) {
+                return Center(child: OutlinedButton(onPressed: () => setState(() => _limit += 50), child: Text('Load more (showing ${docs.length}, limit $_limit)')));
+              }
+              final d = docs[i];
+              final data = d.data();
+              final m = (data['data'] is Map) ? Map<String, dynamic>.from(data['data']) : data;
+              final title = (m['title'] ?? 'Untitled task').toString();
+              final status = (m['status'] ?? data['kind'] ?? '').toString();
+              final owner = (data['ownerId'] ?? '').toString();
+              final budget = (m['budget'] ?? '').toString();
+              return _adminCard(
+                title: title,
+                subtitle: 'Status: $status${budget.isNotEmpty ? ' • Budget: $budget' : ''}\nOwner: $owner\nID: ${d.id}',
+                trailing: Wrap(spacing: 4, children: [
+                  if (status == 'Pending Admin Approval') TextButton(onPressed: () async {
+                    final ok = await _confirmAdminAction(context, title: 'Approve task?', message: 'Approve "$title"? It will become visible to workers.');
+                    if (!ok || !context.mounted) return;
+                    try { await AdminService.instance.reviewTask(taskId: d.id, action: 'approve'); if (context.mounted) showAppToast(context, 'Task approved.'); }
+                    catch (e) { if (context.mounted) showAppToast(context, 'Approve failed: $e'); }
+                  }, child: const Text('Approve')),
+                  if (status == 'Pending Admin Approval') TextButton(onPressed: () async {
+                    final reason = await _promptForNote(context, title: 'Reject task', hint: 'Reason (required)');
+                    if (reason == null || !context.mounted) return;
+                    if (reason.trim().isEmpty) { showAppToast(context, 'Rejection reason is required.'); return; }
+                    final ok = await _confirmAdminAction(context, title: 'Reject task?', message: 'Reject "$title"? The client will see the rejection reason.');
+                    if (!ok || !context.mounted) return;
+                    try { await AdminService.instance.reviewTask(taskId: d.id, action: 'reject', reason: reason.trim()); if (context.mounted) showAppToast(context, 'Task rejected.'); }
+                    catch (e) { if (context.mounted) showAppToast(context, 'Reject failed: $e'); }
+                  }, child: const Text('Reject')),
+                  TextButton(onPressed: () => _showDetails(context, 'Task', {'id': d.id, 'ownerId': owner, 'status': status, 'budget': budget, ...m}), child: const Text('Details')),
+                  TextButton(
+                    onPressed: () async {
+                      final ok = await _confirmAdminAction(context, title: 'Delete task?', message: 'Delete "$title"? This cannot be undone.');
+                      if (!ok) return;
+                      try { await AdminService.instance.deleteTask(d.id); if (context.mounted) showAppToast(context, 'Task deleted.'); }
+                      catch (e) { if (context.mounted) showAppToast(context, 'Delete failed: $e'); }
+                    },
+                    child: const Text('Delete'),
+                  ),
+                ]),
+              );
+            },
+          );
+        },
+      )),
+    ]);
   }
 }
 
-class _JobsOffersTab extends StatelessWidget {
+class _JobsOffersTab extends StatefulWidget {
   const _JobsOffersTab();
+  @override
+  State<_JobsOffersTab> createState() => _JobsOffersTabState();
+}
+
+class _JobsOffersTabState extends State<_JobsOffersTab> {
+  String _q = '';
+  int _limit = 50;
+
   @override
   Widget build(BuildContext context) {
     KaamThemeScope.watch(context);
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
+        TextField(
+          decoration: InputDecoration(prefixIcon: const Icon(Icons.search), hintText: 'Search jobs/offers', border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)), isDense: true),
+          onChanged: (v) => setState(() => _q = v.trim().toLowerCase()),
+        ),
+        const SizedBox(height: 8),
+        Row(children: [Text('Showing up to $_limit each', style: TextStyle(fontSize: 12, color: kGrey)), const Spacer(), TextButton(onPressed: () => setState(() => _limit += 50), child: const Text('Load more'))]),
+        const SizedBox(height: 8),
         Text('Jobs', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: kDark)),
         const SizedBox(height: 8),
         StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-          stream: AdminService.instance.jobsStream(),
+          stream: AdminService.instance.jobsStream(limit: _limit),
           builder: (context, snap) {
             if (snap.hasError) return _err(snap.error);
             if (!snap.hasData) return const Center(child: CircularProgressIndicator());
-            final docs = snap.data!.docs;
-            if (docs.isEmpty) return _empty('No jobs found.');
+            var docs = snap.data!.docs;
+            if (_q.isNotEmpty) {
+              docs = docs.where((d) {
+                final data = d.data();
+                final m = (data['data'] is Map) ? Map<String, dynamic>.from(data['data']) : data;
+                final hay = '${m['title'] ?? ''} ${data['ownerId'] ?? ''} ${m['status'] ?? ''} ${d.id}'.toLowerCase();
+                return hay.contains(_q);
+              }).toList();
+            }
+            if (docs.isEmpty) return _empty('No jobs match the current filters.');
             return Column(children: docs.map((d) {
               final data = d.data();
               final m = (data['data'] is Map) ? Map<String, dynamic>.from(data['data']) : data;
@@ -317,14 +589,19 @@ class _JobsOffersTab extends StatelessWidget {
                 padding: const EdgeInsets.only(bottom: 10),
                 child: _adminCard(
                   title: title,
-                  subtitle: 'Status: $status\nWorker/owner: $owner',
-                  trailing: TextButton(
-                    onPressed: () async {
-                      try { await AdminService.instance.deleteJob(d.id); if (context.mounted) showAppToast(context, 'Job deleted.'); }
-                      catch (e) { if (context.mounted) showAppToast(context, 'Delete failed: $e'); }
-                    },
-                    child: const Text('Delete'),
-                  ),
+                  subtitle: 'Status: $status\nWorker/owner: $owner\nID: ${d.id}',
+                  trailing: Wrap(spacing: 4, children: [
+                    TextButton(onPressed: () => _showDetails(context, 'Job', {'id': d.id, 'ownerId': owner, 'status': status, ...m}), child: const Text('Details')),
+                    TextButton(
+                      onPressed: () async {
+                        final ok = await _confirmAdminAction(context, title: 'Delete job?', message: 'Delete "$title"? This cannot be undone.');
+                        if (!ok) return;
+                        try { await AdminService.instance.deleteJob(d.id); if (context.mounted) showAppToast(context, 'Job deleted.'); }
+                        catch (e) { if (context.mounted) showAppToast(context, 'Delete failed: $e'); }
+                      },
+                      child: const Text('Delete'),
+                    ),
+                  ]),
                 ),
               );
             }).toList());
@@ -334,12 +611,20 @@ class _JobsOffersTab extends StatelessWidget {
         Text('Offers', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: kDark)),
         const SizedBox(height: 8),
         StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-          stream: AdminService.instance.offersStream(),
+          stream: AdminService.instance.offersStream(limit: _limit),
           builder: (context, snap) {
             if (snap.hasError) return _err(snap.error);
             if (!snap.hasData) return const Center(child: CircularProgressIndicator());
-            final docs = snap.data!.docs;
-            if (docs.isEmpty) return _empty('No offers found.');
+            var docs = snap.data!.docs;
+            if (_q.isNotEmpty) {
+              docs = docs.where((d) {
+                final data = d.data();
+                final m = (data['data'] is Map) ? Map<String, dynamic>.from(data['data']) : data;
+                final hay = '${m['taskTitle'] ?? m['title'] ?? ''} ${data['workerId'] ?? ''} ${data['taskOwnerId'] ?? ''} ${m['status'] ?? ''} ${d.id}'.toLowerCase();
+                return hay.contains(_q);
+              }).toList();
+            }
+            if (docs.isEmpty) return _empty('No offers match the current filters.');
             return Column(children: docs.map((d) {
               final data = d.data();
               final m = (data['data'] is Map) ? Map<String, dynamic>.from(data['data']) : data;
@@ -351,7 +636,8 @@ class _JobsOffersTab extends StatelessWidget {
                 padding: const EdgeInsets.only(bottom: 10),
                 child: _adminCard(
                   title: title,
-                  subtitle: 'Status: $status\nWorker: $worker\nTask owner: $owner',
+                  subtitle: 'Status: $status\nWorker: $worker\nTask owner: $owner\nID: ${d.id}',
+                  trailing: TextButton(onPressed: () => _showDetails(context, 'Offer', {'id': d.id, 'workerId': worker, 'taskOwnerId': owner, 'status': status, ...m}), child: const Text('Details')),
                 ),
               );
             }).toList());
@@ -362,23 +648,42 @@ class _JobsOffersTab extends StatelessWidget {
   }
 }
 
-class _ReportsTab extends StatelessWidget {
+class _ReportsTab extends StatefulWidget {
   const _ReportsTab();
+  @override
+  State<_ReportsTab> createState() => _ReportsTabState();
+}
+
+class _ReportsTabState extends State<_ReportsTab> {
+  String _q = '';
+  String _status = 'all';
+  int _limit = 50;
+
   @override
   Widget build(BuildContext context) {
     KaamThemeScope.watch(context);
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
+    return Column(children: [
+      Padding(padding: const EdgeInsets.fromLTRB(16, 12, 16, 0), child: Column(children: [
+        TextField(decoration: InputDecoration(prefixIcon: const Icon(Icons.search), hintText: 'Search reports', border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)), isDense: true), onChanged: (v) => setState(() => _q = v.trim().toLowerCase())),
+        const SizedBox(height: 8),
+        Row(children: [
+          Expanded(child: DropdownButtonFormField<String>(initialValue: _status, decoration: InputDecoration(labelText: 'Status', border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)), isDense: true), items: const [DropdownMenuItem(value: 'all', child: Text('All')), DropdownMenuItem(value: 'open', child: Text('Open')), DropdownMenuItem(value: 'reviewing', child: Text('Reviewing')), DropdownMenuItem(value: 'resolved', child: Text('Resolved')), DropdownMenuItem(value: 'rejected', child: Text('Rejected'))], onChanged: (v) => setState(() => _status = v ?? 'all'))),
+          const SizedBox(width: 8),
+          TextButton(onPressed: () => setState(() => _limit += 50), child: const Text('Load more')),
+        ]),
+      ])),
+      Expanded(child: ListView(padding: const EdgeInsets.all(16), children: [
         Text('Reports', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: kDark)),
         const SizedBox(height: 8),
         StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-          stream: AdminService.instance.reportsStream(),
+          stream: AdminService.instance.reportsStream(limit: _limit),
           builder: (context, snap) {
             if (snap.hasError) return _err(snap.error);
             if (!snap.hasData) return const Center(child: CircularProgressIndicator());
-            final docs = snap.data!.docs;
-            if (docs.isEmpty) return _empty('No reports found.');
+            var docs = snap.data!.docs;
+            if (_status != 'all') docs = docs.where((d) => (d.data()['status'] ?? 'open').toString().toLowerCase() == _status).toList();
+            if (_q.isNotEmpty) docs = docs.where((d) { final data = d.data(); final hay = '${data['targetType'] ?? ''} ${data['targetId'] ?? ''} ${data['reason'] ?? ''} ${data['details'] ?? ''} ${data['reporterId'] ?? ''} ${d.id}'.toLowerCase(); return hay.contains(_q); }).toList();
+            if (docs.isEmpty) return _empty('No reports match the current filters.');
             return Column(children: docs.map((d) {
               final data = d.data();
               final targetType = (data['targetType'] ?? '').toString();
@@ -390,21 +695,20 @@ class _ReportsTab extends StatelessWidget {
               return Padding(padding: const EdgeInsets.only(bottom: 10), child: _adminCard(
                 title: 'Report: $targetType',
                 subtitle: 'Status: $status\nTarget: $targetId\nReporter: $reporter\nReason: $reason\n$details',
-                trailing: PopupMenuButton<String>(
-                  onSelected: (v) async {
-                    try {
-                      await AdminService.instance.updateReportStatus(reportId: d.id, status: v, resolution: 'Updated by admin from dashboard');
-                      if (context.mounted) showAppToast(context, 'Report marked $v.');
-                    } catch (e) {
-                      if (context.mounted) showAppToast(context, 'Update failed: $e');
-                    }
-                  },
-                  itemBuilder: (_) => const [
-                    PopupMenuItem(value: 'reviewing', child: Text('Mark reviewing')),
-                    PopupMenuItem(value: 'resolved', child: Text('Resolve')),
-                    PopupMenuItem(value: 'rejected', child: Text('Reject')),
-                  ],
-                ),
+                trailing: Wrap(spacing: 4, children: [
+                  TextButton(onPressed: () => _showDetails(context, 'Report', {'id': d.id, ...data}), child: const Text('Details')),
+                  PopupMenuButton<String>(
+                    onSelected: (v) async {
+                      final ok = await _confirmAdminAction(context, title: 'Update report?', message: 'Set report status to "$v"?');
+                      if (!ok) return;
+                      try {
+                        await AdminService.instance.updateReportStatus(reportId: d.id, status: v, resolution: 'Updated by admin from dashboard');
+                        if (context.mounted) showAppToast(context, 'Report marked $v.');
+                      } catch (e) { if (context.mounted) showAppToast(context, 'Update failed: $e'); }
+                    },
+                    itemBuilder: (_) => const [PopupMenuItem(value: 'reviewing', child: Text('Mark reviewing')), PopupMenuItem(value: 'resolved', child: Text('Resolve')), PopupMenuItem(value: 'rejected', child: Text('Reject'))],
+                  ),
+                ]),
               ));
             }).toList());
           },
@@ -413,12 +717,14 @@ class _ReportsTab extends StatelessWidget {
         Text('Disputes', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: kDark)),
         const SizedBox(height: 8),
         StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-          stream: AdminService.instance.disputesStream(),
+          stream: AdminService.instance.disputesStream(limit: _limit),
           builder: (context, snap) {
             if (snap.hasError) return _err(snap.error);
             if (!snap.hasData) return const Center(child: CircularProgressIndicator());
-            final docs = snap.data!.docs;
-            if (docs.isEmpty) return _empty('No disputes found.');
+            var docs = snap.data!.docs;
+            if (_status != 'all') docs = docs.where((d) => (d.data()['status'] ?? 'open').toString().toLowerCase() == _status).toList();
+            if (_q.isNotEmpty) docs = docs.where((d) { final data = d.data(); final hay = '${data['taskId'] ?? ''} ${data['reason'] ?? ''} ${data['details'] ?? ''} ${data['reporterId'] ?? ''} ${d.id}'.toLowerCase(); return hay.contains(_q); }).toList();
+            if (docs.isEmpty) return _empty('No disputes match the current filters.');
             return Column(children: docs.map((d) {
               final data = d.data();
               final taskId = (data['taskId'] ?? '').toString();
@@ -429,92 +735,147 @@ class _ReportsTab extends StatelessWidget {
               return Padding(padding: const EdgeInsets.only(bottom: 10), child: _adminCard(
                 title: 'Dispute: $taskId',
                 subtitle: 'Status: $status\nReporter: $reporter\nReason: $reason\n$details',
-                trailing: PopupMenuButton<String>(
-                  onSelected: (v) async {
-                    try {
-                      await AdminService.instance.updateDisputeStatus(disputeId: d.id, status: v, resolution: 'Updated by admin from dashboard');
-                      if (context.mounted) showAppToast(context, 'Dispute marked $v.');
-                    } catch (e) {
-                      if (context.mounted) showAppToast(context, 'Update failed: $e');
-                    }
-                  },
-                  itemBuilder: (_) => const [
-                    PopupMenuItem(value: 'reviewing', child: Text('Mark reviewing')),
-                    PopupMenuItem(value: 'resolved', child: Text('Resolve')),
-                    PopupMenuItem(value: 'rejected', child: Text('Reject')),
-                  ],
-                ),
+                trailing: Wrap(spacing: 4, children: [
+                  TextButton(onPressed: () => _showDetails(context, 'Dispute', {'id': d.id, ...data}), child: const Text('Details')),
+                  PopupMenuButton<String>(
+                    onSelected: (v) async {
+                      final ok = await _confirmAdminAction(context, title: 'Update dispute?', message: 'Set dispute status to "$v"?');
+                      if (!ok) return;
+                      try {
+                        await AdminService.instance.updateDisputeStatus(disputeId: d.id, status: v, resolution: 'Updated by admin from dashboard');
+                        if (context.mounted) showAppToast(context, 'Dispute marked $v.');
+                      } catch (e) { if (context.mounted) showAppToast(context, 'Update failed: $e'); }
+                    },
+                    itemBuilder: (_) => const [PopupMenuItem(value: 'reviewing', child: Text('Mark reviewing')), PopupMenuItem(value: 'resolved', child: Text('Resolve')), PopupMenuItem(value: 'rejected', child: Text('Reject'))],
+                  ),
+                ]),
               ));
             }).toList());
           },
         ),
-      ],
-    );
+      ])),
+    ]);
   }
 }
 
-class _ReviewsTab extends StatelessWidget {
+class _ReviewsTab extends StatefulWidget {
   const _ReviewsTab();
   @override
-  Widget build(BuildContext context) {
-    KaamThemeScope.watch(context);
-    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: AdminService.instance.reviewsStream(),
-      builder: (context, snap) {
-        if (snap.hasError) return _err(snap.error);
-        if (!snap.hasData) return const Center(child: CircularProgressIndicator());
-        final docs = snap.data!.docs;
-        if (docs.isEmpty) return _empty('No reviews found.');
-        return ListView.separated(
-          padding: const EdgeInsets.all(16),
-          itemCount: docs.length,
-          separatorBuilder: (_, _) => const SizedBox(height: 10),
-          itemBuilder: (context, i) {
-            final d = docs[i];
-            final data = d.data();
-            final m = (data['data'] is Map) ? Map<String, dynamic>.from(data['data']) : data;
-            final name = (m['name'] ?? m['reviewerName'] ?? 'Review').toString();
-            final text = (m['text'] ?? m['comment'] ?? '').toString();
-            final rating = (m['rating'] ?? '').toString();
-            final author = (data['authorId'] ?? '').toString();
-            return _adminCard(
-              title: name,
-              subtitle: '${rating.isNotEmpty ? 'Rating: $rating\n' : ''}$text\nAuthor: $author',
-              trailing: TextButton(
-                onPressed: () async {
-                  try { await AdminService.instance.deleteReview(d.id); if (context.mounted) showAppToast(context, 'Review deleted.'); }
-                  catch (e) { if (context.mounted) showAppToast(context, 'Delete failed: $e'); }
-                },
-                child: const Text('Delete'),
-              ),
-            );
-          },
-        );
-      },
-    );
-  }
+  State<_ReviewsTab> createState() => _ReviewsTabState();
 }
 
-class _ActivityTab extends StatelessWidget {
-  const _ActivityTab();
+class _ReviewsTabState extends State<_ReviewsTab> {
+  String _q = '';
+  int _limit = 50;
   @override
   Widget build(BuildContext context) {
     KaamThemeScope.watch(context);
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
+    return Column(children: [
+      Padding(padding: const EdgeInsets.fromLTRB(16, 12, 16, 0), child: Row(children: [
+        Expanded(child: TextField(decoration: InputDecoration(prefixIcon: const Icon(Icons.search), hintText: 'Search reviews', border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)), isDense: true), onChanged: (v) => setState(() => _q = v.trim().toLowerCase()))),
+        const SizedBox(width: 8),
+        TextButton(onPressed: () => setState(() => _limit += 50), child: const Text('Load more')),
+      ])),
+      Expanded(child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+        stream: AdminService.instance.reviewsStream(limit: _limit),
+        builder: (context, snap) {
+          if (snap.hasError) return _err(snap.error);
+          if (!snap.hasData) return const Center(child: CircularProgressIndicator());
+          var docs = snap.data!.docs;
+          if (_q.isNotEmpty) {
+            docs = docs.where((d) {
+              final data = d.data();
+              final m = (data['data'] is Map) ? Map<String, dynamic>.from(data['data']) : data;
+              final hay = '${m['name'] ?? ''} ${m['reviewerName'] ?? ''} ${m['text'] ?? ''} ${m['comment'] ?? ''} ${data['authorId'] ?? ''} ${d.id}'.toLowerCase();
+              return hay.contains(_q);
+            }).toList();
+          }
+          if (docs.isEmpty) return _empty('No reviews match the current filters.');
+          return ListView.separated(
+            padding: const EdgeInsets.all(16),
+            itemCount: docs.length,
+            separatorBuilder: (_, _) => const SizedBox(height: 10),
+            itemBuilder: (context, i) {
+              final d = docs[i];
+              final data = d.data();
+              final m = (data['data'] is Map) ? Map<String, dynamic>.from(data['data']) : data;
+              final name = (m['name'] ?? m['reviewerName'] ?? 'Review').toString();
+              final text = (m['text'] ?? m['comment'] ?? '').toString();
+              final rating = (m['rating'] ?? '').toString();
+              final author = (data['authorId'] ?? '').toString();
+              return _adminCard(
+                title: name,
+                subtitle: '${rating.isNotEmpty ? 'Rating: $rating\n' : ''}$text\nAuthor: $author\nID: ${d.id}',
+                trailing: Wrap(spacing: 4, children: [
+                  TextButton(onPressed: () => _showDetails(context, 'Review', {'id': d.id, 'authorId': author, ...m}), child: const Text('Details')),
+                  TextButton(
+                    onPressed: () async {
+                      final ok = await _confirmAdminAction(context, title: 'Delete review?', message: 'Delete this review by "$name"? This cannot be undone.');
+                      if (!ok) return;
+                      try { await AdminService.instance.deleteReview(d.id); if (context.mounted) showAppToast(context, 'Review deleted.'); }
+                      catch (e) { if (context.mounted) showAppToast(context, 'Delete failed: $e'); }
+                    },
+                    child: const Text('Delete'),
+                  ),
+                ]),
+              );
+            },
+          );
+        },
+      )),
+    ]);
+  }
+}
+
+class _ActivityTab extends StatefulWidget {
+  const _ActivityTab();
+  @override
+  State<_ActivityTab> createState() => _ActivityTabState();
+}
+
+class _ActivityTabState extends State<_ActivityTab> {
+  String _q = '';
+  String _action = 'all';
+  int _limit = 50;
+  @override
+  Widget build(BuildContext context) {
+    KaamThemeScope.watch(context);
+    return Column(children: [
+      Padding(padding: const EdgeInsets.fromLTRB(16, 12, 16, 0), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text('Audit log', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: kDark)),
         const SizedBox(height: 4),
         Text('Administrative actions recorded by the admin dashboard.', style: TextStyle(fontSize: 12, color: kGrey)),
-        const SizedBox(height: 12),
-        StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-          stream: AdminService.instance.logsStream(),
-          builder: (context, snap) {
-            if (snap.hasError) return _err(snap.error);
-            if (!snap.hasData) return const Center(child: CircularProgressIndicator());
-            final docs = snap.data!.docs;
-            if (docs.isEmpty) return _empty('No admin activity yet.');
-            return Column(children: docs.map((d) {
+        const SizedBox(height: 8),
+        TextField(decoration: InputDecoration(prefixIcon: const Icon(Icons.search), hintText: 'Search action/target/admin', border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)), isDense: true), onChanged: (v) => setState(() => _q = v.trim().toLowerCase())),
+        const SizedBox(height: 8),
+        Row(children: [
+          Expanded(child: DropdownButtonFormField<String>(initialValue: _action, decoration: InputDecoration(labelText: 'Action', border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)), isDense: true), items: const [
+            DropdownMenuItem(value: 'all', child: Text('All')),
+            DropdownMenuItem(value: 'update_report_status', child: Text('Report status')),
+            DropdownMenuItem(value: 'update_dispute_status', child: Text('Dispute status')),
+            DropdownMenuItem(value: 'admin_set_account_status', child: Text('Account status')),
+            DropdownMenuItem(value: 'admin_delete_content', child: Text('Delete content')),
+            DropdownMenuItem(value: 'set_worker_approval', child: Text('Worker approval')),
+          ], onChanged: (v) => setState(() => _action = v ?? 'all'))),
+          const SizedBox(width: 8),
+          TextButton(onPressed: () => setState(() => _limit += 50), child: const Text('Load more')),
+        ]),
+      ])),
+      Expanded(child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+        stream: AdminService.instance.logsStream(limit: _limit),
+        builder: (context, snap) {
+          if (snap.hasError) return _err(snap.error);
+          if (!snap.hasData) return const Center(child: CircularProgressIndicator());
+          var docs = snap.data!.docs;
+          if (_action != 'all') docs = docs.where((d) => (d.data()['action'] ?? '').toString() == _action).toList();
+          if (_q.isNotEmpty) docs = docs.where((d) { final data = d.data(); final hay = '${data['action'] ?? ''} ${data['targetType'] ?? ''} ${data['targetId'] ?? ''} ${data['adminEmail'] ?? ''} ${data['adminUid'] ?? ''} ${data['reason'] ?? ''}'.toLowerCase(); return hay.contains(_q); }).toList();
+          if (docs.isEmpty) return _empty('No admin activity matches the current filters.');
+          return ListView.separated(
+            padding: const EdgeInsets.all(16),
+            itemCount: docs.length,
+            separatorBuilder: (_, _) => const SizedBox(height: 10),
+            itemBuilder: (context, i) {
+              final d = docs[i];
               final data = d.data();
               final action = (data['action'] ?? '').toString();
               final target = (data['targetType'] ?? '').toString();
@@ -523,15 +884,14 @@ class _ActivityTab extends StatelessWidget {
               final when = (data['createdAtMs'] is int)
                   ? DateTime.fromMillisecondsSinceEpoch(data['createdAtMs'] as int).toLocal().toString()
                   : '';
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: _adminCard(title: action, subtitle: 'Target: $target $targetId\nBy: $by\n$when'),
-              );
-            }).toList());
-          },
-        ),
-        const SizedBox(height: 16),
-        Container(
+              return _adminCard(title: action, subtitle: 'Target: $target $targetId\nBy: $by\n$when', trailing: TextButton(onPressed: () => _showDetails(context, 'Audit log', {'id': d.id, ...data}), child: const Text('Details')));
+            },
+          );
+        },
+      )),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        child: Container(
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(color: kLightGreen, borderRadius: BorderRadius.circular(12), border: Border.all(color: kBorder)),
           child: Text(
@@ -540,8 +900,8 @@ class _ActivityTab extends StatelessWidget {
             style: TextStyle(fontSize: 12, color: kDark, height: 1.4),
           ),
         ),
-      ],
-    );
+      ),
+    ]);
   }
 }
 
@@ -560,6 +920,62 @@ Widget _adminCard({required String title, required String subtitle, Widget? trai
   );
 }
 
+Future<void> _showDetails(BuildContext context, String title, Map<String, dynamic> data) async {
+  final entries = data.entries.where((e) => e.value != null && e.value.toString().trim().isNotEmpty && e.value.toString() != '[]' && e.value.toString() != '{}').toList();
+  await showDialog<void>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text('$title details'),
+      content: SizedBox(
+        width: 520,
+        child: SingleChildScrollView(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: entries.map((e) {
+            final v = e.value;
+            final text = (v is Map || v is List) ? v.toString() : v.toString();
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: RichText(text: TextSpan(style: TextStyle(fontSize: 12, color: kDark, height: 1.35), children: [TextSpan(text: '${e.key}: ', style: const TextStyle(fontWeight: FontWeight.w700)), TextSpan(text: text)])),
+            );
+          }).toList()),
+        ),
+      ),
+      actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close'))],
+    ),
+  );
+}
+
+Future<String?> _promptForNote(BuildContext context, {required String title, required String hint, String initial = ''}) async {
+  final c = TextEditingController(text: initial);
+  final res = await showDialog<String>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text(title),
+      content: TextField(controller: c, maxLines: 3, decoration: InputDecoration(hintText: hint, border: const OutlineInputBorder())),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, null), child: const Text('Cancel')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, c.text.trim()), child: const Text('Save')),
+      ],
+    ),
+  );
+  c.dispose();
+  return res;
+}
+
+Future<bool> _confirmAdminAction(BuildContext context, {required String title, required String message, String okText = 'Confirm'}) async {
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text(title),
+      content: Text(message),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(okText)),
+      ],
+    ),
+  );
+  return ok == true;
+}
+
 Widget _pill(String text, Color color) {
   return Container(
     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
@@ -570,4 +986,3 @@ Widget _pill(String text, Color color) {
 
 Widget _err(Object? e) => Center(child: Padding(padding: const EdgeInsets.all(24), child: Text('Error: $e', style: TextStyle(color: kGrey))));
 Widget _empty(String msg) => Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(msg, style: TextStyle(color: kGrey))));
-
