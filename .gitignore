@@ -57,3 +57,38 @@ backend/node_modules/
 # Firebase service account credentials
 *-firebase-adminsdk-*.json
 serviceAccountKey.json
+
+# Cloudflare Worker local secrets / vars (never commit)
+.dev.vars
+.dev.vars.*
+**/.dev.vars
+**/.dev.vars.*
+
+# Service account / private credential JSON files (never commit)
+service-account*.json
+*service-account*.json
+*service_account*.json
+serviceAccount*.json
+
+# Private key / credential files (never commit)
+*.pem
+*.p8
+*.p12
+*.pfx
+*.key
+credentials.json
+*credentials*.json
+!google-services.json
+!GoogleService-Info.plist
+
+# Extra service-account naming variants (never commit)
+*serviceAccount*.json
+
+# Local env/secret files (never commit)
+.env
+.env.*
+**/.env
+**/.env.*
+!.env.example
+!.env.sample
+!.env.template

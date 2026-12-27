@@ -452,6 +452,27 @@ test('F7: admin cannot approve themselves and cannot approve invalid target', as
   assert.equal(workerDoc.workerApprovalStatus, 'pending');
 });
 
+test('setWorkerApproval: admin override can approve a not_requested worker (explicit policy) and target missing auth returns clear not-found', async () => {
+  await seed(async (db) => {
+    await setDoc(doc(db, `users/${worker.uid}`), { role: 'worker', name: 'Worker One' }); // no workerApprovalStatus => not_requested
+    await setDoc(doc(db, `users/orphan_worker_doc`), { role: 'worker', name: 'Orphan Worker', workerApprovalStatus: 'pending' }); // no Auth record
+  });
+  await setClaimsAndRefresh(client, { admin: true });
+
+  // Existing policy: admin override may approve not_requested workers (transition is explicit/audited server-side).
+  const approved = await callFn('setWorkerApproval', { targetUserId: worker.uid, action: 'approve', reason: 'Admin override for legacy worker' }, client.idToken);
+  assert.equal(fnOk(approved), true, errStatus(approved));
+  const user = await readDoc(`users/${worker.uid}`);
+  assert.equal(user.workerApprovalStatus, 'approved');
+  assert.equal(user.workerApproved, true);
+  assert.equal(user.verificationStatus, 'approved');
+
+  // Regression for production INTERNAL: missing Auth record must return a clear HttpsError, not internal crash.
+  const missingAuth = await callFn('setWorkerApproval', { targetUserId: 'orphan_worker_doc', action: 'approve', reason: 'test' }, client.idToken);
+  assert.equal(fnErr(missingAuth), true);
+  assert.equal(errStatus(missingAuth), 'NOT_FOUND');
+});
+
 test('F7: revoked worker cannot submit offers and stale approved claim fails closed when Firestore reset', async () => {
   await seed(async (db) => {
     await setDoc(doc(db, `users/${worker.uid}`), { role: 'worker', name: 'Worker One', workerApprovalStatus: 'pending' });
@@ -1104,6 +1125,13 @@ test('Phase4.10 adminSetAccountStatus: suspension/reactivation semantics, reason
   const r2 = await callFn('adminSetAccountStatus', { targetUserId: workerU.uid, status: 'active' }, admin.idToken);
   assert.equal(fnOk(r2), true, errStatus(r2));
   assert.equal(r2.body?.result?.idempotent, true);
+
+  // Verify no duplicate suspension/reactivation audit rows from idempotent repeats.
+  const logs = await readCollection('admin_logs');
+  const suspendLogs = logs.filter((l) => l.action === 'account_suspended' && (l.targetId === workerU.uid || l.targetUserId === workerU.uid));
+  const reactivateLogs = logs.filter((l) => l.action === 'account_reactivated' && (l.targetId === workerU.uid || l.targetUserId === workerU.uid));
+  assert.equal(suspendLogs.length, 1);
+  assert.equal(reactivateLogs.length, 1);
 });
 
 test('Phase4.10 suspended worker cannot submit offer (server-side)', async () => {
@@ -2083,4 +2111,93 @@ test('Phase4.6 reports/disputes: status updates write audit logs and reporter no
   assert.equal(dispLogs.length >= 1, true);
   const dispNotifs = (await readCollection(`notifications/${owner.uid}/items`)).filter(n => n.type === 'dispute_status' && n.data && n.data.disputeId === disputeId);
   assert.equal(dispNotifs.length >= 1, true);
+});
+
+test('E2E local demo: worker verification request -> admin approve/reject/suspend/reactivate (server-authoritative)', async () => {
+  const n = Date.now();
+  const adminU = await signup(`e2e-admin-${n}@example.com`, 'Passw0rd!');
+  const workerU = await signup(`e2e-worker-${n}@example.com`, 'Passw0rd!');
+  await setClaimsAndRefresh(adminU, { admin: true });
+
+  // Worker exists as a normal worker account (not requested yet).
+  await seed(async (db) => {
+    await setDoc(doc(db, `users/${workerU.uid}`), {
+      role: 'worker',
+      name: 'Demo Worker',
+      email: workerU.email,
+      accountStatus: 'active',
+      createdAtMs: n,
+    });
+  });
+
+  // Worker submits verification request -> pending.
+  const req = await callFn('requestWorkerVerification', {}, workerU.idToken);
+  assert.equal(fnOk(req), true, errStatus(req));
+  let workerDoc = await readDoc(`users/${workerU.uid}`);
+  assert.equal(workerDoc.workerApprovalStatus, 'pending');
+  assert.equal(workerDoc.verificationStatus, 'pending');
+
+  // Admin approves -> approved (server-authoritative state + custom claim).
+  const approve = await callFn('setWorkerApproval', { targetUserId: workerU.uid, action: 'approve', reason: 'Demo approval' }, adminU.idToken);
+  assert.equal(fnOk(approve), true, errStatus(approve));
+  workerDoc = await readDoc(`users/${workerU.uid}`);
+  assert.equal(workerDoc.workerApprovalStatus, 'approved');
+  assert.equal(workerDoc.workerApproved, true);
+  assert.equal(workerDoc.verificationStatus, 'approved');
+  assert.equal(workerDoc.workerApprovalReconcileRequired, false);
+  const approvedAuth = await admin.auth().getUser(workerU.uid);
+  assert.equal(approvedAuth.customClaims?.workerApproved, true);
+
+  // Admin suspends approved worker -> loses access (account suspended) but approval history remains.
+  const suspend = await callFn('adminSetAccountStatus', { targetUserId: workerU.uid, status: 'suspended', reason: 'Demo suspension' }, adminU.idToken);
+  assert.equal(fnOk(suspend), true, errStatus(suspend));
+  workerDoc = await readDoc(`users/${workerU.uid}`);
+  assert.equal(workerDoc.accountStatus, 'suspended');
+  assert.equal(workerDoc.workerApprovalStatus, 'approved'); // approval not wiped by suspension
+  assert.equal(workerDoc.accountStatusReason, 'Demo suspension');
+
+  // Admin reactivates suspended worker -> account active; still approved (no auto-approval change).
+  const reactivate = await callFn('adminSetAccountStatus', { targetUserId: workerU.uid, status: 'active', reason: 'Demo reactivation' }, adminU.idToken);
+  assert.equal(fnOk(reactivate), true, errStatus(reactivate));
+  workerDoc = await readDoc(`users/${workerU.uid}`);
+  assert.equal(workerDoc.accountStatus, 'active');
+  assert.equal(workerDoc.workerApprovalStatus, 'approved');
+
+  // Admin rejects worker (explicit reason required) -> rejected and claim removed.
+  const reject = await callFn('setWorkerApproval', { targetUserId: workerU.uid, action: 'reject', reason: 'Demo rejection' }, adminU.idToken);
+  assert.equal(fnOk(reject), true, errStatus(reject));
+  workerDoc = await readDoc(`users/${workerU.uid}`);
+  assert.equal(workerDoc.workerApprovalStatus, 'rejected');
+  assert.equal(workerDoc.workerApproved, false);
+  assert.equal(workerDoc.verificationStatus, 'rejected');
+  assert.equal(workerDoc.workerApprovalReason, 'Demo rejection');
+  const rejectedAuth = await admin.auth().getUser(workerU.uid);
+  assert.equal(rejectedAuth.customClaims?.workerApproved, false);
+
+  // Reactivated-but-unapproved case: suspended unapproved worker remains blocked after reactivation.
+  const workerU2 = await signup(`e2e-worker2-${n}@example.com`, 'Passw0rd!');
+  await seed(async (db) => {
+    await setDoc(doc(db, `users/${workerU2.uid}`), {
+      role: 'worker',
+      name: 'Demo Worker 2',
+      email: workerU2.email,
+      accountStatus: 'active',
+      workerApprovalStatus: 'pending',
+      verificationStatus: 'pending',
+      createdAtMs: n,
+    });
+  });
+  const suspend2 = await callFn('adminSetAccountStatus', { targetUserId: workerU2.uid, status: 'suspended', reason: 'Pending worker suspended' }, adminU.idToken);
+  assert.equal(fnOk(suspend2), true, errStatus(suspend2));
+  const reactivate2 = await callFn('adminSetAccountStatus', { targetUserId: workerU2.uid, status: 'active', reason: 'Reactivated' }, adminU.idToken);
+  assert.equal(fnOk(reactivate2), true, errStatus(reactivate2));
+  const worker2Doc = await readDoc(`users/${workerU2.uid}`);
+  assert.equal(worker2Doc.accountStatus, 'active');
+  assert.equal(worker2Doc.workerApprovalStatus, 'pending'); // no auto-approval on reactivation
+  assert.equal(worker2Doc.workerApproved === true, false);
+
+  // Worker cannot self-approve (no direct client-side approval path; callable enforces admin claim).
+  const selfApprove = await callFn('setWorkerApproval', { targetUserId: workerU2.uid, action: 'approve', reason: 'self' }, workerU2.idToken);
+  assert.equal(fnErr(selfApprove), true);
+  assert.equal(errStatus(selfApprove), 'PERMISSION_DENIED');
 });

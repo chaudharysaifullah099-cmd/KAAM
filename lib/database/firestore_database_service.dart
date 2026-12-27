@@ -6,6 +6,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart' show debugPrint, kDebugMode;
 
 import '../auth/session.dart';
+import '../backend/worker_approval_backend_api.dart';
 import '../client_screens/sample_data.dart';
 import '../state/app_state.dart';
 import '../worker_screens/worker_sample_data.dart';
@@ -931,6 +932,21 @@ class FirestoreDatabaseService implements DatabaseService {
       return {'ok': false, 'message': 'Offer message must be at least 10 characters.'};
     }
     Future<Map<String, dynamic>> callOnce() async {
+      if (WorkerApprovalBackendApi.instance.isConfigured) {
+        final data = await WorkerApprovalBackendApi.instance.submitOffer(
+          taskId: taskId,
+          price: price,
+          message: message,
+          workerName: workerName,
+        );
+        return {
+          'ok': data['ok'] == true,
+          'message': (data['message'] ?? 'Offer submitted.').toString(),
+          'offerId': (data['offerId'] ?? '').toString(),
+          'taskId': (data['taskId'] ?? taskId).toString(),
+          'status': (data['status'] ?? 'Pending').toString(),
+        };
+      }
       final callable = FirebaseFunctions.instance.httpsCallable('submitOffer');
       final res = await callable.call(<String, dynamic>{
         'taskId': taskId,
@@ -949,6 +965,18 @@ class FirestoreDatabaseService implements DatabaseService {
     }
     try {
       return await callOnce();
+    } on WorkerApprovalApiException catch (e) {
+      final msg = e.message.toLowerCase();
+      final approvalRelated = msg.contains('approval') || msg.contains('reconcil') || msg.contains('worker');
+      if (approvalRelated) {
+        try {
+          await FirebaseAuth.instance.currentUser?.getIdToken(true); // refresh stale claim once
+          return await callOnce();
+        } on WorkerApprovalApiException catch (e2) {
+          return {'ok': false, 'message': '${e2.message} If you were just approved/rejected, please sign out and sign in again.'};
+        }
+      }
+      return {'ok': false, 'message': e.message};
     } on FirebaseFunctionsException catch (e) {
       final msg = (e.message ?? '').toLowerCase();
       final approvalRelated = msg.contains('approval') || msg.contains('reconcil') || msg.contains('worker');
@@ -973,10 +1001,20 @@ class FirestoreDatabaseService implements DatabaseService {
     final uid = _uid;
     if (uid == null) return {'ok': false, 'message': 'You must be signed in.'};
     try {
+      if (WorkerApprovalBackendApi.instance.isConfigured) {
+        final data = await WorkerApprovalBackendApi.instance.requestWorkerVerification();
+        return {
+          'ok': data['ok'] == true,
+          'status': (data['status'] ?? '').toString(),
+          'message': (data['message'] ?? 'Verification requested.').toString(),
+        };
+      }
       final callable = FirebaseFunctions.instance.httpsCallable('requestWorkerVerification');
       final res = await callable.call(<String, dynamic>{});
       final data = Map<String, dynamic>.from(res.data as Map);
       return {'ok': data['ok'] == true, 'status': (data['status'] ?? '').toString(), 'message': (data['message'] ?? 'Verification requested.').toString()};
+    } on WorkerApprovalApiException catch (e) {
+      return {'ok': false, 'message': e.message};
     } on FirebaseFunctionsException catch (e) {
       return {'ok': false, 'message': e.message ?? 'Could not request verification.'};
     } catch (e, stack) {

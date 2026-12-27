@@ -2,6 +2,7 @@
 import 'package:cloud_functions/cloud_functions.dart';
 
 import '../auth/session.dart';
+import '../backend/worker_approval_backend_api.dart';
 
 class AdminService {
   AdminService._();
@@ -166,13 +167,22 @@ class AdminService {
       'rejected' => 'reject',
       _ => 'reset',
     };
+    final reasonText = (reason != null && reason.trim().isNotEmpty)
+        ? reason.trim()
+        : (action == 'reset' ? 'Admin reset from admin dashboard' : 'Admin decision from admin dashboard');
+    if (WorkerApprovalBackendApi.instance.isConfigured) {
+      await WorkerApprovalBackendApi.instance.setWorkerApproval(
+        targetUserId: userId,
+        action: action,
+        reason: reasonText,
+      );
+      return;
+    }
     final callable = FirebaseFunctions.instance.httpsCallable('setWorkerApproval');
     await callable.call(<String, dynamic>{
       'targetUserId': userId,
       'action': action,
-      'reason': (reason != null && reason.trim().isNotEmpty)
-          ? reason.trim()
-          : (action == 'reset' ? 'Admin reset from admin dashboard' : 'Admin decision from admin dashboard'),
+      'reason': reasonText,
     });
   }
 
@@ -187,6 +197,10 @@ class AdminService {
 
   Future<void> reconcileWorkerApproval({required String userId}) async {
     _guard();
+    if (WorkerApprovalBackendApi.instance.isConfigured) {
+      await WorkerApprovalBackendApi.instance.reconcileWorkerApproval(targetUserId: userId);
+      return;
+    }
     final callable = FirebaseFunctions.instance.httpsCallable('reconcileWorkerApproval');
     await callable.call(<String, dynamic>{'targetUserId': userId});
   }

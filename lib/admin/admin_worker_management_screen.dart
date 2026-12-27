@@ -1,8 +1,51 @@
 ﻿import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 
+import '../backend/worker_approval_backend_api.dart';
 import '../widgets/widgets.dart';
 import 'admin_service.dart';
+
+class AdminWorkerActions {
+  const AdminWorkerActions({
+    required this.canApprove,
+    required this.canReject,
+    required this.canReset,
+    required this.canSuspend,
+    required this.canReactivate,
+    required this.showNotRequestedGuidance,
+  });
+
+  final bool canApprove;
+  final bool canReject;
+  final bool canReset;
+  final bool canSuspend;
+  final bool canReactivate;
+  final bool showNotRequestedGuidance;
+
+  static AdminWorkerActions forStatus({
+    required String approvalStatus,
+    required String accountStatus,
+  }) {
+    final approval = approvalStatus.trim().toLowerCase();
+    final account = accountStatus.trim().toLowerCase().isEmpty
+        ? 'active'
+        : accountStatus.trim().toLowerCase();
+    final isPending = approval == 'pending';
+    final isApproved = approval == 'approved';
+    final isRejected = approval == 'rejected';
+    final isNotRequested = approval == 'not_requested' || approval.isEmpty || approval == 'unverified';
+    final isSuspended = account == 'suspended';
+    return AdminWorkerActions(
+      canApprove: !isSuspended && isPending,
+      canReject: !isSuspended && isPending,
+      canReset: !isSuspended && isRejected,
+      canSuspend: !isSuspended && isApproved,
+      canReactivate: isSuspended,
+      showNotRequestedGuidance: isNotRequested && !isSuspended,
+    );
+  }
+}
 
 class AdminWorkerManagementScreen extends StatefulWidget {
   const AdminWorkerManagementScreen({super.key});
@@ -90,12 +133,39 @@ class _AdminWorkerManagementScreenState extends State<AdminWorkerManagementScree
     return v == true;
   }
 
+  String _friendlyError(Object e) {
+    if (e is FirebaseFunctionsException) {
+      final code = e.code.trim();
+      final msg = (e.message ?? '').trim();
+      final details = e.details;
+      final detailsText = details == null ? '' : details.toString().trim();
+      final parts = <String>[
+        if (code.isNotEmpty) code,
+        if (msg.isNotEmpty) msg,
+        if (detailsText.isNotEmpty && detailsText != msg) detailsText,
+      ];
+      if (parts.isNotEmpty) return parts.join(': ');
+    }
+    if (e is WorkerApprovalApiException) {
+      final code = (e.code ?? '').trim();
+      final msg = e.message.trim();
+      final parts = <String>[
+        if (code.isNotEmpty) code,
+        if (msg.isNotEmpty) msg,
+      ];
+      if (parts.isNotEmpty) return parts.join(': ');
+    }
+    return e.toString();
+  }
+
   Future<void> _runAction(BuildContext context, Future<void> Function() action, String success) async {
     try {
       await action();
       if (context.mounted) showAppToast(context, success);
     } catch (e) {
-      if (context.mounted) showAppToast(context, 'Action failed: $e');
+      if (context.mounted) {
+        showAppToast(context, 'Action failed: ${_friendlyError(e)}');
+      }
     }
   }
 
@@ -273,9 +343,7 @@ class _AdminWorkerManagementScreenState extends State<AdminWorkerManagementScree
                 final account = _accountStatus(data);
                 final reason = (data['workerApprovalReason'] ?? data['rejectionReason'] ?? '').toString().trim();
                 final suspensionReason = (data['accountStatusReason'] ?? data['suspensionReason'] ?? '').toString().trim();
-                final isPending = approval == 'pending';
-                final isApproved = approval == 'approved';
-                final isSuspended = account == 'suspended';
+                final actions = AdminWorkerActions.forStatus(approvalStatus: approval, accountStatus: account);
                 return Container(
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(color: kCard, borderRadius: BorderRadius.circular(12), border: Border.all(color: kBorder)),
@@ -292,16 +360,24 @@ class _AdminWorkerManagementScreenState extends State<AdminWorkerManagementScree
                       _pill('Verification: $approval', _statusColor(approval)),
                       if (data['workerApprovalReconcileRequired'] == true) _pill('RECONCILE REQUIRED', const Color(0xFFD64545)),
                     ]),
+                    if (actions.showNotRequestedGuidance)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: Text(
+                          'Worker has not submitted a verification request yet. Approve/Reject actions will appear after the worker submits a verification request.',
+                          style: TextStyle(fontSize: 12, color: kGrey),
+                        ),
+                      ),
                     if (reason.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Text('Reason: $reason', style: TextStyle(fontSize: 12, color: kDark))),
                     if (suspensionReason.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text('Suspension reason: $suspensionReason', style: TextStyle(fontSize: 12, color: const Color(0xFFD64545)))),
                     const SizedBox(height: 10),
                     Wrap(spacing: 8, runSpacing: 8, children: [
                       OutlinedButton(onPressed: () => _showDetails(context, d.id, data), child: const Text('Details')),
-                      if (!isApproved || isPending) OutlinedButton(onPressed: () => _approve(context, d.id, name), child: const Text('Approve')),
-                      if (isPending || isApproved) OutlinedButton(onPressed: () => _reject(context, d.id, name), child: const Text('Reject')),
-                      if (isPending || approval == 'rejected') OutlinedButton(onPressed: () => _reset(context, d.id, name), child: const Text('Reset')),
-                      if (isApproved && !isSuspended) FilledButton.tonal(onPressed: () => _suspend(context, d.id, name), child: const Text('Suspend')),
-                      if (isSuspended) FilledButton.tonal(onPressed: () => _reactivate(context, d.id, name), child: const Text('Reactivate')),
+                      if (actions.canApprove) OutlinedButton(onPressed: () => _approve(context, d.id, name), child: const Text('Approve')),
+                      if (actions.canReject) OutlinedButton(onPressed: () => _reject(context, d.id, name), child: const Text('Reject')),
+                      if (actions.canReset) OutlinedButton(onPressed: () => _reset(context, d.id, name), child: const Text('Reset')),
+                      if (actions.canSuspend) FilledButton.tonal(onPressed: () => _suspend(context, d.id, name), child: const Text('Suspend')),
+                      if (actions.canReactivate) FilledButton.tonal(onPressed: () => _reactivate(context, d.id, name), child: const Text('Reactivate')),
                     ]),
                     const SizedBox(height: 4),
                     Text('UID: ${d.id}', style: TextStyle(fontSize: 10, color: kGrey)),

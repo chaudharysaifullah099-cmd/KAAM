@@ -179,3 +179,12 @@ ode --check functions/index.js PASS (exit 0); lutter analyze PASS; lutter test
 ## Post-Phase 4.10 corrective update (2026-12-27)
 
 Admin worker verification/suspension management fix applied on `saif-ui` (no Firebase deploy). See `docs/ADMIN_WORKER_MANAGEMENT_FIX_REPORT.md` for root cause, UI/backend/rules changes, and test evidence. Key result: dedicated Admin Worker Management screen added; suspension now requires reason and is server-audited; suspended workers blocked from worker portal/offers/acceptance; rules deny direct client/admin-client writes to approval/suspension fields.
+
+## Post-Phase 4.10 corrective update (2026-12-27, approval INTERNAL / worker actions)
+
+Admin Worker Management approval failure investigated/fixed locally (no Firebase deploy, no production data changes). See `docs/ADMIN_WORKER_APPROVAL_FAILURE_FIX_REPORT.md`.
+
+- Exact root cause (code + emulator repro): `setWorkerApproval` did unguarded `admin.auth().getUser(targetUserId)` before try/catch; missing/mismatched Auth record (or Auth lookup failure) threw unhandled error -> callable INTERNAL (`[firebase_functions/internal] internal [0]`). Fixed with safe HttpsError handling/logging.
+- UI action matrix corrected: PENDING Approve/Reject; APPROVED Suspend; SUSPENDED Reactivate; REJECTED Reset; NOT_REQUESTED guidance only (no invalid Approve). Errors now show callable code/message/details.
+- Regression/tests (kaam-efa04-rules-test): node --check PASS; firestore rules 37 PASS; storage rules 5 PASS; full integration 87 PASS + 1 unrelated rate-limit flake (isolated rerun PASS); reconcile/accept_offer/lifecycle/fail_point_guard fault-injection PASS. Flutter analyze PASS; flutter test 28 PASS.
+- APK rebuilt (debug-signed testing only): `build\app\outputs\flutter-apk\app-prod-release.apk` (55.72 MB). Production still requires deploying fixed callable(s) to `kaam-efa04` (explicit authorization required).

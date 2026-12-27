@@ -308,3 +308,14 @@ See `docs/ADMIN_WORKER_MANAGEMENT_FIX_REPORT.md`.
 - Firestore rules tightened: account-status/suspension metadata and approval reconcile/note/op fields are callable/Admin-SDK only (no admin-client direct writes).
 - Tests: `node --check` PASS; `flutter analyze` PASS; `flutter test` 27 PASS; Firestore rules 37 PASS; Storage rules 5 PASS; Functions integration 87 PASS; fail-point guard 1 PASS. Fault-injection suites not rerun (require emulator restart with fail-point env).
 - Prod APK rebuilt (`build\app\outputs\flutter-apk\app-prod-release.apk`, 58,427,104 bytes, debug-signed). No physical Android device connected; no manual device UI verification.
+
+## Post-Phase 4.10 corrective fix (2026-12-27, approval INTERNAL / worker actions)
+
+See `docs/ADMIN_WORKER_APPROVAL_FAILURE_FIX_REPORT.md`.
+
+- Root cause (local code evidence + emulator reproduction): `setWorkerApproval` crashed with unhandled INTERNAL when `admin.auth().getUser(targetUserId)` threw (e.g., Firestore worker doc exists but matching Auth record missing/mismatched). Fixed by returning clear `HttpsError` (`not-found`/safe `internal`) and logging safe context.
+- Preventive hardening: same safe Auth-user lookup handling added to `reconcileWorkerApproval`.
+- Admin Worker Management UI fixed to match required action matrix: PENDING=Details/Approve/Reject(reason); APPROVED(active)=Details/Suspend(reason); SUSPENDED=Details/Reactivate; REJECTED(active)=Details/Reset; NOT_REQUESTED=Details + guidance (no invalid Approve action exposed). Callable error details surfaced in UI.
+- Tests: node --check PASS; flutter analyze PASS; flutter test 28 PASS (includes AdminWorkerActions matrix test); Firestore rules 37 PASS; Storage rules 5 PASS; full Functions/Auth/Firestore/Storage integration 87 PASS / 1 unrelated rate-limit flake then isolated rerun PASS; reconcile fault-injection (both fail points) PASS; accept_offer/lifecycle/fail_point_guard fault-injection PASS. All emulator tests used `kaam-efa04-rules-test`.
+- APK rebuilt (debug-signed testing only): `build\app\outputs\flutter-apk\app-prod-release.apk` (55.72 MB, com.example.kaam).
+- **Production not fixed until deploy:** updated `functions/index.js` callable(s) must be deployed to `kaam-efa04` with explicit authorization; no deploy performed, no production data modified.
