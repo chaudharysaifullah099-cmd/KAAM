@@ -183,8 +183,8 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                           Container(width: 40, height: 40, decoration: BoxDecoration(color: kLightGreen, borderRadius: BorderRadius.circular(10)), child: Icon(iconFor(type), size: 20, color: kGreen)),
                           const SizedBox(width: 12),
                           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                            Text(title.isEmpty ? 'Notification' : title, style: TextStyle(fontSize: 13, fontWeight: read ? FontWeight.w500 : FontWeight.w700, color: kDark)),
-                            if (body.isNotEmpty) ...[const SizedBox(height: 2), Text(body, style: TextStyle(fontSize: 12, color: kGrey))],
+                            Text(title.isEmpty ? 'Notification' : title, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, fontWeight: read ? FontWeight.w500 : FontWeight.w700, color: kDark)),
+                            if (body.isNotEmpty) ...[const SizedBox(height: 2), Text(body, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: kGrey))],
                             const SizedBox(height: 2),
                             Text(_timeLabel(item['createdAt']), style: TextStyle(fontSize: 11, color: kGrey)),
                           ])),

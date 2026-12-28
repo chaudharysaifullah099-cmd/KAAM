@@ -10,6 +10,7 @@ import 'database/database_service.dart';
 import 'database/firestore_database_service.dart';
 import 'firebase_options.dart';
 import 'firebase_environment.dart';
+import 'firebase_emulator_config.dart';
 import 'notifications/push_notification_service.dart';
 import 'theme/app_theme.dart';
 import 'theme/theme_controller.dart';
@@ -82,10 +83,21 @@ Future<void> main() async {
   // Single Firebase initialization. Do NOT call Firebase.initializeApp again.
   // Environment selection: KAAM_ENV=prod (default) | staging.
   // Staging fails closed if staging options are not configured.
-  debugPrint('[KAAM Firebase] Environment: ${FirebaseEnvironment.name}');
-  await Firebase.initializeApp(
-    options: DefaultFirebaseOptions.currentPlatform,
+  FirebaseEmulatorConfig.ensureSafeToUse();
+  final firebaseOptions = FirebaseEmulatorConfig.useEmulators
+      ? FirebaseEmulatorConfig.demoOptionsFor(DefaultFirebaseOptions.currentPlatform)
+      : DefaultFirebaseOptions.currentPlatform;
+  debugPrint(
+    '[KAAM Firebase] Environment: ${FirebaseEnvironment.name} '
+    '(demoEmulators=${FirebaseEmulatorConfig.useEmulators}, project=${firebaseOptions.projectId})',
   );
+  await Firebase.initializeApp(options: firebaseOptions);
+
+  // Explicit local demo/testing only: route Auth/Firestore/Functions to Firebase
+  // emulators when USE_FIREBASE_EMULATORS=true. Blocked in release builds.
+  // This does NOT use production Firebase data when enabled.
+  await FirebaseEmulatorConfig.configureIfEnabled();
+  debugPrint('[KAAM Firebase] ${FirebaseEmulatorConfig.describe()}');
 
   // App Check: debug providers in debug builds only. Production providers are
   // configured for supported platforms, but enforcement is NOT enabled here.

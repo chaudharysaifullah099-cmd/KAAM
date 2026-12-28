@@ -70,15 +70,16 @@ class _SavedJobsScreenState extends State<SavedJobsScreen> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(job['title'] ?? '', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: kDark)),
+                                Text(job['title'] ?? '', maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: kDark)),
                                 const SizedBox(height: 4),
-                                Text('${job['category'] ?? ''} • Rs. ${job['price'] ?? ''}', style: TextStyle(fontSize: 12, color: kGrey)),
+                                Text('${job['category'] ?? ''} • Rs. ${job['price'] ?? ''}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: kGrey)),
                                 const SizedBox(height: 10),
-                                Row(
-                                  mainAxisAlignment: MainAxisAlignment.end,
+                                Wrap(
+                                  alignment: WrapAlignment.end,
+                                  spacing: 8,
+                                  runSpacing: 8,
                                   children: [
                                     SmallButton(text: 'Remove', onPressed: () => _remove(job['title'] ?? '')),
-                                    const SizedBox(width: 8),
                                     SmallButton(
                                       text: 'View',
                                       filled: true,

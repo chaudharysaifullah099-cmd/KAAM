@@ -182,6 +182,9 @@ class PrimaryButton extends StatelessWidget {
         ),
         child: Text(
           text,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          textAlign: TextAlign.center,
           style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
         ),
       ),
@@ -211,6 +214,9 @@ class OutlineGreenButton extends StatelessWidget {
         ),
         child: Text(
           text,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          textAlign: TextAlign.center,
           style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
         ),
       ),
@@ -310,6 +316,14 @@ class SmallButton extends StatelessWidget {
     const padding = EdgeInsets.symmetric(horizontal: 14);
     const textStyle = TextStyle(fontSize: 12, fontWeight: FontWeight.w600);
 
+    Widget label(String value) => Text(
+          value,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          softWrap: false,
+          style: textStyle,
+        );
+
     return SizedBox(
       height: 34,
       child: filled
@@ -321,8 +335,10 @@ class SmallButton extends StatelessWidget {
           elevation: 0,
           padding: padding,
           shape: shape,
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          visualDensity: VisualDensity.compact,
         ),
-        child: Text(text, style: textStyle),
+        child: label(text),
       )
           : OutlinedButton(
         onPressed: onPressed,
@@ -331,8 +347,10 @@ class SmallButton extends StatelessWidget {
           side: const BorderSide(color: kGreen),
           padding: padding,
           shape: shape,
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          visualDensity: VisualDensity.compact,
         ),
-        child: Text(text, style: textStyle),
+        child: label(text),
       ),
     );
   }
@@ -343,6 +361,17 @@ class StatusBadge extends StatelessWidget {
   final String status;
 
   const StatusBadge({super.key, required this.status});
+
+  String get _label {
+    switch (status) {
+      case 'CompletionRequested':
+        return 'Completion Requested';
+      case 'In Progress':
+        return 'In Progress';
+      default:
+        return status;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -371,7 +400,10 @@ class StatusBadge extends StatelessWidget {
         borderRadius: BorderRadius.circular(20),
       ),
       child: Text(
-        status,
+        _label,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        softWrap: false,
         style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: fg),
       ),
     );
@@ -388,14 +420,18 @@ class SectionHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     KaamThemeScope.watch(context);
     return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Text(
-          title,
-          style: TextStyle(
-              fontSize: 16, fontWeight: FontWeight.w700, color: kDark),
+        Expanded(
+          child: Text(
+            title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+                fontSize: 16, fontWeight: FontWeight.w700, color: kDark),
+          ),
         ),
-        if (onSeeAll != null)
+        if (onSeeAll != null) ...[
+          const SizedBox(width: 12),
           GestureDetector(
             onTap: onSeeAll,
             child: const Text(
@@ -404,6 +440,7 @@ class SectionHeader extends StatelessWidget {
                   fontSize: 12, fontWeight: FontWeight.w600, color: kGreen),
             ),
           ),
+        ],
       ],
     );
   }
@@ -424,6 +461,8 @@ AppBar kaamAppBar(
     title: titleWidget ??
         Text(
           title,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
           style: TextStyle(
               fontSize: 16, fontWeight: FontWeight.w700, color: kDark),
         ),

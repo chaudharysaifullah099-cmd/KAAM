@@ -1,6 +1,7 @@
 ﻿import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
+import '../auth/session.dart';
 import '../client_screens/chat_screen.dart';
 import '../database/database_service.dart';
 import '../state/app_state.dart';
@@ -63,6 +64,10 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
 
   Future<void> sendOffer() async {
     if (_submittingOffer) return;
+    if (!UserSession.canAccessWorkerPortal) {
+      showAppToast(context, 'Worker admin approval is required before submitting offers.');
+      return;
+    }
     if (_isOwnTask) {
       showAppToast(context, 'You cannot send an offer on your own task.');
       return;
@@ -131,6 +136,45 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
   @override
   Widget build(BuildContext context) {
     KaamThemeScope.watch(context);
+    if (UserSession.isWorker && !UserSession.canAccessWorkerPortal) {
+      final status = UserSession.workerApprovalStatus.trim().toLowerCase();
+      final msg = UserSession.isAccountSuspended
+          ? 'Your account is suspended. Task details are unavailable.'
+          : !UserSession.isWorkerProfileComplete
+              ? 'Complete your worker profile and get admin approval before accessing task details.'
+              : status == 'pending'
+                  ? 'Your worker verification is pending admin approval. Task details are locked until approval.'
+                  : status == 'rejected'
+                      ? 'Your worker verification was rejected. Task details are locked until admin approval.'
+                      : 'Worker admin approval is required before accessing task details.';
+      return Scaffold(
+        backgroundColor: kSurface,
+        appBar: kaamAppBar('Task Details'),
+        body: SafeArea(
+          child: ResponsiveWrapper(
+            child: Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.lock_outline, size: 44, color: kGrey),
+                    const SizedBox(height: 12),
+                    Text(
+                      'Worker approval required',
+                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: kDark),
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 8),
+                    Text(msg, textAlign: TextAlign.center, style: TextStyle(color: kGrey, height: 1.4)),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
     final km = task['km'] ?? '';
     final where = km.isEmpty ? (task['where'] ?? '') : '${task['where']} • $km km away';
 
@@ -168,12 +212,16 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
                 const SizedBox(height: 12),
                 Text(
                   task['title'] ?? '',
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                       fontSize: 20, fontWeight: FontWeight.w700, color: kDark),
                 ),
                 const SizedBox(height: 6),
                 Text(
                   'Rs. ${task['price'] ?? ''}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
                       fontSize: 20, fontWeight: FontWeight.w700, color: kGreen),
                 ),
@@ -206,6 +254,20 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
                     ),
                     child: Text(
                       'This is your own task. You cannot send an offer on it.',
+                      style: TextStyle(fontSize: 12, color: kDark),
+                    ),
+                  )
+                else if (!UserSession.canAccessWorkerPortal)
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFFF8E7),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: const Color(0xFFF0D48A)),
+                    ),
+                    child: Text(
+                      'Admin approval is required before you can submit offers. Please complete verification and wait for approval.',
                       style: TextStyle(fontSize: 12, color: kDark),
                     ),
                   )

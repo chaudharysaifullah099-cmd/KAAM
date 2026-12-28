@@ -233,7 +233,7 @@ class _ChatScreenState extends State<ChatScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(widget.name, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: kDark)),
+                  Text(widget.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: kDark)),
                   if (widget.subtitle.isNotEmpty)
                     Text(widget.subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, color: kGrey)),
                 ],

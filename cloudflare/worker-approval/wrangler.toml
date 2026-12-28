@@ -1,0 +1,16 @@
+﻿name = "kaam-worker-approval"
+main = "src/index.js"
+compatibility_date = "2026-12-27"
+workers_dev = true
+
+# Non-secret vars only. Set secrets via `wrangler secret put ...` (never commit secrets).
+[vars]
+# FIREBASE_PROJECT_ID = "kaam-efa04"
+# ALLOWED_ORIGINS = "https://your-app-domain.example,https://your-web-app.example"
+
+# Secrets (set with wrangler secret put):
+# - GOOGLE_SERVICE_ACCOUNT_JSON  (full service account JSON string; keep private)
+# - FIREBASE_PROJECT_ID          (can also be a secret; non-secret is fine)
+
+[observability]
+enabled = true

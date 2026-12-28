@@ -132,6 +132,8 @@ class _LeaveReviewScreenState extends State<LeaveReviewScreen> {
                         children: [
                           Text(
                             widget.workerName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                                 fontSize: 15,
                                 fontWeight: FontWeight.w600,
@@ -139,6 +141,8 @@ class _LeaveReviewScreenState extends State<LeaveReviewScreen> {
                           ),
                           Text(
                             widget.taskTitle,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
                             style: TextStyle(fontSize: 12, color: kGrey),
                           ),
                         ],
@@ -153,7 +157,9 @@ class _LeaveReviewScreenState extends State<LeaveReviewScreen> {
                       fontSize: 16, fontWeight: FontWeight.w700, color: kDark),
                 ),
                 const SizedBox(height: 12),
-                Row(
+                Wrap(
+                  spacing: 4,
+                  runSpacing: 4,
                   children: List.generate(5, (i) {
                     return GestureDetector(
                       onTap: () => setState(() {
@@ -161,7 +167,7 @@ class _LeaveReviewScreenState extends State<LeaveReviewScreen> {
                         ratingError = false;
                       }),
                       child: Padding(
-                        padding: const EdgeInsets.only(right: 6),
+                        padding: const EdgeInsets.only(right: 2),
                         child: Icon(
                           i < rating ? Icons.star : Icons.star_border,
                           size: 36,

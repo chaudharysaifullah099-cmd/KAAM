@@ -87,6 +87,8 @@ class WorkerDrawer extends StatelessWidget {
                   const SizedBox(height: 12),
                   Text(
                     workerName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w700,

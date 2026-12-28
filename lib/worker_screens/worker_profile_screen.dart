@@ -126,7 +126,7 @@ class _WorkerMyProfileScreenState extends State<WorkerMyProfileScreen> {
                     ),
                   ),
                   const SizedBox(height: 12),
-                  Center(child: Text(_name, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: kDark))),
+                  Center(child: Text(_name, textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: kDark))),
                   const SizedBox(height: 2),
                   Center(child: Text('Worker', style: TextStyle(fontSize: 13, color: kGrey))),
                   const SizedBox(height: 16),

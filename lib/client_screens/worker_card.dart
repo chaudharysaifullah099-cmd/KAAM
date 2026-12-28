@@ -38,11 +38,15 @@ class WorkerCard extends StatelessWidget {
               children: [
                 Text(
                   worker['name']!,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                       fontSize: 14, fontWeight: FontWeight.w600, color: kDark),
                 ),
                 Text(
                   worker['role']!,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(fontSize: 12, color: kGrey),
                 ),
                 const SizedBox(height: 2),
@@ -60,18 +64,23 @@ class WorkerCard extends StatelessWidget {
                       ),
                     ],
                   ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: const TextStyle(fontSize: 11),
                 ),
               ],
             ),
           ),
           const SizedBox(width: 8),
-          SmallButton(
-            text: 'View Profile',
-            onPressed: () => Navigator.push(
-              context,
-              MaterialPageRoute(
-                  builder: (_) => WorkerProfileScreen(worker: worker)),
+          Flexible(
+            flex: 0,
+            child: SmallButton(
+              text: 'View Profile',
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                    builder: (_) => WorkerProfileScreen(worker: worker)),
+              ),
             ),
           ),
         ],

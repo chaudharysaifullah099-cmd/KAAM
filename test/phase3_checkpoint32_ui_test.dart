@@ -30,6 +30,17 @@ void usePhoneSize(WidgetTester tester) {
   addTearDown(tester.view.resetDevicePixelRatio);
 }
 
+void approveWorkerSession() {
+  UserSession.role = 'worker';
+  UserSession.name = 'Test Worker';
+  UserSession.city = 'Lahore';
+  UserSession.skills
+    ..clear()
+    ..add('Electrical');
+  UserSession.workerApprovalStatus = 'approved';
+  UserSession.accountStatus = 'active';
+}
+
 class FakeDb extends NoOpDatabaseService {
   List<Map<String, String>> myTasksResult = [];
   List<Map<String, String>> openTasksResult = [];
@@ -220,6 +231,7 @@ void main() {
 
   testWidgets('worker browse tasks shows real open tasks', (tester) async {
     usePhoneSize(tester);
+    approveWorkerSession();
     db.openTasksResult = [
       {'id': 'tw1', 'docId': 'tw1', 'taskId': 'tw1', 'ownerId': 'client9', 'title': 'Install fan', 'status': 'Open', 'category': 'Home Services', 'description': 'Need fan installed', 'budget': '1500', 'price': '1500', 'location': 'Lahore', 'where': 'Lahore', 'due': 'Tomorrow', 'mode': 'Onsite'},
     ];
@@ -231,6 +243,7 @@ void main() {
 
   testWidgets('worker browse tasks shows empty state', (tester) async {
     usePhoneSize(tester);
+    approveWorkerSession();
     db.openTasksResult = [];
     await tester.pumpWidget(const MaterialApp(home: BrowseTasksScreen()));
     await tester.pump();

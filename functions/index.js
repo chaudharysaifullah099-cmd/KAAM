@@ -700,8 +700,22 @@ exports.setWorkerApproval = onCall(async (request) => {
   }
 
   const now = Date.now();
-  const userRecord = await admin.auth().getUser(targetUserId);
-  const existingClaims = userRecord.customClaims || {};
+  let userRecord;
+  try {
+    userRecord = await admin.auth().getUser(targetUserId);
+  } catch (e) {
+    if (e && e.code === 'auth/user-not-found') {
+      throw new HttpsError('not-found', 'Target Firebase Auth account was not found. Cannot update worker approval.');
+    }
+    console.error('setWorkerApproval: failed to load target auth user', {
+      targetUserId,
+      actorUid: adminUid,
+      code: e && e.code ? String(e.code) : null,
+      message: e && e.message ? String(e.message) : String(e),
+    });
+    throw new HttpsError('internal', 'Failed to load target authentication record for worker approval.');
+  }
+  const existingClaims = (userRecord && userRecord.customClaims) ? userRecord.customClaims : {};
   if (existingClaims.admin === true) {
     throw new HttpsError('failed-precondition', 'Admin account cannot be modified as worker applicant.');
   }
@@ -882,8 +896,22 @@ exports.reconcileWorkerApproval = onCall(async (request) => {
   const reconcileRequired = target.workerApprovalReconcileRequired === true;
   const opId = String(target.workerApprovalOpId || '');
 
-  const userRecord = await admin.auth().getUser(targetUserId);
-  const existingClaims = userRecord.customClaims || {};
+  let userRecord;
+  try {
+    userRecord = await admin.auth().getUser(targetUserId);
+  } catch (e) {
+    if (e && e.code === 'auth/user-not-found') {
+      throw new HttpsError('not-found', 'Target Firebase Auth account was not found. Cannot reconcile worker approval.');
+    }
+    console.error('reconcileWorkerApproval: failed to load target auth user', {
+      targetUserId,
+      actorUid: adminUid,
+      code: e && e.code ? String(e.code) : null,
+      message: e && e.message ? String(e.message) : String(e),
+    });
+    throw new HttpsError('internal', 'Failed to load target authentication record for reconciliation.');
+  }
+  const existingClaims = (userRecord && userRecord.customClaims) ? userRecord.customClaims : {};
   if (existingClaims.admin === true) {
     throw new HttpsError('failed-precondition', 'Admin account cannot be modified as worker applicant.');
   }
@@ -898,8 +926,30 @@ exports.reconcileWorkerApproval = onCall(async (request) => {
   await admin.auth().setCustomUserClaims(targetUserId, nextClaims);
 
   // Verify claim actually applied before clearing deny barrier.
-  const verifiedUser = await admin.auth().getUser(targetUserId);
-  const verifiedClaims = verifiedUser.customClaims || {};
+  let verifiedUser;
+  try {
+    verifiedUser = await admin.auth().getUser(targetUserId);
+  } catch (e) {
+    console.error('reconcileWorkerApproval: failed to verify target auth user after claim update', {
+      targetUserId,
+      actorUid: adminUid,
+      code: e && e.code ? String(e.code) : null,
+      message: e && e.message ? String(e.message) : String(e),
+    });
+    try {
+      await recordApprovalError({
+        targetUserId,
+        actorUid: adminUid,
+        action: 'reconcile',
+        intendedStatus: status,
+        reconcileRequired: true,
+        claimVerificationReadFailed: true,
+        originalError: String(e && e.message ? e.message : e),
+      });
+    } catch (_) {}
+    throw new HttpsError('aborted', 'Reconciliation could not verify claim update; worker access remains denied.');
+  }
+  const verifiedClaims = (verifiedUser && verifiedUser.customClaims) ? verifiedUser.customClaims : {};
   if (verifiedClaims.workerApproved !== shouldHaveWorkerClaim) {
     try {
       await recordApprovalError({
@@ -1130,29 +1180,51 @@ exports.editTask = onCall(async (request) => {
       deadline: deadline || String(task.deadline || existingData.deadline || ''),
       workType: workType || String(task.workType || existingData.workType || ''),
       data: nextData,
-      status: 'Pending Admin Approval',
-      approvalStatus: 'pending_admin_approval',
+      status: 'Open',
+      approvalStatus: 'not_required',
       taskApprovalReason: null,
       reviewedBy: null,
       reviewedAt: null,
       approvedAt: null,
       rejectedAt: null,
       updatedAt: now,
-      resubmittedAt: now,
+      resubmittedAt: null,
       previousStatusBeforeEdit: status,
     };
     tx.update(taskRef, patch);
 
-    // Any material edit requires admin re-review; remove stale worker-visible mirror.
-    if (openMirrorSnap.exists) {
-      tx.delete(openMirrorRef);
-    }
+    // Keep worker-visible open mirror in sync (no admin re-review required).
+    const mirrorData = {
+      kind: 'open',
+      taskId,
+      ownerId: uid,
+      data: {
+        taskId,
+        title,
+        category: String(patch.category || 'Other'),
+        due: patch.deadline ? `Due ${patch.deadline}` : 'Due soon',
+        price: String(patch.budget || '0').replace(/[^0-9]/g, ''),
+        where: String(patch.location || 'Remote'),
+        mode: String(patch.workType || 'Remote'),
+        km: String((openMirrorSnap.data() || {}).data?.km || ''),
+        client: String((openMirrorSnap.data() || {}).data?.client || existingData.client || 'Client'),
+        ownerId: uid,
+        posted: String((openMirrorSnap.data() || {}).data?.posted || 'Just now'),
+        description: String(patch.description || ''),
+      },
+      title,
+      status: 'Open',
+      approvalStatus: 'not_required',
+      createdAt: Number(task.createdAt || (openMirrorSnap.data() || {}).createdAt || now),
+      updatedAt: now,
+    };
+    tx.set(openMirrorRef, mirrorData, { merge: true });
 
     tx.set(db.collection('admin_logs').doc(), {
-      action: 'task_edited_resubmitted',
+      action: 'task_edited',
       targetType: 'task',
       targetId: taskId,
-      meta: { from: status, to: 'Pending Admin Approval' },
+      meta: { from: status, to: 'Open' },
       actorUid: uid,
       actorRole: 'client',
       createdAt: now,
@@ -1160,7 +1232,7 @@ exports.editTask = onCall(async (request) => {
     });
   });
 
-  return { ok: true, taskId, status: 'Pending Admin Approval' };
+  return { ok: true, taskId, status: 'Open' };
 });
 
 exports.createReport = onCall(async (request) => {
