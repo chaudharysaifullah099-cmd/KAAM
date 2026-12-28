@@ -378,7 +378,11 @@ class FirestoreDatabaseService implements DatabaseService {
     final workers = <Map<String, String>>[];
     for (final doc in snapshot.docs) {
       final item = stringMap(doc.data()['data']);
-      if (item.isNotEmpty) workers.add(item);
+      if (item.isNotEmpty) {
+        item.putIfAbsent('id', () => doc.id);
+        item.putIfAbsent('workerId', () => doc.id);
+        workers.add(item);
+      }
     }
     if (workers.isNotEmpty) {
       workerList
@@ -392,8 +396,23 @@ class FirestoreDatabaseService implements DatabaseService {
     final snapshot = await _db.collection('reviews').get();
     final reviews = <Map<String, String>>[];
     for (final doc in snapshot.docs) {
-      final item = stringMap(doc.data()['data']);
-      if (item.isNotEmpty) reviews.add(item);
+      final data = doc.data();
+      final item = stringMap(data['data']);
+      if (item.isEmpty) continue;
+      item['id'] = doc.id;
+      if (data['reviewedUserId'] != null) {
+        item['reviewedUserId'] = data['reviewedUserId'].toString();
+      }
+      if (data['rating'] != null) {
+        item['rating'] = data['rating'].toString();
+      }
+      if (data['jobId'] != null) {
+        item['jobId'] = data['jobId'].toString();
+      }
+      if (data['taskId'] != null) {
+        item['taskId'] = data['taskId'].toString();
+      }
+      reviews.add(item);
     }
     if (reviews.isNotEmpty) {
       appState.reviews
@@ -546,7 +565,7 @@ class FirestoreDatabaseService implements DatabaseService {
           user['role'] = UserSession.role;
         }
         if (UserSession.city.isNotEmpty) user['city'] = UserSession.city;
-        if (UserSession.bio.isNotEmpty) user['bio'] = UserSession.bio;
+        user['bio'] = UserSession.bio;
         if (UserSession.skills.isNotEmpty) {
           user['skills'] = UserSession.skills.toList();
         }
@@ -583,6 +602,8 @@ class FirestoreDatabaseService implements DatabaseService {
           final existingScore = (existingWorkerInner['score'] ?? '').toString().trim();
           await workerRef.set({
             'data': {
+              'id': uid,
+              'workerId': uid,
               'initials': initials,
               'name': UserSession.name,
               'role': UserSession.skills.isNotEmpty
@@ -592,11 +613,12 @@ class FirestoreDatabaseService implements DatabaseService {
                   ? UserSession.skills.first
                   : 'Other',
               // Preserve existing stats; new workers start at zero.
-              'score': existingScore.isEmpty ? '90' : existingScore,
+              'score': existingScore.isEmpty ? '0' : existingScore,
               'tasks': existingTasks.isEmpty ? '0' : existingTasks,
               'city': UserSession.city,
               'bio': UserSession.bio,
               'skills': UserSession.skills.join(', '),
+              'workPreference': UserSession.workPreference,
             },
             'updatedAt': DateTime.now().millisecondsSinceEpoch,
           }, SetOptions(merge: true));
@@ -1156,6 +1178,88 @@ class FirestoreDatabaseService implements DatabaseService {
   }
 
   @override
+  Future<Map<String, dynamic>> updateOffer({
+    required String offerId,
+    required String price,
+    required String message,
+  }) async {
+    final uid = _uid;
+    if (uid == null) return {'ok': false, 'message': 'You must be signed in.'};
+    final id = offerId.trim();
+    final cleanedPrice = price.replaceAll(',', '').trim();
+    final parsedPrice = num.tryParse(cleanedPrice);
+    final trimmedMessage = message.trim();
+    if (id.isEmpty) {
+      return {'ok': false, 'message': 'Offer ID is missing.'};
+    }
+    if (parsedPrice == null || parsedPrice <= 0) {
+      return {'ok': false, 'message': 'Enter a valid offer amount.'};
+    }
+    if (trimmedMessage.length < 10) {
+      return {'ok': false, 'message': 'Offer message must be at least 10 characters.'};
+    }
+    try {
+      final ref = _db.collection('offers').doc(id);
+      final snap = await ref.get();
+      if (!snap.exists) {
+        return {'ok': false, 'message': 'Offer not found.'};
+      }
+      final data = snap.data() ?? const <String, dynamic>{};
+      if ((data['workerId'] ?? '').toString() != uid) {
+        return {'ok': false, 'message': 'You can only edit your own offers.'};
+      }
+      if ((data['status'] ?? 'Pending').toString() != 'Pending') {
+        return {'ok': false, 'message': 'Only pending offers can be edited.'};
+      }
+      // Matches firestore.rules offerWorkerUpdateAllowed(): only price, message, updatedAt.
+      await ref.update({
+        'price': cleanedPrice,
+        'message': trimmedMessage,
+        'updatedAt': DateTime.now().millisecondsSinceEpoch,
+      });
+      return {'ok': true, 'message': 'Offer updated.', 'offerId': id, 'price': cleanedPrice, 'status': 'Pending'};
+    } catch (e, stack) {
+      _report(e, stack);
+      return {'ok': false, 'message': firestoreMessage(e)};
+    }
+  }
+
+  @override
+  Future<List<Map<String, String>>> getReviewsForWorker(String workerId) async {
+    final target = workerId.trim();
+    if (target.isEmpty) return [];
+    try {
+      final snap = await _db
+          .collection('reviews')
+          .where('reviewedUserId', isEqualTo: target)
+          .get();
+      final docs = snap.docs.toList()
+        ..sort((a, b) => createdAt(b).compareTo(createdAt(a)));
+      return docs.map((doc) {
+        final data = doc.data();
+        final nested = (data['data'] is Map)
+            ? Map<String, dynamic>.from(data['data'] as Map)
+            : const <String, dynamic>{};
+        return <String, String>{
+          'id': doc.id,
+          'reviewedUserId': (data['reviewedUserId'] ?? '').toString(),
+          'reviewerId': (data['reviewerId'] ?? data['authorId'] ?? '').toString(),
+          'name': (data['reviewerName'] ?? nested['name'] ?? 'Client').toString(),
+          'task': (data['taskTitle'] ?? nested['task'] ?? '').toString(),
+          'text': (data['text'] ?? nested['text'] ?? '').toString(),
+          'rating': (data['rating'] ?? nested['rating'] ?? '').toString(),
+          'jobId': (data['jobId'] ?? '').toString(),
+          'taskId': (data['taskId'] ?? '').toString(),
+          'createdAt': (data['createdAt'] ?? '').toString(),
+        };
+      }).toList();
+    } catch (e, stack) {
+      _report(e, stack);
+      return [];
+    }
+  }
+
+  @override
   Future<Map<String, dynamic>> cancelTask(String taskId) async {
     if (_uid == null) return {'ok': false, 'message': 'You must be signed in.'};
     try {
@@ -1294,32 +1398,95 @@ class FirestoreDatabaseService implements DatabaseService {
     };
   }
 
-  Map<String, String> _taskFromDoc(DocumentSnapshot<Map<String, dynamic>> d) {
-    final data = d.data() ?? {};
-    final nested = (data['data'] is Map) ? Map<String, dynamic>.from(data['data'] as Map) : const <String, dynamic>{};
-    final status = (data['status'] ?? 'Open').toString();
+  /// Maps a Firestore `tasks` document (either `client` or worker-visible `open`
+  /// mirror) into the unified map shape used across client and worker screens.
+  static Map<String, String> mapTaskDocData(String docId, Map<String, dynamic> data) {
+    final nested = (data['data'] is Map)
+        ? Map<String, dynamic>.from(data['data'] as Map)
+        : const <String, dynamic>{};
+
+    String pick(List<Object?> candidates) {
+      for (final c in candidates) {
+        final s = (c ?? '').toString().trim();
+        if (s.isNotEmpty) return s;
+      }
+      return '';
+    }
+
+    final status = pick([data['status'], nested['status']]).isEmpty
+        ? 'Open'
+        : pick([data['status'], nested['status']]);
+    final price = pick([data['price'], nested['price'], data['budget'], nested['budget']]);
+    final budget = pick([data['budget'], nested['budget'], data['price'], nested['price']]);
+    final mode = pick([data['mode'], nested['mode'], data['workType'], nested['workType']]);
+    final workType = pick([data['workType'], nested['workType'], data['mode'], nested['mode']]);
+    final deadline = pick([data['deadline'], nested['deadline']]);
+    final due = pick([
+      data['due'],
+      nested['due'],
+      deadline.isNotEmpty ? 'Due $deadline' : '',
+    ]);
+    final where = pick([
+      data['where'],
+      nested['where'],
+      data['location'],
+      nested['location'],
+      mode == 'Remote' ? 'Remote' : '',
+    ]);
+    final location = pick([data['location'], nested['location'], data['where'], nested['where']]);
+    final client = pick([data['client'], nested['client'], data['clientName'], nested['clientName']]);
+    String posted = pick([data['posted'], nested['posted']]);
+    if (posted.isEmpty) {
+      final created = data['createdAt'];
+      if (created is int && created > 0) {
+        final dt = DateTime.fromMillisecondsSinceEpoch(created).toLocal();
+        posted = 'Posted ${dt.year}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')}';
+      }
+    }
+
     return {
-      'id': d.id,
-      'docId': d.id,
-      'taskId': (data['taskId'] ?? d.id).toString(),
-      'ownerId': (data['ownerId'] ?? '').toString(),
-      'title': (data['title'] ?? nested['title'] ?? '').toString(),
-      'category': (data['category'] ?? nested['category'] ?? '').toString(),
-      'budget': (data['budget'] ?? nested['budget'] ?? '').toString(),
+      'id': docId,
+      'docId': docId,
+      'taskId': pick([data['taskId'], nested['taskId'], docId]),
+      'ownerId': pick([data['ownerId'], nested['ownerId']]),
+      'title': pick([data['title'], nested['title']]),
+      'category': pick([data['category'], nested['category']]),
+      'budget': budget,
+      'price': price,
       'status': status,
-      'info': (data['info'] ?? (status == 'Pending Admin Approval' ? 'Waiting for admin approval' : (status == 'Rejected' ? 'Rejected by admin' : ''))).toString(),
-      'action': (data['action'] ?? (status == 'Open' ? 'View Offers' : 'View')).toString(),
-      'location': (data['location'] ?? nested['location'] ?? '').toString(),
-      'deadline': (data['deadline'] ?? nested['deadline'] ?? '').toString(),
-      'workType': (data['workType'] ?? nested['workType'] ?? '').toString(),
-      'description': (data['description'] ?? nested['description'] ?? '').toString(),
-      'imagePath': (data['imagePath'] ?? nested['imagePath'] ?? '').toString(),
-      'workerId': (data['workerId'] ?? '').toString(),
-      'clientId': (data['clientId'] ?? data['ownerId'] ?? '').toString(),
-      'jobId': (data['jobId'] ?? '').toString(),
-      'taskApprovalReason': (data['taskApprovalReason'] ?? '').toString(),
-      'approvalStatus': (data['approvalStatus'] ?? '').toString(),
+      'info': pick([
+        data['info'],
+        nested['info'],
+        status == 'Pending Admin Approval'
+            ? 'Waiting for admin approval'
+            : (status == 'Rejected' ? 'Rejected by admin' : ''),
+      ]),
+      'action': pick([
+        data['action'],
+        nested['action'],
+        status == 'Open' ? 'View Offers' : 'View',
+      ]),
+      'location': location,
+      'where': where,
+      'deadline': deadline,
+      'due': due,
+      'workType': workType,
+      'mode': mode,
+      'km': pick([data['km'], nested['km']]),
+      'client': client,
+      'posted': posted,
+      'description': pick([data['description'], nested['description']]),
+      'imagePath': pick([data['imagePath'], nested['imagePath']]),
+      'workerId': pick([data['workerId']]),
+      'clientId': pick([data['clientId'], data['ownerId'], nested['ownerId']]),
+      'jobId': pick([data['jobId']]),
+      'taskApprovalReason': pick([data['taskApprovalReason']]),
+      'approvalStatus': pick([data['approvalStatus']]),
     };
+  }
+
+  Map<String, String> _taskFromDoc(DocumentSnapshot<Map<String, dynamic>> d) {
+    return mapTaskDocData(d.id, d.data() ?? const <String, dynamic>{});
   }
 
   Map<String, String> _jobFromDoc(DocumentSnapshot<Map<String, dynamic>> d) {
@@ -1606,16 +1773,24 @@ class FirestoreDatabaseService implements DatabaseService {
         await batch.commit();
       });
 
-  String _savedJobDocId(String title) => Uri.encodeComponent('${_uid ?? ''}_$title');
+  String _savedJobDocId(String key) => Uri.encodeComponent('${_uid ?? ''}_$key');
+
+  String _savedJobKeyForTask(Map<String, String> job) {
+    final taskId = (job['taskId'] ?? job['docId'] ?? '').trim();
+    if (taskId.isNotEmpty) return taskId;
+    return (job['title'] ?? '').trim();
+  }
 
   @override
   Future<void> saveJob(Map<String, String> job) => _run(() async {
         final uid = _uid;
         if (uid == null) return;
-        final title = job['title'] ?? '';
-        if (title.isEmpty) return;
-        await _db.collection('savedJobs').doc(_savedJobDocId(title)).set({
+        final key = _savedJobKeyForTask(job);
+        if (key.isEmpty) return;
+        final title = (job['title'] ?? '').trim();
+        await _db.collection('savedJobs').doc(_savedJobDocId(key)).set({
           'ownerId': uid,
+          'taskId': (job['taskId'] ?? job['docId'] ?? '').trim(),
           'title': title,
           'data': job,
           'createdAt': DateTime.now().millisecondsSinceEpoch,
@@ -1623,10 +1798,24 @@ class FirestoreDatabaseService implements DatabaseService {
       });
 
   @override
-  Future<void> removeSavedJob(String title) => _run(() async {
+  Future<void> removeSavedJob(String keyOrTitle) => _run(() async {
         final uid = _uid;
-        if (uid == null) return;
-        await _db.collection('savedJobs').doc(_savedJobDocId(title)).delete();
+        final needle = keyOrTitle.trim();
+        if (uid == null || needle.isEmpty) return;
+        await _db.collection('savedJobs').doc(_savedJobDocId(needle)).delete();
+        // Clean up any legacy title-keyed saved doc for this user if present.
+        final byTaskId = await _db
+            .collection('savedJobs')
+            .where('ownerId', isEqualTo: uid)
+            .where('taskId', isEqualTo: needle)
+            .get();
+        if (byTaskId.docs.isNotEmpty) {
+          final batch = _db.batch();
+          for (final d in byTaskId.docs) {
+            batch.delete(d.reference);
+          }
+          await batch.commit();
+        }
       });
 
   @override
@@ -1638,8 +1827,10 @@ class FirestoreDatabaseService implements DatabaseService {
           .collection('savedJobs')
           .where('ownerId', isEqualTo: uid)
           .get();
+      final docs = snapshot.docs.toList()
+        ..sort((a, b) => createdAt(b).compareTo(createdAt(a)));
       final items = <Map<String, String>>[];
-      for (final doc in snapshot.docs) {
+      for (final doc in docs) {
         final data = stringMap(doc.data()['data']);
         if (data.isNotEmpty) items.add(data);
       }
@@ -1651,12 +1842,20 @@ class FirestoreDatabaseService implements DatabaseService {
   }
 
   @override
-  Future<bool> isJobSaved(String title) async {
+  Future<bool> isJobSaved(String keyOrTitle) async {
     final uid = _uid;
-    if (uid == null) return false;
+    final needle = keyOrTitle.trim();
+    if (uid == null || needle.isEmpty) return false;
     try {
-      final doc = await _db.collection('savedJobs').doc(_savedJobDocId(title)).get();
-      return doc.exists;
+      final doc = await _db.collection('savedJobs').doc(_savedJobDocId(needle)).get();
+      if (doc.exists) return true;
+      final byTaskId = await _db
+          .collection('savedJobs')
+          .where('ownerId', isEqualTo: uid)
+          .where('taskId', isEqualTo: needle)
+          .limit(1)
+          .get();
+      return byTaskId.docs.isNotEmpty;
     } catch (_) {
       return false;
     }

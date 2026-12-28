@@ -3,8 +3,10 @@ import 'package:flutter/material.dart';
 import '../client_screens/chat_screen.dart';
 import '../database/database_service.dart';
 import '../widgets/widgets.dart';
+import 'browse_task_screen.dart';
 import 'earning_screen.dart';
 import 'my_job_screen.dart';
+import 'verification_screen.dart';
 
 class WorkerNotificationsScreen extends StatefulWidget {
   const WorkerNotificationsScreen({super.key});
@@ -78,8 +80,35 @@ class _WorkerNotificationsScreenState extends State<WorkerNotificationsScreen> {
         Navigator.push(context, MaterialPageRoute(builder: (_) => const EarningsScreen()));
         return;
       case 'accepted':
+        Navigator.push(context, MaterialPageRoute(builder: (_) => const MyJobsScreen(initialFilter: 'Assigned')));
+        return;
       case 'job_completed':
-        Navigator.push(context, MaterialPageRoute(builder: (_) => const MyJobsScreen(initialFilter: 'In Progress')));
+        Navigator.push(context, MaterialPageRoute(builder: (_) => const MyJobsScreen(initialFilter: 'Completed')));
+        return;
+      case 'verification':
+        Navigator.push(context, MaterialPageRoute(builder: (_) => const VerificationScreen()));
+        return;
+      case 'task':
+        Navigator.push(context, MaterialPageRoute(builder: (_) => const BrowseTasksScreen()));
+        return;
+      case 'dispute_status':
+        await showDialog<void>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: Text((item['title'] ?? 'Dispute update').toString()),
+            content: Text('${(item['body'] ?? '').toString().isNotEmpty ? '${item['body']}\n\n' : ''}${_timeLabel(item['createdAt'])}'),
+            actions: [
+              TextButton(
+                onPressed: () {
+                  Navigator.pop(ctx);
+                  Navigator.push(context, MaterialPageRoute(builder: (_) => const MyJobsScreen()));
+                },
+                child: const Text('View Jobs'),
+              ),
+              TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
+            ],
+          ),
+        );
         return;
       default:
         await showDialog<void>(context: context, builder: (ctx) => AlertDialog(

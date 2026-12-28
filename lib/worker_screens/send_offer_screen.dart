@@ -5,18 +5,42 @@ import '../widgets/widgets.dart';
 
 class SendOfferScreen extends StatefulWidget {
   final Map<String, String> task;
+  final String? initialPrice;
+  final String? initialMessage;
+  final String screenTitle;
+  final String submitLabel;
 
-  const SendOfferScreen({super.key, required this.task});
+  const SendOfferScreen({
+    super.key,
+    required this.task,
+    this.initialPrice,
+    this.initialMessage,
+    this.screenTitle = 'Send Offer',
+    this.submitLabel = 'Send Offer',
+  });
 
   @override
   State<SendOfferScreen> createState() => _SendOfferScreenState();
 }
 
 class _SendOfferScreenState extends State<SendOfferScreen> {
+  String get _taskPriceRaw {
+    final p = (widget.task['price'] ?? '').trim();
+    if (p.isNotEmpty) return p;
+    return (widget.task['budget'] ?? '').trim();
+  }
+
+  String get _cleanPrice => _taskPriceRaw
+      .replaceFirst(RegExp(r'^rs\.?\s*', caseSensitive: false), '')
+      .replaceAll(',', '')
+      .trim();
+
   late final priceController = TextEditingController(
-    text: widget.task['price']!.replaceAll(',', ''),
+    text: (widget.initialPrice ?? _cleanPrice).replaceAll(',', '').trim(),
   );
-  final messageController = TextEditingController();
+  late final messageController = TextEditingController(
+    text: widget.initialMessage ?? '',
+  );
 
   String? priceError;
   String? messageError;
@@ -29,7 +53,7 @@ class _SendOfferScreenState extends State<SendOfferScreen> {
   }
 
   void submit() {
-    final priceText = priceController.text.trim();
+    final priceText = priceController.text.replaceAll(',', '').trim();
     final price = int.tryParse(priceText);
     final message = messageController.text.trim();
 
@@ -45,7 +69,7 @@ class _SendOfferScreenState extends State<SendOfferScreen> {
       if (message.isEmpty) {
         messageError = 'Write a short message';
       } else if (message.length < 10) {
-        messageError = 'Write a few more words';
+        messageError = 'Write at least 10 characters';
       } else {
         messageError = null;
       }
@@ -53,7 +77,6 @@ class _SendOfferScreenState extends State<SendOfferScreen> {
 
     if (priceError != null || messageError != null) return;
 
-    // Firebase save will go here
     Navigator.pop(context, <String, String>{
       'price': formatAmount(price!),
       'message': message,
@@ -63,9 +86,13 @@ class _SendOfferScreenState extends State<SendOfferScreen> {
   @override
   Widget build(BuildContext context) {
     KaamThemeScope.watch(context);
+    final title = (widget.task['title'] ?? widget.task['taskTitle'] ?? 'Task').trim();
+    final budgetDisplay =
+        _cleanPrice.isEmpty ? 'Budget TBD' : 'Client budget: Rs. $_cleanPrice';
+
     return Scaffold(
       backgroundColor: kSurface,
-      appBar: kaamAppBar('Send Offer'),
+      appBar: kaamAppBar(widget.screenTitle),
       body: SafeArea(
         child: SingleChildScrollView(
           child: ResponsiveWrapper(
@@ -83,15 +110,16 @@ class _SendOfferScreenState extends State<SendOfferScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        widget.task['title']!,
+                        title.isEmpty ? 'Task' : title,
                         style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w600,
-                            color: kDark),
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: kDark,
+                        ),
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        'Client budget: Rs. ${widget.task['price']}',
+                        budgetDisplay,
                         style: TextStyle(fontSize: 12, color: kGrey),
                       ),
                     ],
@@ -109,14 +137,14 @@ class _SendOfferScreenState extends State<SendOfferScreen> {
                 const SizedBox(height: 16),
                 AppTextField(
                   label: 'Message to the client',
-                  hint: 'Tell them why you are a good fit',
+                  hint: 'Tell them why you are a good fit (min 10 characters)',
                   controller: messageController,
                   maxLines: 4,
                   errorText: messageError,
                   onChanged: (_) => setState(() => messageError = null),
                 ),
                 const SizedBox(height: 24),
-                PrimaryButton(text: 'Send Offer', onPressed: submit),
+                PrimaryButton(text: widget.submitLabel, onPressed: submit),
               ],
             ),
           ),

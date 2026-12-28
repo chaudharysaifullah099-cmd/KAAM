@@ -7,6 +7,51 @@ import '../widgets/widgets.dart';
 import 'worker_sample_data.dart';
 import 'worker_task_card.dart';
 
+/// Shared helper so WorkerHomeScreen category chips and BrowseTasksScreen
+/// filter groups both match tasks consistently.
+bool taskMatchesCategoryFilter(Map<String, String> task, String? filter) {
+  final f = (filter ?? '').trim();
+  if (f.isEmpty || f.toLowerCase() == 'all') return true;
+  final rawCategory = (task['category'] ?? '').trim().toLowerCase();
+  final hay = '${task['category'] ?? ''} ${task['title'] ?? ''} ${task['description'] ?? ''}'.toLowerCase();
+  final target = f.toLowerCase();
+
+  // Exact or substring match for specific chips (Design, IT Support, Writing, Tutoring, etc.).
+  if (rawCategory == target || rawCategory.contains(target)) return true;
+
+  switch (target) {
+    case 'marketing':
+      return hay.contains('market') || hay.contains('seo') || hay.contains('social media');
+    case 'home services':
+      return hay.contains('clean') ||
+          hay.contains('repair') ||
+          hay.contains('home') ||
+          hay.contains('install') ||
+          hay.contains('plumb') ||
+          hay.contains('electric');
+    case 'design & creative':
+      return hay.contains('design') ||
+          hay.contains('logo') ||
+          hay.contains('ui') ||
+          hay.contains('ux') ||
+          hay.contains('video') ||
+          hay.contains('poster') ||
+          hay.contains('graphic') ||
+          hay.contains('writing') ||
+          hay.contains('content');
+    case 'technology':
+      return hay.contains('web') ||
+          hay.contains('app') ||
+          hay.contains('software') ||
+          hay.contains('it support') ||
+          hay.contains('laptop') ||
+          hay.contains('tech') ||
+          hay.contains('data');
+    default:
+      return hay.contains(target);
+  }
+}
+
 class BrowseTasksScreen extends StatefulWidget {
   final String? query;
   final String? category;
@@ -38,11 +83,17 @@ class _BrowseTasksScreenState extends State<BrowseTasksScreen> {
 
   static const filterCategories = [
     'All',
+    'Design',
+    'IT Support',
+    'Writing',
+    'Tutoring',
     'Technology',
     'Design & Creative',
     'Home Services',
     'Marketing',
   ];
+
+  static const filterModes = ['All', 'Nearby', 'Remote'];
 
   @override
   void initState() {
@@ -126,34 +177,40 @@ class _BrowseTasksScreenState extends State<BrowseTasksScreen> {
     }
   }
 
-  String _groupForTask(Map<String, String> task) {
-    final raw = '${task['category'] ?? ''} ${task['title'] ?? ''}'.toLowerCase();
-    if (raw.contains('market')) return 'Marketing';
-    if (raw.contains('clean') || raw.contains('repair') || raw.contains('home') || raw.contains('install') || raw.contains('plumb') || raw.contains('electric')) {
-      return 'Home Services';
-    }
-    if (raw.contains('design') || raw.contains('logo') || raw.contains('ui') || raw.contains('ux') || raw.contains('video') || raw.contains('poster') || raw.contains('graphic') || raw.contains('writing') || raw.contains('content')) {
-      return 'Design & Creative';
-    }
-    if (raw.contains('web') || raw.contains('app') || raw.contains('software') || raw.contains('it') || raw.contains('laptop') || raw.contains('tech') || raw.contains('data')) {
-      return 'Technology';
-    }
-    return 'Design & Creative';
-  }
-
   bool _matchesSkill(Map<String, String> task) {
-    final skills = workerSkills.map((s) => s.toLowerCase()).toList();
+    final skills = UserSession.skills.map((s) => s.trim().toLowerCase()).where((s) => s.isNotEmpty).toList();
     if (skills.isEmpty) return true;
     final hay = '${task['title'] ?? ''} ${task['category'] ?? ''} ${task['description'] ?? ''}'.toLowerCase();
-    return skills.any((s) => hay.contains(s.toLowerCase().split(' ').first));
+    return skills.any((s) {
+      final firstToken = s.split(RegExp(r'\s+')).first;
+      return hay.contains(s) || (firstToken.length >= 2 && hay.contains(firstToken));
+    });
+  }
+
+  bool get _hasActiveFilters =>
+      (category != null && category != 'All') ||
+      (mode != null && mode != 'All') ||
+      skillMatchOnly ||
+      searchController.text.trim().isNotEmpty;
+
+  void _clearFilters() {
+    searchController.clear();
+    setState(() {
+      category = null;
+      mode = null;
+      skillMatchOnly = false;
+    });
   }
 
   List<Map<String, String>> get visibleTasks {
     final query = searchController.text.trim().toLowerCase();
 
     return _tasks.where((task) {
-      if (category != null && category != 'All' && _groupForTask(task) != category) return false;
-      if (mode != null && task['mode'] != mode) return false;
+      if (!taskMatchesCategoryFilter(task, category)) return false;
+      if (mode != null && mode != 'All') {
+        final taskMode = (task['mode'] ?? task['workType'] ?? '').trim().toLowerCase();
+        if (taskMode != mode!.trim().toLowerCase()) return false;
+      }
       if (skillMatchOnly && !_matchesSkill(task)) return false;
       if (query.isEmpty) return true;
 
@@ -211,6 +268,21 @@ class _BrowseTasksScreenState extends State<BrowseTasksScreen> {
                     }).toList(),
                   ),
                   const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: filterModes.map((m) {
+                      final selected = (mode ?? 'All').toLowerCase() == m.toLowerCase();
+                      return SelectChip(
+                        label: m,
+                        selected: selected,
+                        onTap: () => setState(() {
+                          mode = m == 'All' ? null : m;
+                        }),
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 10),
                   Row(
                     children: [
                       const Icon(Icons.tune, size: 16, color: kGreen),
@@ -224,6 +296,24 @@ class _BrowseTasksScreenState extends State<BrowseTasksScreen> {
                       ),
                     ],
                   ),
+                  if (!_loading && _error == null && _canSubmitOffers)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Row(
+                        children: [
+                          Text(
+                            tasks.length == 1 ? '1 task found' : '${tasks.length} tasks found',
+                            style: TextStyle(fontSize: 12, color: kGrey),
+                          ),
+                          const Spacer(),
+                          if (_hasActiveFilters)
+                            TextButton(
+                              onPressed: _clearFilters,
+                              child: const Text('Clear filters'),
+                            ),
+                        ],
+                      ),
+                    ),
                   if (!_canSubmitOffers && _approvalMessage.isNotEmpty) ...[
                     const SizedBox(height: 8),
                     Container(
@@ -255,7 +345,23 @@ class _BrowseTasksScreenState extends State<BrowseTasksScreen> {
                   else if (tasks.isEmpty)
                     Padding(
                       padding: const EdgeInsets.symmetric(vertical: 40),
-                      child: Center(child: Text('No open tasks available right now.', style: TextStyle(color: kGrey))),
+                      child: Center(
+                        child: Column(
+                          children: [
+                            Text(
+                              _tasks.isNotEmpty && _hasActiveFilters
+                                  ? 'No tasks match your current filters.'
+                                  : 'No open tasks available right now.',
+                              style: TextStyle(color: kGrey),
+                              textAlign: TextAlign.center,
+                            ),
+                            if (_tasks.isNotEmpty && _hasActiveFilters) ...[
+                              const SizedBox(height: 10),
+                              SmallButton(text: 'Clear filters', filled: true, onPressed: _clearFilters),
+                            ],
+                          ],
+                        ),
+                      ),
                     )
                   else
                     ...tasks.map((t) => WorkerTaskCard(task: t)),

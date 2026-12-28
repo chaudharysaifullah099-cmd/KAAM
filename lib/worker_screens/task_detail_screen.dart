@@ -6,6 +6,7 @@ import '../client_screens/chat_screen.dart';
 import '../database/database_service.dart';
 import '../state/app_state.dart';
 import '../widgets/widgets.dart';
+import 'my_offers_screen.dart';
 import 'send_offer_screen.dart';
 import 'worker_sample_data.dart';
 import 'worker_task_card.dart';
@@ -25,19 +26,75 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
   bool _saved = false;
   bool _checkedSaved = false;
   bool _submittingOffer = false;
+  String? _existingOfferStatus;
 
-  String? get _uid => FirebaseAuth.instance.currentUser?.uid;
-  bool get _isOwnTask => (task['ownerId'] ?? '') == _uid;
-  bool get applied => appliedTasks.contains(task['title']);
+  String? get _uid {
+    try {
+      return FirebaseAuth.instance.currentUser?.uid;
+    } catch (_) {
+      return null;
+    }
+  }
+  String get _taskId => (task['taskId'] ?? task['docId'] ?? task['id'] ?? '').trim();
+  String get _savedKey => _taskId.isNotEmpty ? _taskId : (task['title'] ?? '').trim();
+  bool get _isOwnTask => _uid != null && _uid!.isNotEmpty && (task['ownerId'] ?? '') == _uid;
+  bool get _hasActiveOffer {
+    final s = (_existingOfferStatus ?? '').trim().toLowerCase();
+    return s == 'pending' || s == 'accepted';
+  }
+  String get _currentWorkerName {
+    final name = UserSession.name.trim();
+    return name.isEmpty ? 'Worker' : name;
+  }
+
+  String get _priceDisplay {
+    final raw = (task['price'] ?? '').trim().isNotEmpty
+        ? task['price']!.trim()
+        : (task['budget'] ?? '').trim();
+    final clean = raw.replaceFirst(RegExp(r'^rs\.?\s*', caseSensitive: false), '').trim();
+    return clean.isEmpty ? 'Budget TBD' : 'Rs. $clean';
+  }
+
+  String get _whereDisplay {
+    final km = (task['km'] ?? '').trim();
+    final base = (task['where'] ?? '').trim().isNotEmpty
+        ? task['where']!.trim()
+        : ((task['location'] ?? '').trim().isNotEmpty
+            ? task['location']!.trim()
+            : (task['mode'] ?? task['workType'] ?? '').trim());
+    if (base.isEmpty) return 'Location not specified';
+    return km.isEmpty ? base : '$base • $km km away';
+  }
+
+  String get _modeDisplay {
+    final mode = (task['mode'] ?? '').trim().isNotEmpty
+        ? task['mode']!.trim()
+        : (task['workType'] ?? '').trim();
+    return mode.isEmpty ? 'Not specified' : mode;
+  }
 
   @override
   void initState() {
     super.initState();
     _loadSaved();
+    _loadExistingOffer();
+  }
+
+  @override
+  void didUpdateWidget(covariant TaskDetailsScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final oldTaskId = (oldWidget.task['taskId'] ?? oldWidget.task['docId'] ?? oldWidget.task['id'] ?? '').trim();
+    final oldTitle = (oldWidget.task['title'] ?? '').trim();
+    if (oldTaskId != _taskId || oldTitle != (task['title'] ?? '').trim()) {
+      _existingOfferStatus = null;
+      _checkedSaved = false;
+      _loadSaved();
+      _loadExistingOffer();
+    }
   }
 
   Future<void> _loadSaved() async {
-    final saved = await DatabaseService.instance.isJobSaved(task['title'] ?? '');
+    final saved = await DatabaseService.instance.isJobSaved(_savedKey);
     if (!mounted) return;
     setState(() {
       _saved = saved;
@@ -45,12 +102,32 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
     });
   }
 
+  Future<void> _loadExistingOffer() async {
+    if (_taskId.isEmpty) return;
+    try {
+      final offers = await DatabaseService.instance.getMyOffers();
+      if (!mounted) return;
+      String? active;
+      for (final o in offers) {
+        if ((o['taskId'] ?? '').trim() != _taskId) continue;
+        final s = (o['status'] ?? '').trim();
+        final sl = s.toLowerCase();
+        if (sl == 'pending' || sl == 'accepted') {
+          active = s;
+          break;
+        }
+      }
+      setState(() => _existingOfferStatus = active);
+    } catch (_) {
+      // Non-fatal: backend still enforces duplicate offer checks.
+    }
+  }
+
   Future<void> _toggleSaved() async {
     if (_saving) return;
     setState(() => _saving = true);
-    final title = task['title'] ?? '';
     if (_saved) {
-      await DatabaseService.instance.removeSavedJob(title);
+      await DatabaseService.instance.removeSavedJob(_savedKey);
     } else {
       await DatabaseService.instance.saveJob(task);
     }
@@ -63,7 +140,7 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
   }
 
   Future<void> sendOffer() async {
-    if (_submittingOffer) return;
+    if (_submittingOffer || _hasActiveOffer) return;
     if (!UserSession.canAccessWorkerPortal) {
       showAppToast(context, 'Worker admin approval is required before submitting offers.');
       return;
@@ -80,11 +157,11 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
     if (!mounted || formResult == null) return;
 
     final offer = <String, String>{
-      'taskId': (task['taskId'] ?? task['docId'] ?? task['id'] ?? '').toString(),
+      'taskId': _taskId,
       'taskTitle': task['title'] ?? '',
       'taskOwnerId': task['ownerId'] ?? '',
-      'workerName': workerName,
-      'price': formResult['price'] ?? task['price'] ?? '',
+      'workerName': _currentWorkerName,
+      'price': formResult['price'] ?? task['price'] ?? task['budget'] ?? '',
       'message': formResult['message'] ?? '',
     };
 
@@ -101,16 +178,11 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
 
     setState(() {
       appliedTasks.add(task['title'] ?? '');
+      _existingOfferStatus = (result['status'] ?? 'Pending').toString();
       _submittingOffer = false;
     });
+    appState.markChanged();
 
-    appState.addNotification(
-      client: false,
-      type: 'task',
-      title: 'Your offer for "${task['title']}" was sent',
-      extra: {'target': task['title'] ?? ''},
-    );
-    if (!mounted) return;
     ScaffoldMessenger.of(context)
         .showSnackBar(const SnackBar(content: Text('Offer sent')));
   }
@@ -175,8 +247,11 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
         ),
       );
     }
-    final km = task['km'] ?? '';
-    final where = km.isEmpty ? (task['where'] ?? '') : '${task['where']} • $km km away';
+    final posted = (task['posted'] ?? '').trim();
+    final clientName = (task['client'] ?? '').trim().isEmpty ? 'Client' : task['client']!.trim();
+    final offerButtonText = _hasActiveOffer
+        ? ((_existingOfferStatus ?? '').toLowerCase() == 'accepted' ? 'Offer Accepted' : 'Offer Sent (Pending)')
+        : (_submittingOffer ? 'Sending...' : 'Send Offer');
 
     return Scaffold(
       backgroundColor: kSurface,
@@ -198,7 +273,7 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
               children: [
                 Row(
                   children: [
-                    CategoryBadge(label: task['category'] ?? 'Other'),
+                    CategoryBadge(label: (task['category'] ?? '').trim().isEmpty ? 'Other' : task['category']!.trim()),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
@@ -219,17 +294,17 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  'Rs. ${task['price'] ?? ''}',
+                  _priceDisplay,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
                       fontSize: 20, fontWeight: FontWeight.w700, color: kGreen),
                 ),
                 const SizedBox(height: 16),
-                infoRow(Icons.location_on_outlined, where),
-                infoRow(Icons.schedule, task['posted'] ?? ''),
-                infoRow(Icons.person_outline, task['client'] ?? 'Client'),
-                infoRow(Icons.work_outline, task['mode'] ?? 'Remote'),
+                infoRow(Icons.location_on_outlined, _whereDisplay),
+                if (posted.isNotEmpty) infoRow(Icons.schedule, posted),
+                infoRow(Icons.person_outline, clientName),
+                infoRow(Icons.work_outline, _modeDisplay),
                 const SizedBox(height: 8),
                 Text(
                   'Description',
@@ -238,7 +313,9 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  task['description'] ?? '',
+                  (task['description'] ?? '').trim().isEmpty
+                      ? 'No description provided.'
+                      : task['description']!.trim(),
                   style:
                   TextStyle(fontSize: 13, color: kGrey, height: 1.5),
                 ),
@@ -271,11 +348,26 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
                       style: TextStyle(fontSize: 12, color: kDark),
                     ),
                   )
-                else
+                else ...[
                   PrimaryButton(
-                    text: applied ? 'Offer Sent' : (_submittingOffer ? 'Sending...' : 'Send Offer'),
-                    onPressed: (applied || _submittingOffer) ? null : sendOffer,
+                    text: offerButtonText,
+                    onPressed: (_hasActiveOffer || _submittingOffer) ? null : sendOffer,
                   ),
+                  if (_hasActiveOffer) ...[
+                    const SizedBox(height: 10),
+                    Center(
+                      child: TextButton(
+                        onPressed: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(builder: (_) => const MyOffersScreen()),
+                        ).then((_) {
+                          if (mounted) _loadExistingOffer();
+                        }),
+                        child: const Text('Manage in My Offers'),
+                      ),
+                    ),
+                  ],
+                ],
                 const SizedBox(height: 12),
                 OutlineGreenButton(
                   text: 'Message Client',
@@ -283,7 +375,7 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
                     context,
                     MaterialPageRoute(
                       builder: (_) => ChatScreen(
-                        name: task['client'] ?? 'Client',
+                        name: clientName,
                         subtitle: task['title'] ?? '',
                         otherUserId: task['ownerId'] ?? task['clientId'] ?? '',
                       ),

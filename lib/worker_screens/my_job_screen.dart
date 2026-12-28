@@ -18,7 +18,7 @@ class MyJobsScreen extends StatefulWidget {
 }
 
 class _MyJobsScreenState extends State<MyJobsScreen> {
-  final filters = ['All', 'Assigned', 'In Progress', 'CompletionRequested', 'Completed'];
+  final filters = ['All', 'Active', 'Assigned', 'In Progress', 'CompletionRequested', 'Completed'];
   late String filter = widget.initialFilter;
   bool _loading = true;
   String? _error;
@@ -55,9 +55,62 @@ class _MyJobsScreenState extends State<MyJobsScreen> {
     }
   }
 
+  static String _normStatus(String raw) =>
+      raw.trim().toLowerCase().replaceAll(' ', '').replaceAll('_', '');
+
+  static String _formatJobAmount(Map<String, String> job) {
+    final p = (job['price'] ?? '').trim();
+    final a = (job['amount'] ?? '').trim();
+    final raw = p.isNotEmpty ? p : a;
+    final clean = raw.replaceFirst(RegExp(r'^rs\.?\s*', caseSensitive: false), '').trim();
+    return clean.isEmpty ? 'Amount TBD' : 'Rs. $clean';
+  }
+
   List<Map<String, String>> get visibleJobs {
     if (filter == 'All') return _jobs;
-    return _jobs.where((j) => j['status'] == filter).toList();
+    if (filter == 'Active') {
+      return _jobs.where((j) {
+        final s = _normStatus(j['status'] ?? '');
+        return s == 'assigned' || s == 'inprogress' || s == 'completionrequested';
+      }).toList();
+    }
+    final target = _normStatus(filter);
+    return _jobs.where((j) => _normStatus(j['status'] ?? '') == target).toList();
+  }
+
+  void _showJobDetails(Map<String, String> job) {
+    final client = (job['client'] ?? '').trim().isEmpty ? 'Client' : job['client']!.trim();
+    final status = (job['status'] ?? '').trim();
+    final jobId = (job['jobId'] ?? job['id'] ?? '').trim();
+    final taskId = (job['taskId'] ?? '').trim();
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text((job['title'] ?? 'Job Details').toString()),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Client: $client'),
+            const SizedBox(height: 6),
+            Text('Amount: ${_formatJobAmount(job)}'),
+            const SizedBox(height: 6),
+            Text('Status: $status'),
+            if (taskId.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Text('Task ID: $taskId', style: TextStyle(fontSize: 12, color: kGrey)),
+            ],
+            if (jobId.isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Text('Job ID: $jobId', style: TextStyle(fontSize: 12, color: kGrey)),
+            ],
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
+        ],
+      ),
+    );
   }
 
   Future<bool> confirm(String title, String message, String action) async {
@@ -241,50 +294,55 @@ class _MyJobsScreenState extends State<MyJobsScreen> {
   }
 
   Widget jobCard(Map<String, String> job) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: kCard,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: kBorder),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  job['title'] ?? '',
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                      fontSize: 14, fontWeight: FontWeight.w600, color: kDark),
+    final client = (job['client'] ?? '').trim().isEmpty ? 'Client' : job['client']!.trim();
+    return InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: () => _showJobDetails(job),
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 12),
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: kCard,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: kBorder),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    job['title'] ?? '',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                        fontSize: 14, fontWeight: FontWeight.w600, color: kDark),
+                  ),
                 ),
-              ),
-              const SizedBox(width: 8),
-              StatusBadge(status: job['status'] ?? ''),
-            ],
-          ),
-          const SizedBox(height: 6),
-          Text(
-            'Rs. ${(job['price'] ?? job['amount'] ?? '').toString()} • ${(job['client'] ?? '').toString()}',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontSize: 12, color: kGrey),
-          ),
-          const SizedBox(height: 10),
-          SizedBox(
-            width: double.infinity,
-            child: Wrap(
-              alignment: WrapAlignment.end,
-              spacing: 8,
-              runSpacing: 8,
-              children: actionsFor(job),
+                const SizedBox(width: 8),
+                StatusBadge(status: job['status'] ?? ''),
+              ],
             ),
-          ),
-        ],
+            const SizedBox(height: 6),
+            Text(
+              '${_formatJobAmount(job)} • $client',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 12, color: kGrey),
+            ),
+            const SizedBox(height: 10),
+            SizedBox(
+              width: double.infinity,
+              child: Wrap(
+                alignment: WrapAlignment.end,
+                spacing: 8,
+                runSpacing: 8,
+                children: actionsFor(job),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

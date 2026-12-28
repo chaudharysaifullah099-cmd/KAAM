@@ -4,7 +4,6 @@ import '../auth/session.dart';
 import '../database/database_service.dart';
 import '../state/app_state.dart';
 import '../widgets/widgets.dart';
-import 'worker_sample_data.dart';
 
 class WorkerEditProfileScreen extends StatefulWidget {
   const WorkerEditProfileScreen({super.key});
@@ -15,7 +14,7 @@ class WorkerEditProfileScreen extends StatefulWidget {
 }
 
 class _WorkerEditProfileScreenState extends State<WorkerEditProfileScreen> {
-  late final nameController = TextEditingController(text: workerName);
+  late final nameController = TextEditingController(text: UserSession.name);
   late final cityController = TextEditingController(text: UserSession.city);
   late final bioController = TextEditingController(text: UserSession.bio);
 
@@ -31,7 +30,7 @@ class _WorkerEditProfileScreenState extends State<WorkerEditProfileScreen> {
   ];
   final workOptions = ['Remote', 'On-site', 'Both'];
 
-  late final Set<String> selectedSkills = workerSkills.toSet();
+  late final Set<String> selectedSkills = UserSession.skills.toSet();
   String workPreference = UserSession.workPreference;
 
   String? nameError;
@@ -91,7 +90,7 @@ class _WorkerEditProfileScreenState extends State<WorkerEditProfileScreen> {
               children: [
                 AppTextField(
                   label: 'Full Name',
-                  hint: 'Ayesha Khan',
+                  hint: 'Your full name',
                   controller: nameController,
                   errorText: nameError,
                   onChanged: (_) => setState(() => nameError = null),
@@ -99,7 +98,7 @@ class _WorkerEditProfileScreenState extends State<WorkerEditProfileScreen> {
                 const SizedBox(height: 14),
                 AppTextField(
                   label: 'City / Area',
-                  hint: 'Sahiwal',
+                  hint: 'e.g. Sahiwal',
                   controller: cityController,
                   errorText: cityError,
                   onChanged: (_) => setState(() => cityError = null),
@@ -115,7 +114,10 @@ class _WorkerEditProfileScreenState extends State<WorkerEditProfileScreen> {
                 Text(
                   'Skills',
                   style: TextStyle(
-                      fontSize: 12, fontWeight: FontWeight.w500, color: kDark),
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                    color: kDark,
+                  ),
                 ),
                 const SizedBox(height: 8),
                 Wrap(
@@ -144,7 +146,10 @@ class _WorkerEditProfileScreenState extends State<WorkerEditProfileScreen> {
                 Text(
                   'Work preference',
                   style: TextStyle(
-                      fontSize: 12, fontWeight: FontWeight.w500, color: kDark),
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                    color: kDark,
+                  ),
                 ),
                 const SizedBox(height: 8),
                 Wrap(

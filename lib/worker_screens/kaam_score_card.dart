@@ -1,16 +1,30 @@
 import 'package:flutter/material.dart';
 
-import 'worker_sample_data.dart';
-
 class KaamScoreCard extends StatelessWidget {
+  final int score;
+  final int reliability;
+  final int response;
+  final int completion;
+  final int verifiedSkills;
   final VoidCallback? onVerifiedTap;
 
-  const KaamScoreCard({super.key, this.onVerifiedTap});
+  const KaamScoreCard({
+    super.key,
+    this.score = 0,
+    this.reliability = 0,
+    this.response = 0,
+    this.completion = 0,
+    this.verifiedSkills = 0,
+    this.onVerifiedTap,
+  });
 
   static const navy = Color(0xFF132F3F);
   static const accent = Color(0xFF2EC48A);
 
+  int _clampPct(int v) => v < 0 ? 0 : (v > 100 ? 100 : v);
+
   Widget metric(String label, int value) {
+    final pct = _clampPct(value);
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: Column(
@@ -24,11 +38,12 @@ class KaamScoreCard extends StatelessWidget {
                 ),
               ),
               Text(
-                '$value',
+                '$pct',
                 style: const TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                    color: Colors.white),
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.white,
+                ),
               ),
             ],
           ),
@@ -36,9 +51,9 @@ class KaamScoreCard extends StatelessWidget {
           ClipRRect(
             borderRadius: BorderRadius.circular(4),
             child: LinearProgressIndicator(
-              value: value / 100,
+              value: pct / 100,
               minHeight: 5,
-                      backgroundColor: Colors.white24,
+              backgroundColor: Colors.white24,
               valueColor: const AlwaysStoppedAnimation<Color>(accent),
             ),
           ),
@@ -49,7 +64,7 @@ class KaamScoreCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final score = kaamScore['score']!;
+    final safeScore = _clampPct(score);
 
     return Container(
       width: double.infinity,
@@ -70,18 +85,19 @@ class KaamScoreCard extends StatelessWidget {
                   fit: StackFit.expand,
                   children: [
                     CircularProgressIndicator(
-                      value: score / 100,
+                      value: safeScore / 100,
                       strokeWidth: 6,
-              backgroundColor: Colors.white24,
+                      backgroundColor: Colors.white24,
                       valueColor: const AlwaysStoppedAnimation<Color>(accent),
                     ),
                     Center(
                       child: Text(
-                        '$score',
+                        '$safeScore',
                         style: const TextStyle(
-                            fontSize: 22,
-                            fontWeight: FontWeight.w700,
-                            color: Colors.white),
+                          fontSize: 22,
+                          fontWeight: FontWeight.w700,
+                          color: Colors.white,
+                        ),
                       ),
                     ),
                   ],
@@ -101,16 +117,16 @@ class KaamScoreCard extends StatelessWidget {
                       textBaseline: TextBaseline.alphabetic,
                       children: [
                         Text(
-                          '$score',
+                          '$safeScore',
                           style: const TextStyle(
-                              fontSize: 30,
-                              fontWeight: FontWeight.w700,
-                              color: Colors.white),
+                            fontSize: 30,
+                            fontWeight: FontWeight.w700,
+                            color: Colors.white,
+                          ),
                         ),
                         const Text(
                           '/100',
-                          style:
-                          TextStyle(fontSize: 14, color: Colors.white70),
+                          style: TextStyle(fontSize: 14, color: Colors.white70),
                         ),
                       ],
                     ),
@@ -119,7 +135,9 @@ class KaamScoreCard extends StatelessWidget {
                       onTap: onVerifiedTap,
                       child: Container(
                         padding: const EdgeInsets.symmetric(
-                            horizontal: 8, vertical: 4),
+                          horizontal: 8,
+                          vertical: 4,
+                        ),
                         decoration: BoxDecoration(
                           color: Colors.white12,
                           borderRadius: BorderRadius.circular(20),
@@ -131,9 +149,11 @@ class KaamScoreCard extends StatelessWidget {
                                 size: 12, color: accent),
                             const SizedBox(width: 4),
                             Text(
-                              '${kaamScore['verified']} Verified Skills',
+                              '$verifiedSkills Skills',
                               style: const TextStyle(
-                                  fontSize: 10, color: Colors.white),
+                                fontSize: 10,
+                                color: Colors.white,
+                              ),
                             ),
                           ],
                         ),
@@ -145,9 +165,9 @@ class KaamScoreCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 16),
-          metric('Reliability', kaamScore['reliability']!),
-          metric('Response', kaamScore['response']!),
-          metric('Completion', kaamScore['completion']!),
+          metric('Reliability', reliability),
+          metric('Response', response),
+          metric('Completion', completion),
           const Text(
             'Based on your recorded activity',
             style: TextStyle(fontSize: 10, color: Colors.white54),

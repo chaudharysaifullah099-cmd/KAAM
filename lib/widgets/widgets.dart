@@ -379,16 +379,16 @@ class StatusBadge extends StatelessWidget {
     Color bg = kLightGreen;
     Color fg = kGreen;
 
-    if (status == 'In Progress') {
+    if (status == 'In Progress' || status == 'Pending') {
       bg = const Color(0xFFFFF1DC);
       fg = const Color(0xFFC77700);
-    } else if (status == 'CompletionRequested') {
+    } else if (status == 'CompletionRequested' || status == 'Assigned') {
       bg = const Color(0xFFE8F1FF);
       fg = const Color(0xFF2F6FDB);
-    } else if (status == 'Cancelled') {
+    } else if (status == 'Cancelled' || status == 'Rejected') {
       bg = const Color(0xFFFDECEC);
       fg = const Color(0xFFD9534F);
-    } else if (status == 'Completed') {
+    } else if (status == 'Completed' || status == 'Withdrawn') {
       bg = const Color(0xFFEEF1F4);
       fg = const Color(0xFF5B6B78);
     }

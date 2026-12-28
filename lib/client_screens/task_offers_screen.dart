@@ -254,14 +254,20 @@ class _TaskOffersScreenState extends State<TaskOffersScreen> {
               SmallButton(
                 text: 'View Profile',
                 onPressed: () {
+                  final workerId = (offer['workerId'] ?? '').trim();
                   final worker = workerList.firstWhere(
-                    (w) => w['name'] == name,
+                    (w) =>
+                        (workerId.isNotEmpty &&
+                            ((w['id'] ?? w['workerId'] ?? '').trim() == workerId)) ||
+                        w['name'] == name,
                     orElse: () => {
+                      'id': workerId,
+                      'workerId': workerId,
                       'initials': initials,
                       'name': name,
                       'role': 'Worker',
                       'category': 'Other',
-                      'score': '90',
+                      'score': '0',
                       'tasks': '0',
                       'city': '',
                       'bio': '',
