@@ -216,6 +216,8 @@ class _TaskOffersScreenState extends State<TaskOffersScreen> {
                   children: [
                     Text(
                       name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.w600,
@@ -223,6 +225,8 @@ class _TaskOffersScreenState extends State<TaskOffersScreen> {
                     ),
                     Text(
                       'Offer for this task',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(fontSize: 11, color: kGrey),
                     ),
                   ],
@@ -242,8 +246,10 @@ class _TaskOffersScreenState extends State<TaskOffersScreen> {
             style: TextStyle(fontSize: 12, color: kGrey, height: 1.4),
           ),
           const SizedBox(height: 12),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.end,
+          Wrap(
+            alignment: WrapAlignment.end,
+            spacing: 8,
+            runSpacing: 8,
             children: [
               SmallButton(
                 text: 'View Profile',
@@ -269,7 +275,6 @@ class _TaskOffersScreenState extends State<TaskOffersScreen> {
                   );
                 },
               ),
-              const SizedBox(width: 8),
               SmallButton(
                 text: accepted
                     ? 'Accepted'
@@ -307,6 +312,8 @@ class _TaskOffersScreenState extends State<TaskOffersScreen> {
               children: [
                 Text(
                   widget.taskTitle,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                       fontSize: 18, fontWeight: FontWeight.w700, color: kDark),
                 ),

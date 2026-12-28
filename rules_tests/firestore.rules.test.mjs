@@ -190,7 +190,7 @@ test('direct client job creation is blocked (trusted function required)', async 
   await assertFails(setDoc(doc(db, 'jobs/job_new'), { ownerId: 'client1', clientId: 'client1', workerId: 'worker1', status: 'In Progress' }));
 });
 
-test('task owner can edit safe fields only in pre-assignment states; cannot mutate protected workflow fields or edit open/assigned tasks directly', async () => {
+test('task owner can edit safe fields only in pre-assignment states; cannot mutate protected workflow fields; cannot edit assigned tasks directly', async () => {
   await seed(async (db) => {
     await setDoc(doc(db, 'tasks/task_pending'), {
       taskId: 'task_pending', ownerId: 'client1', kind: 'client', title: 'Old', status: 'Pending Admin Approval',
@@ -219,18 +219,25 @@ test('task owner can edit safe fields only in pre-assignment states; cannot muta
   await assertFails(updateDoc(doc(owner, 'tasks/task_pending'), { reviewedBy: 'admin1' }));
   await assertFails(updateDoc(doc(owner, 'tasks/task_pending'), { taskApprovalReason: 'nope' }));
   await assertFails(updateDoc(doc(other, 'tasks/task_pending'), { title: 'hijack' }));
-  // Approved/open and assigned tasks cannot be directly edited by owner (trusted callable required).
-  await assertFails(updateDoc(doc(owner, 'tasks/task_open'), { title: 'bypass', updatedAt: 2 }));
+  // Open unassigned tasks can be edited directly by owner (safe fields only); assigned cannot.
+  await assertSucceeds(updateDoc(doc(owner, 'tasks/task_open'), { title: 'Updated open', updatedAt: 2, data: { title: 'Updated open', category: 'Cleaning', description: 'd', budget: '100', location: 'Lahore' } }));
+  await assertFails(updateDoc(doc(owner, 'tasks/task_open'), { status: 'Assigned', updatedAt: 2 }));
+  await assertFails(updateDoc(doc(owner, 'tasks/task_open'), { acceptedWorkerId: 'worker1', updatedAt: 2 }));
   await assertFails(updateDoc(doc(owner, 'tasks/task_assigned'), { title: 'bypass', updatedAt: 2 }));
 });
 
-test('task create rejects non-open or pre-assigned workflow fields', async () => {
+test('task create allows Open client task + open mirror; rejects assignment/workflow tampering', async () => {
   const owner = authed('client1');
-  await assertFails(setDoc(doc(owner, 'tasks/bad1'), { ownerId: 'client1', title: 'Bad', status: 'In Progress' }));
-  await assertFails(setDoc(doc(owner, 'tasks/bad2'), { ownerId: 'client1', title: 'Bad', acceptedWorkerId: 'worker1' }));
-  await assertSucceeds(setDoc(doc(owner, 'tasks/good1'), { ownerId: 'client1', title: 'Good', status: 'Pending Admin Approval', kind: 'client' }));
-  // Client cannot self-approve by creating an Open task directly.
-  await assertFails(setDoc(doc(owner, 'tasks/self_approved'), { ownerId: 'client1', title: 'Bad', status: 'Open', kind: 'client' }));
+  await assertFails(setDoc(doc(owner, 'tasks/bad1'), { ownerId: 'client1', title: 'Bad', status: 'In Progress', kind: 'client' }));
+  await assertFails(setDoc(doc(owner, 'tasks/bad2'), { ownerId: 'client1', title: 'Bad', status: 'Open', kind: 'client', acceptedWorkerId: 'worker1' }));
+  await assertFails(setDoc(doc(owner, 'tasks/bad3'), { ownerId: 'client1', title: 'Bad', status: 'Open', kind: 'client', reviewedBy: 'admin1' }));
+  // New workflow: client posts task directly as Open (no admin approval).
+  await assertSucceeds(setDoc(doc(owner, 'tasks/good1'), { ownerId: 'client1', taskId: 'good1', title: 'Good', status: 'Open', kind: 'client', createdAt: 1, updatedAt: 1, data: { title: 'Good', ownerId: 'client1', taskId: 'good1' } }));
+  // Client may create matching open mirror for own task.
+  await assertSucceeds(setDoc(doc(owner, 'tasks/good1_open'), { ownerId: 'client1', taskId: 'good1', title: 'Good', status: 'Open', kind: 'open', createdAt: 1, updatedAt: 1, data: { taskId: 'good1', ownerId: 'client1', title: 'Good', category: 'Other', due: 'Due soon', price: '100', where: 'Remote', mode: 'Remote', km: '', client: 'C', posted: 'Just now', description: 'd' } }));
+  // Cannot create mirror with mismatched id/owner or assignment fields.
+  await assertFails(setDoc(doc(owner, 'tasks/good1_open_bad'), { ownerId: 'client1', taskId: 'good1', title: 'Good', status: 'Open', kind: 'open', data: { taskId: 'good1', ownerId: 'client1' } }));
+  await assertFails(setDoc(doc(owner, 'tasks/good2_open'), { ownerId: 'client2', taskId: 'good2', title: 'Bad', status: 'Open', kind: 'open', data: { taskId: 'good2', ownerId: 'client2' } }));
 });
 
 test('notification owner cannot change protected identity/event fields', async () => {
@@ -337,30 +344,34 @@ test('task nested data updates allow safe content but block protected/unknown wo
     data: { title: 123, category: 'Cleaning', description: 'updated', budget: '100', location: 'Lahore', docId: 'task1' }
   }));
 
-  // Open task cannot be directly edited by owner (must go through trusted edit callable for re-review).
-  await assertFails(updateDoc(doc(owner, 'tasks/task2'), {
+  // Open task can be edited directly by owner in the no-admin-approval workflow; status must remain Open.
+  await assertSucceeds(updateDoc(doc(owner, 'tasks/task2'), {
     title: 'Legacy updated', updatedAt: 4,
     data: { title: 'Legacy updated', taskId: 'task2', ownerId: 'client1', status: 'Open' }
+  }));
+  // Owner still cannot change status/assignment while editing an Open task.
+  await assertFails(updateDoc(doc(owner, 'tasks/task2'), {
+    status: 'Assigned', updatedAt: 5,
   }));
 });
 
 test('task create rejects unknown nested data fields and bad data types', async () => {
   const owner = authed('client1');
   await assertFails(setDoc(doc(owner, 'tasks/bad_nested1'), {
-    ownerId: 'client1', title: 'Bad', status: 'Pending Admin Approval', kind: 'client',
+    ownerId: 'client1', title: 'Bad', status: 'Open', kind: 'client',
     data: { title: 'Bad', status: 'Open' }
   }));
   await assertFails(setDoc(doc(owner, 'tasks/bad_nested2'), {
-    ownerId: 'client1', title: 'Bad', status: 'Pending Admin Approval', kind: 'client',
+    ownerId: 'client1', title: 'Bad', status: 'Open', kind: 'client',
     data: { title: 123 }
   }));
   await assertFails(setDoc(doc(owner, 'tasks/bad_nested3'), {
-    ownerId: 'client1', title: 'Bad', status: 'Pending Admin Approval', kind: 'client',
+    ownerId: 'client1', title: 'Bad', status: 'Open', kind: 'client',
     data: { title: 'Bad', unknownField: 'x' }
   }));
   await assertSucceeds(setDoc(doc(owner, 'tasks/good_nested1'), {
-    ownerId: 'client1', title: 'Good', status: 'Pending Admin Approval', kind: 'client',
-    data: { title: 'Good', category: 'Cleaning', description: 'ok', budget: '100', location: 'Lahore', docId: 'tasks/good_nested1' }
+    ownerId: 'client1', taskId: 'good_nested1', title: 'Good', status: 'Open', kind: 'client', approvalStatus: 'not_required',
+    data: { title: 'Good', category: 'Cleaning', description: 'ok', budget: '100', location: 'Lahore', docId: 'good_nested1', taskId: 'good_nested1', ownerId: 'client1' }
   }));
 });
 test('user cannot change role after it is set (prevents client->worker escalation by profile edit)', async () => {
@@ -447,13 +458,13 @@ test('Phase3 disputes: participant/admin can read; unrelated denied; no client w
 
 test('Phase4.1: client cannot create task with approval metadata or non-client kind', async () => {
   const owner = authed('client1');
-  await assertFails(setDoc(doc(owner, 'tasks/meta1'), { ownerId: 'client1', title: 'x', status: 'Pending Admin Approval', kind: 'client', approvalStatus: 'approved' }));
-  await assertFails(setDoc(doc(owner, 'tasks/meta2'), { ownerId: 'client1', title: 'x', status: 'Pending Admin Approval', kind: 'client', reviewedBy: 'admin1' }));
-  await assertFails(setDoc(doc(owner, 'tasks/meta3'), { ownerId: 'client1', title: 'x', status: 'Pending Admin Approval', kind: 'client', taskApprovalReason: 'ok' }));
-  await assertFails(setDoc(doc(owner, 'tasks/meta4'), { ownerId: 'client1', title: 'x', status: 'Pending Admin Approval', kind: 'client', approvedAt: 1 }));
-  await assertFails(setDoc(doc(owner, 'tasks/meta5'), { ownerId: 'client1', title: 'x', status: 'Pending Admin Approval', kind: 'client', rejectedAt: 1 }));
-  await assertFails(setDoc(doc(owner, 'tasks/meta6'), { ownerId: 'client1', title: 'x', status: 'Pending Admin Approval', kind: 'open' }));
-  await assertSucceeds(setDoc(doc(owner, 'tasks/meta_ok'), { ownerId: 'client1', title: 'x', status: 'Pending Admin Approval', kind: 'client' }));
+  await assertFails(setDoc(doc(owner, 'tasks/meta1'), { ownerId: 'client1', title: 'x', status: 'Open', kind: 'client', approvalStatus: 'approved' }));
+  await assertFails(setDoc(doc(owner, 'tasks/meta2'), { ownerId: 'client1', title: 'x', status: 'Open', kind: 'client', reviewedBy: 'admin1' }));
+  await assertFails(setDoc(doc(owner, 'tasks/meta3'), { ownerId: 'client1', title: 'x', status: 'Open', kind: 'client', taskApprovalReason: 'ok' }));
+  await assertFails(setDoc(doc(owner, 'tasks/meta4'), { ownerId: 'client1', title: 'x', status: 'Open', kind: 'client', approvedAt: 1 }));
+  await assertFails(setDoc(doc(owner, 'tasks/meta5'), { ownerId: 'client1', title: 'x', status: 'Open', kind: 'client', rejectedAt: 1 }));
+  await assertFails(setDoc(doc(owner, 'tasks/meta6'), { ownerId: 'client1', title: 'x', status: 'Open', kind: 'open' }));
+  await assertSucceeds(setDoc(doc(owner, 'tasks/meta_ok'), { ownerId: 'client1', taskId: 'meta_ok', title: 'x', status: 'Open', kind: 'client' }));
 });
 
 test('Phase4.1: owner cannot modify approvalStatus/reviewedBy/timestamps/rejection reason on existing task', async () => {
@@ -481,8 +492,8 @@ test('Phase4.1: worker/other client cannot approve task or create arbitrary open
   const owner = authed('client1');
   // Worker cannot approve/update task status.
   await assertFails(updateDoc(doc(worker, 'tasks/taskA'), { status: 'Open', approvalStatus: 'approved', updatedAt: 2 }));
-  // Worker cannot create arbitrary open mirror.
-  await assertFails(setDoc(doc(worker, 'tasks/fake_open'), { taskId: 'fake', ownerId: 'worker1', kind: 'open', title: 'Fake', status: 'Open', data: { title: 'Fake' } }));
+  // Worker cannot create an open mirror for someone else's task (arbitrary/mismatched owner).
+  await assertFails(setDoc(doc(worker, 'tasks/taskA_open2'), { taskId: 'taskA', ownerId: 'client1', kind: 'open', title: 'A', status: 'Open', data: { title: 'A', taskId: 'taskA', ownerId: 'client1' } }));
   // Other client cannot create open mirror for someone else.
   await assertFails(setDoc(doc(otherClient, 'tasks/taskA_open2'), { taskId: 'taskA', ownerId: 'client1', kind: 'open', title: 'A', status: 'Open', data: { title: 'A' } }));
   // Owner cannot directly delete task/mirror (must use trusted cancel flow / admin).
@@ -495,7 +506,7 @@ test('Phase4.1: worker/other client cannot approve task or create arbitrary open
   await assertSucceeds(deleteDoc(doc(admin, 'tasks/taskA_open')));
 });
 
-test('Phase4.1: task read visibility - owner sees own pending/rejected, worker sees only public open mirror, other client cannot read private task', async () => {
+test('Phase4.1: task read visibility - owner sees own pending/rejected, approved worker sees only public open mirror, other client cannot read private task', async () => {
   await seed(async (db) => {
     await setDoc(doc(db, 'tasks/pendingPriv'), { taskId: 'pendingPriv', ownerId: 'client1', kind: 'client', title: 'P', status: 'Pending Admin Approval', taskApprovalReason: null, createdAt: 1, updatedAt: 1, data: { title: 'P' } });
     await setDoc(doc(db, 'tasks/rejectedPriv'), { taskId: 'rejectedPriv', ownerId: 'client1', kind: 'client', title: 'R', status: 'Rejected', taskApprovalReason: 'Missing details', createdAt: 1, updatedAt: 1, data: { title: 'R' } });
@@ -504,7 +515,8 @@ test('Phase4.1: task read visibility - owner sees own pending/rejected, worker s
   });
   const owner = authed('client1');
   const otherClient = authed('client2');
-  const worker = authed('worker1');
+  const approvedWorker = authed('worker1', { workerApproved: true });
+  const unapprovedWorker = authed('worker2');
   // Owner can read own pending/rejected (and sees rejection reason).
   await assertSucceeds(getDoc(doc(owner, 'tasks/pendingPriv')));
   await assertSucceeds(getDoc(doc(owner, 'tasks/rejectedPriv')));
@@ -513,11 +525,13 @@ test('Phase4.1: task read visibility - owner sees own pending/rejected, worker s
   await assertFails(getDoc(doc(otherClient, 'tasks/pendingPriv')));
   await assertFails(getDoc(doc(otherClient, 'tasks/rejectedPriv')));
   await assertFails(getDoc(doc(otherClient, 'tasks/openOrig')));
-  // Worker can read only public open mirror, not pending/rejected/private original.
-  await assertSucceeds(getDoc(doc(worker, 'tasks/openOrig_open')));
-  await assertFails(getDoc(doc(worker, 'tasks/pendingPriv')));
-  await assertFails(getDoc(doc(worker, 'tasks/rejectedPriv')));
-  await assertFails(getDoc(doc(worker, 'tasks/openOrig')));
+  // Approved worker can read only public open mirror, not pending/rejected/private original.
+  await assertSucceeds(getDoc(doc(approvedWorker, 'tasks/openOrig_open')));
+  await assertFails(getDoc(doc(approvedWorker, 'tasks/pendingPriv')));
+  await assertFails(getDoc(doc(approvedWorker, 'tasks/rejectedPriv')));
+  await assertFails(getDoc(doc(approvedWorker, 'tasks/openOrig')));
+  // Unapproved worker cannot read open mirror (must be admin-approved worker).
+  await assertFails(getDoc(doc(unapprovedWorker, 'tasks/openOrig_open')));
 });
 
 test('Phase4.1: unauthorized mirror modifications are rejected', async () => {

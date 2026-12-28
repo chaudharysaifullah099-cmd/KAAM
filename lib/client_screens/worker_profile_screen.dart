@@ -116,9 +116,12 @@ class WorkerProfileScreen extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 12),
-                Center(
+                                Center(
                   child: Text(
                     worker['name']!,
+                    textAlign: TextAlign.center,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                         fontSize: 20,
                         fontWeight: FontWeight.w700,
@@ -128,7 +131,10 @@ class WorkerProfileScreen extends StatelessWidget {
                 const SizedBox(height: 2),
                 Center(
                   child: Text(
-                    '${worker['role']} · ${worker['city']}',
+                    '${worker['role']} • ${worker['city']}',
+                    textAlign: TextAlign.center,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(fontSize: 13, color: kGrey),
                   ),
                 ),

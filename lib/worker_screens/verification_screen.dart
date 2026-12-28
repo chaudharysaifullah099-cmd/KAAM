@@ -147,7 +147,7 @@ class _VerificationScreenState extends State<VerificationScreen> {
                             const SizedBox(height: 8),
                             Text('Admin reviews worker accounts before they can accept tasks. Submit a request when your profile is ready.', style: TextStyle(fontSize: 13, color: kGrey, height: 1.4)),
                             const SizedBox(height: 14),
-                            Row(children: [
+                            Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 8, runSpacing: 8, children: [
                               Text('Status: ', style: TextStyle(fontSize: 13, color: kDark, fontWeight: FontWeight.w600)),
                               Container(
                                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),

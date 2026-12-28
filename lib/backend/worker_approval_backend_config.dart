@@ -3,11 +3,13 @@
 
   /// Base URL for the Cloudflare Worker approval backend.
   ///
-  /// Example: `https://kaam-worker-approval.<subdomain>.workers.dev`
-  /// Leave empty to use the legacy Firebase callable path (local/emulator fallback).
+  /// Defaults to the deployed production worker so admin actions work on Spark
+  /// (no Firebase Functions/Blaze) out of the box. Override with
+  /// `--dart-define=KAAM_WORKER_APPROVAL_API_BASE_URL=...` (set to empty to
+  /// explicitly use the legacy Firebase callable path for local emulator dev).
   static const String baseUrl = String.fromEnvironment(
     'KAAM_WORKER_APPROVAL_API_BASE_URL',
-    defaultValue: '',
+    defaultValue: 'https://kaam-worker-approval.chaudharysaifullah099.workers.dev',
   );
 
   static bool get isConfigured => baseUrl.trim().isNotEmpty;

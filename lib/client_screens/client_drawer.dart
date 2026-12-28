@@ -86,6 +86,8 @@ class ClientDrawer extends StatelessWidget {
                   const SizedBox(height: 12),
                   Text(
                     currentName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w700,

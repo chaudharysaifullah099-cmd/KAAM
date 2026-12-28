@@ -275,3 +275,175 @@ test('CORS denies disallowed origin and allows configured origin', async () => {
   assert.equal(good.headers.get('access-control-allow-origin'), 'http://localhost:3000');
 });
 
+async function seedTaskDoc(taskId, fields) {
+  const res = await fetch(`${fsDoc(`tasks/${taskId}`)}`, {
+    method: 'PATCH',
+    headers: { 'content-type': 'application/json', Authorization: 'Bearer owner' },
+    body: JSON.stringify({ fields: toFs(fields) }),
+  });
+  const data = await res.json().catch(() => ({}));
+  assert.equal(res.ok, true, `seedTaskDoc failed: ${res.status} ${JSON.stringify(data)}`);
+  return data;
+}
+
+async function listDocs(collectionPath) {
+  const res = await fetch(fsDoc(collectionPath), { headers: { Authorization: 'Bearer owner' } });
+  if (res.status === 404) return [];
+  const data = await res.json().catch(() => ({}));
+  assert.equal(res.ok, true, `listDocs failed: ${res.status} ${JSON.stringify(data)}`);
+  return (data.documents || []).map((d) => ({ name: d.name, data: fromFs(d.fields || {}) }));
+}
+
+test('admin can approve pending task: updates task, creates open mirror, audit log, and owner notification', async () => {
+  const admin = await createAdmin();
+  const owner = await createClient();
+  await seedTaskDoc('taskA1', {
+    kind: 'client',
+    taskId: 'taskA1',
+    ownerId: owner.uid,
+    title: 'Paint wall',
+    status: 'Pending Admin Approval',
+    approvalStatus: 'pending_admin_approval',
+    data: { title: 'Paint wall', category: 'Painting', budget: '1500', location: 'Lahore', workType: 'On-site', description: 'Paint the wall', client: owner.uid },
+    createdAt: 1000,
+    updatedAt: 1000,
+  });
+
+  const res = await callWorker('/v1/admin/review-task', { token: admin.idToken, body: { taskId: 'taskA1', action: 'approve' } });
+  assert.equal(res.status, 200);
+  assert.equal(res.data.ok, true);
+  assert.equal(res.data.taskId, 'taskA1');
+  assert.equal(res.data.status, 'Open');
+
+  const task = await getDoc('tasks/taskA1');
+  assert.equal(task.data.status, 'Open');
+  assert.equal(task.data.approvalStatus, 'approved');
+  assert.equal(task.data.reviewedBy, admin.uid);
+  assert.equal(task.data.taskApprovalReason, null);
+  assert.ok(task.data.reviewedAt > 0);
+  assert.ok(task.data.approvedAt > 0);
+  assert.equal(task.data.rejectedAt, null);
+
+  const mirror = await getDoc('tasks/taskA1_open');
+  assert.ok(mirror, 'open mirror should exist');
+  assert.equal(mirror.data.kind, 'open');
+  assert.equal(mirror.data.taskId, 'taskA1');
+  assert.equal(mirror.data.ownerId, owner.uid);
+  assert.equal(mirror.data.status, 'Open');
+  assert.equal(mirror.data.approvalStatus, 'approved');
+  assert.equal(mirror.data.title, 'Paint wall');
+  assert.equal(mirror.data.data.taskId, 'taskA1');
+  assert.equal(mirror.data.data.ownerId, owner.uid);
+  assert.equal(mirror.data.data.category, 'Painting');
+  assert.equal(mirror.data.data.price, '1500');
+  assert.equal(mirror.data.data.where, 'Lahore');
+  assert.equal(mirror.data.data.mode, 'On-site');
+
+  const logs = await listDocs('admin_logs');
+  const reviewLog = logs.find((l) => l.data.action === 'task_approved' && l.data.targetId === 'taskA1');
+  assert.ok(reviewLog, 'task approval audit log should exist');
+  assert.equal(reviewLog.data.targetType, 'task');
+  assert.equal(reviewLog.data.actorUid ?? reviewLog.data.adminUid, admin.uid);
+  assert.equal(reviewLog.data.meta.from, 'Pending Admin Approval');
+  assert.equal(reviewLog.data.meta.to, 'Open');
+
+  const notifs = await listDocs(`notifications/${owner.uid}/items`);
+  const notif = notifs.find((n) => n.data.type === 'task_review' && n.data.data?.taskId === 'taskA1');
+  assert.ok(notif, 'owner notification should exist');
+  assert.equal(notif.data.title, 'Task approved');
+  assert.equal(notif.data.read, false);
+  assert.equal(notif.data.recipientId, owner.uid);
+  assert.equal(notif.data.senderId, admin.uid);
+  assert.equal(notif.data.eventType, 'task.review');
+  assert.equal(notif.data.data.status, 'Open');
+});
+
+test('admin can reject pending task with reason: updates task, no open mirror, audit log, and owner notification', async () => {
+  const admin = await createAdmin();
+  const owner = await createClient();
+  await seedTaskDoc('taskR1', {
+    kind: 'client',
+    taskId: 'taskR1',
+    ownerId: owner.uid,
+    title: 'Fix door',
+    status: 'Pending Admin Approval',
+    approvalStatus: 'pending_admin_approval',
+    data: { title: 'Fix door', description: 'Broken door' },
+    createdAt: 1000,
+    updatedAt: 1000,
+  });
+
+  const missingReason = await callWorker('/v1/admin/review-task', { token: admin.idToken, body: { taskId: 'taskR1', action: 'reject', reason: '' } });
+  assert.equal(missingReason.status, 400);
+
+  const res = await callWorker('/v1/admin/review-task', { token: admin.idToken, body: { taskId: 'taskR1', action: 'reject', reason: 'Incomplete details' } });
+  assert.equal(res.status, 200);
+  assert.equal(res.data.ok, true);
+  assert.equal(res.data.status, 'Rejected');
+
+  const task = await getDoc('tasks/taskR1');
+  assert.equal(task.data.status, 'Rejected');
+  assert.equal(task.data.approvalStatus, 'rejected');
+  assert.equal(task.data.taskApprovalReason, 'Incomplete details');
+  assert.ok(task.data.rejectedAt > 0);
+
+  const mirror = await getDoc('tasks/taskR1_open');
+  assert.equal(mirror, null, 'rejected task must not create open mirror');
+
+  const logs = await listDocs('admin_logs');
+  const reviewLog = logs.find((l) => l.data.action === 'task_rejected' && l.data.targetId === 'taskR1');
+  assert.ok(reviewLog, 'task rejection audit log should exist');
+  assert.equal(reviewLog.data.meta.reason, 'Incomplete details');
+  assert.equal(reviewLog.data.meta.to, 'Rejected');
+
+  const notifs = await listDocs(`notifications/${owner.uid}/items`);
+  const notif = notifs.find((n) => n.data.type === 'task_review' && n.data.data?.taskId === 'taskR1');
+  assert.ok(notif, 'owner rejection notification should exist');
+  assert.equal(notif.data.title, 'Task rejected');
+  assert.match(notif.data.body, /Incomplete details/);
+  assert.equal(notif.data.data.status, 'Rejected');
+});
+
+test('non-admin cannot review task and worker cannot self-review path', async () => {
+  const admin = await createAdmin();
+  const owner = await createClient();
+  const worker = await createWorker('worker-task@test.com', 'approved');
+  await seedTaskDoc('taskNA1', {
+    kind: 'client', taskId: 'taskNA1', ownerId: owner.uid, title: 'T', status: 'Pending Admin Approval', data: { title: 'T' }, createdAt: 1, updatedAt: 1,
+  });
+
+  const noToken = await callWorker('/v1/admin/review-task', { body: { taskId: 'taskNA1', action: 'approve' } });
+  assert.equal(noToken.status, 401);
+
+  const clientRes = await callWorker('/v1/admin/review-task', { token: owner.idToken, body: { taskId: 'taskNA1', action: 'approve' } });
+  assert.equal(clientRes.status, 403);
+
+  const workerRes = await callWorker('/v1/admin/review-task', { token: worker.idToken, body: { taskId: 'taskNA1', action: 'approve' } });
+  assert.equal(workerRes.status, 403);
+
+  // admin can still review
+  const ok = await callWorker('/v1/admin/review-task', { token: admin.idToken, body: { taskId: 'taskNA1', action: 'approve' } });
+  assert.equal(ok.status, 200);
+});
+
+test('admin review rejects invalid status and repeated review', async () => {
+  const admin = await createAdmin();
+  const owner = await createClient();
+  await seedTaskDoc('taskS1', { kind: 'client', taskId: 'taskS1', ownerId: owner.uid, title: 'S1', status: 'Pending Admin Approval', data: { title: 'S1' }, createdAt: 1, updatedAt: 1 });
+  await seedTaskDoc('taskAssigned', { kind: 'client', taskId: 'taskAssigned', ownerId: owner.uid, title: 'Assigned', status: 'Assigned', data: { title: 'Assigned' }, createdAt: 1, updatedAt: 1 });
+
+  const first = await callWorker('/v1/admin/review-task', { token: admin.idToken, body: { taskId: 'taskS1', action: 'approve' } });
+  assert.equal(first.status, 200);
+
+  const repeat = await callWorker('/v1/admin/review-task', { token: admin.idToken, body: { taskId: 'taskS1', action: 'approve' } });
+  assert.equal(repeat.status, 400);
+  assert.match(JSON.stringify(repeat.data), /cannot be reviewed/i);
+
+  const invalid = await callWorker('/v1/admin/review-task', { token: admin.idToken, body: { taskId: 'taskAssigned', action: 'approve' } });
+  assert.equal(invalid.status, 400);
+  assert.match(JSON.stringify(invalid.data), /cannot be reviewed/i);
+
+  const missing = await callWorker('/v1/admin/review-task', { token: admin.idToken, body: { taskId: 'nope', action: 'approve' } });
+  assert.equal(missing.status, 404);
+});
+

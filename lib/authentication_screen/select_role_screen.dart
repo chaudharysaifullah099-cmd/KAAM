@@ -37,86 +37,84 @@ class _SelectRoleScreenState extends State<SelectRoleScreen> {
         : accentSoft;
     final Color badgeColor = selected ? accent : Colors.transparent;
 
-    return Expanded(
-      child: Semantics(
-        button: true,
-        selected: selected,
-        label: '$title role. $subtitle',
-        child: GestureDetector(
-          onTap: () => setState(() => role = value),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 180),
-            curve: Curves.easeOut,
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: selected ? accentSoft : kCard,
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(
-                color: selected ? accent : kBorder,
-                width: selected ? 1.6 : 1,
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: '$title role. $subtitle',
+      child: GestureDetector(
+        onTap: () => setState(() => role = value),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOut,
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: selected ? accentSoft : kCard,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(
+              color: selected ? accent : kBorder,
+              width: selected ? 1.6 : 1,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: selected ? 0.06 : 0.03),
+                blurRadius: selected ? 16 : 10,
+                offset: const Offset(0, 6),
               ),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: selected ? 0.06 : 0.03),
-                  blurRadius: selected ? 16 : 10,
-                  offset: const Offset(0, 6),
-                ),
-              ],
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Container(
-                      width: 58,
-                      height: 58,
-                      decoration: BoxDecoration(
-                        color: iconBackground,
-                        borderRadius: BorderRadius.circular(16),
-                      ),
-                      child: Icon(icon, color: accent, size: 30),
+            ],
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: 58,
+                    height: 58,
+                    decoration: BoxDecoration(
+                      color: iconBackground,
+                      borderRadius: BorderRadius.circular(16),
                     ),
-                    const Spacer(),
-                    AnimatedContainer(
-                      duration: const Duration(milliseconds: 180),
-                      width: 22,
-                      height: 22,
-                      decoration: BoxDecoration(
-                        color: badgeColor,
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: selected ? accent : kBorder,
-                          width: 1.4,
-                        ),
+                    child: Icon(icon, color: accent, size: 30),
+                  ),
+                  const Spacer(),
+                  AnimatedContainer(
+                    duration: const Duration(milliseconds: 180),
+                    width: 22,
+                    height: 22,
+                    decoration: BoxDecoration(
+                      color: badgeColor,
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: selected ? accent : kBorder,
+                        width: 1.4,
                       ),
-                      child: selected
-                          ? const Icon(Icons.check, size: 14, color: Colors.white)
-                          : null,
                     ),
-                  ],
-                ),
-                const SizedBox(height: 20),
-                Text(
-                  title,
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w700,
-                    color: kDark,
+                    child: selected
+                        ? const Icon(Icons.check, size: 14, color: Colors.white)
+                        : null,
                   ),
+                ],
+              ),
+              const SizedBox(height: 20),
+              Text(
+                title,
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
+                  color: kDark,
                 ),
-                const SizedBox(height: 6),
-                Text(
-                  subtitle,
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    height: 1.45,
-                    color: kGrey,
-                  ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                subtitle,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  height: 1.45,
+                  color: kGrey,
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),
@@ -216,29 +214,46 @@ class _SelectRoleScreenState extends State<SelectRoleScreen> {
                   ),
                 ),
                 const SizedBox(height: 28),
-                IntrinsicHeight(
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      _roleCard(
-                        value: 'client',
-                        title: 'Client',
-                        subtitle: 'Find and hire skilled workers.',
-                        icon: Icons.person_search_rounded,
-                        accent: kGreen,
-                        accentSoft: kLightGreen,
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final narrow = constraints.maxWidth < 360;
+                    Widget client = _roleCard(
+                      value: 'client',
+                      title: 'Client',
+                      subtitle: 'Find and hire skilled workers.',
+                      icon: Icons.person_search_rounded,
+                      accent: kGreen,
+                      accentSoft: kLightGreen,
+                    );
+                    Widget worker = _roleCard(
+                      value: 'worker',
+                      title: 'Worker',
+                      subtitle: 'Find jobs and offer your services.',
+                      icon: Icons.handyman_rounded,
+                      accent: workerAccent,
+                      accentSoft: workerSoft,
+                    );
+                    if (narrow) {
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          client,
+                          const SizedBox(height: 14),
+                          worker,
+                        ],
+                      );
+                    }
+                    return IntrinsicHeight(
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Expanded(child: client),
+                          const SizedBox(width: 14),
+                          Expanded(child: worker),
+                        ],
                       ),
-                      const SizedBox(width: 14),
-                      _roleCard(
-                        value: 'worker',
-                        title: 'Worker',
-                        subtitle: 'Find jobs and offer your services.',
-                        icon: Icons.handyman_rounded,
-                        accent: workerAccent,
-                        accentSoft: workerSoft,
-                      ),
-                    ],
-                  ),
+                    );
+                  },
                 ),
                 const SizedBox(height: 28),
                 if (widget.preAuth) ...[

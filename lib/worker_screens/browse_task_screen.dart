@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../auth/session.dart';
 import '../database/database_service.dart';
 import '../state/app_state.dart';
 import '../widgets/widgets.dart';
@@ -55,6 +56,27 @@ class _BrowseTasksScreenState extends State<BrowseTasksScreen> {
       _error = null;
     });
     try {
+      await DatabaseService.instance.syncCurrentUser();
+      if (!mounted) return;
+      if (!UserSession.canAccessWorkerPortal) {
+        final status = UserSession.workerApprovalStatus.trim().toLowerCase();
+        final msg = UserSession.isAccountSuspended
+            ? 'Your account is suspended. Worker task browsing is unavailable.'
+            : !UserSession.isWorkerProfileComplete
+                ? 'Complete your worker profile and get admin approval before browsing tasks.'
+                : status == 'pending'
+                    ? 'Your worker verification is pending admin approval. Task browsing is locked until approval.'
+                    : status == 'rejected'
+                        ? 'Your worker verification was rejected. Task browsing is locked until admin approval.'
+                        : 'Worker admin approval is required before browsing tasks.';
+        setState(() {
+          _tasks = const [];
+          _canSubmitOffers = false;
+          _approvalMessage = msg;
+          _loading = false;
+        });
+        return;
+      }
       final tasks = await DatabaseService.instance.getOpenTasksForWorker();
       // Keep legacy list in sync for any remaining local readers.
       openTasks
@@ -63,15 +85,20 @@ class _BrowseTasksScreenState extends State<BrowseTasksScreen> {
       if (!mounted) return;
       setState(() {
         _tasks = tasks;
-        // Server-side submitOffer enforces approval/reconciliation; UI shows generic note.
         _canSubmitOffers = true;
         _approvalMessage = '';
         _loading = false;
       });
-    } catch (_) {
+    } catch (e) {
       if (!mounted) return;
+      final msg = e.toString();
+      final approvalSessionIssue = msg.contains('sign out and sign in again') ||
+          msg.contains('worker approval may not be active') ||
+          msg.toLowerCase().contains('permission-denied');
       setState(() {
-        _error = 'Could not load open tasks. Please try again.';
+        _error = approvalSessionIssue
+            ? 'Your worker approval may not be active in this session yet. Please sign out and sign in again, or contact Admin if the issue continues.'
+            : 'Could not load open tasks. Please try again.';
         _loading = false;
       });
     }

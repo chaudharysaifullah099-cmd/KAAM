@@ -26,6 +26,8 @@ class CategoryBadge extends StatelessWidget {
       ),
       child: Text(
         label,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
         style: const TextStyle(
             fontSize: 11, fontWeight: FontWeight.w600, color: kGreen),
       ),
@@ -53,12 +55,17 @@ class WorkerTaskCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              CategoryBadge(label: task['category']!),
+              Flexible(
+                flex: 0,
+                child: CategoryBadge(label: task['category'] ?? ''),
+              ),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  task['due']!,
+                  task['due'] ?? '',
                   textAlign: TextAlign.end,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(fontSize: 11, color: kGrey),
                 ),
               ),
@@ -66,7 +73,9 @@ class WorkerTaskCard extends StatelessWidget {
           ),
           const SizedBox(height: 10),
           Text(
-            task['title']!,
+            task['title'] ?? '',
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
             style: TextStyle(
                 fontSize: 15, fontWeight: FontWeight.w600, color: kDark),
           ),
@@ -78,24 +87,29 @@ class WorkerTaskCard extends StatelessWidget {
                   TextSpan(
                     children: [
                       TextSpan(
-                        text: 'Rs. ${task['price']}',
+                        text: 'Rs. ${task['price'] ?? ''}',
                         style: TextStyle(
                             fontWeight: FontWeight.w700, color: kDark),
                       ),
                       TextSpan(
-                        text: ' · ${task['where']}',
+                        text: ' • ${task['where'] ?? ''}',
                         style: TextStyle(color: kGrey),
                       ),
                     ],
                   ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: const TextStyle(fontSize: 12),
                 ),
               ),
               const SizedBox(width: 8),
-              SmallButton(
-                text: 'View Task',
-                filled: true,
-                onPressed: () => openTaskDetails(context, task),
+              Flexible(
+                flex: 0,
+                child: SmallButton(
+                  text: 'View Task',
+                  filled: true,
+                  onPressed: () => openTaskDetails(context, task),
+                ),
               ),
             ],
           ),

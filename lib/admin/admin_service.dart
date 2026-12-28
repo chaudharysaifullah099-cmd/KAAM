@@ -235,6 +235,10 @@ class AdminService {
 
   Future<void> reviewTask({required String taskId, required String action, String reason = ''}) async {
     _guard();
+    if (WorkerApprovalBackendApi.instance.isConfigured) {
+      await WorkerApprovalBackendApi.instance.reviewTask(taskId: taskId, action: action, reason: reason);
+      return;
+    }
     final callable = FirebaseFunctions.instance.httpsCallable('adminReviewTask');
     await callable.call(<String, dynamic>{'taskId': taskId, 'action': action, 'reason': reason});
   }

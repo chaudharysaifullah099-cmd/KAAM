@@ -40,6 +40,9 @@ class ClientProfileScreen extends StatelessWidget {
                 const SizedBox(height: 12),
                 Text(
                   currentName,
+                  textAlign: TextAlign.center,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                       fontSize: 20, fontWeight: FontWeight.w700, color: kDark),
                 ),

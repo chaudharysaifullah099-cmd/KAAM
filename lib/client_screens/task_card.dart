@@ -95,12 +95,13 @@ class _TaskCardState extends State<TaskCard> {
       if (idx != -1) {
         final updated = Map<String, String>.from(myTasks[idx]);
         updated.addAll(changes);
-        updated['status'] = 'Pending Admin Approval';
-        updated['info'] = 'Waiting for admin approval';
+        updated['status'] = 'Open';
+        updated['info'] = 'Updated · waiting for offers';
+        updated.remove('taskApprovalReason');
         myTasks[idx] = updated;
       }
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Task updated and sent for admin review.')));
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Task updated.')));
       }
       await _notifyChanged();
     } catch (e) {
@@ -313,10 +314,13 @@ class _TaskCardState extends State<TaskCard> {
       child: Column(
         children: [
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
                 child: Text(
                   task['title'] ?? '',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                       fontSize: 14, fontWeight: FontWeight.w600, color: kDark),
                 ),
@@ -325,7 +329,10 @@ class _TaskCardState extends State<TaskCard> {
               if (_busy)
                 const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
               else
-                StatusBadge(status: status),
+                Flexible(
+                  flex: 0,
+                  child: StatusBadge(status: status),
+                ),
               PopupMenuButton<String>(
                 onSelected: _busy
                     ? null
@@ -360,15 +367,22 @@ class _TaskCardState extends State<TaskCard> {
               padding: const EdgeInsets.only(top: 10),
               child: Align(alignment: Alignment.centerLeft, child: Text('Waiting for admin review before workers can see this task.', style: TextStyle(fontSize: 12, color: kGrey))),
             ),
-          Row(
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            alignment: WrapAlignment.spaceBetween,
             children: [
-              Expanded(
+              ConstrainedBox(
+                constraints: const BoxConstraints(minWidth: 120),
                 child: Text(
                   task['info'] ?? '',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(fontSize: 12, color: kGrey),
                 ),
               ),
-              const SizedBox(width: 8),
               if (canConfirm)
                 SmallButton(
                   text: 'Confirm Completion',

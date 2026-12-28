@@ -68,6 +68,68 @@ void firestoreDebugLog(String message) {
 class FirestoreDatabaseService implements DatabaseService {
   FirebaseFirestore get _db => FirebaseFirestore.instance;
 
+  /// Safe worker registration bootstrap fields. Never grants approval.
+  /// Used for new worker registration/profile bootstrap so workers start pending.
+  static Map<String, Object?> workerRegistrationBootstrapFields(
+    Map<String, dynamic> existingData, {
+    int? nowMs,
+  }) {
+    final approvalRaw = (existingData['workerApprovalStatus'] ?? '').toString().trim().toLowerCase();
+    final verificationRaw = (existingData['verificationStatus'] ?? '').toString().trim().toLowerCase();
+    const reviewedOrPending = {'pending', 'approved', 'rejected', 'verified'};
+    final hasReviewedState = reviewedOrPending.contains(approvalRaw) || reviewedOrPending.contains(verificationRaw);
+    final out = <String, Object?>{};
+    if (!hasReviewedState) {
+      out['workerApprovalStatus'] = 'pending';
+      out['workerApproved'] = false;
+      out['verificationStatus'] = 'pending';
+      out['workerApprovalReason'] = '';
+      out['workerApprovalRequestedAt'] = nowMs ?? DateTime.now().millisecondsSinceEpoch;
+    } else {
+      if (!existingData.containsKey('workerApproved')) out['workerApproved'] = false;
+      if (approvalRaw.isEmpty && !existingData.containsKey('workerApprovalStatus')) {
+        out['workerApprovalStatus'] = 'pending';
+      }
+    }
+    return out;
+  }
+
+  static bool isPermissionDenied(Object error) {
+    if (error is FirebaseException) {
+      return error.code == 'permission-denied';
+    }
+    final text = error.toString().toLowerCase();
+    return text.contains('permission-denied') ||
+        text.contains('permission denied') ||
+        text.contains('permission_denied');
+  }
+
+  static const String staleWorkerApprovalTokenMessage =
+      'Your worker approval may not be active in this session yet. Please sign out and sign in again, or contact Admin if the issue continues.';
+
+  /// Runs [query]. On permission-denied, performs [forceRefreshToken] once then retries [query] once.
+  /// Never retries more than once.
+  static Future<T> runOpenTaskQueryWithTokenRefreshRetry<T>({
+    required Future<T> Function() query,
+    required Future<void> Function() forceRefreshToken,
+    bool Function(Object error) isDenied = isPermissionDenied,
+  }) async {
+    try {
+      return await query();
+    } catch (e) {
+      if (!isDenied(e)) rethrow;
+      await forceRefreshToken();
+      return await query(); // single retry; any error propagates
+    }
+  }
+
+  static bool shouldForceRefreshWorkerApprovalToken({
+    required bool sessionWorkerApproved,
+    required bool? tokenWorkerApprovedClaim,
+  }) {
+    return sessionWorkerApproved && tokenWorkerApprovedClaim != true;
+  }
+
   bool _ready = false;
   StreamSubscription<User?>? _authSub;
 
@@ -491,17 +553,35 @@ class FirestoreDatabaseService implements DatabaseService {
         user['workPreference'] = UserSession.workPreference;
         final ref = _db.collection('users').doc(uid);
         final existing = await ref.get();
-        final hasVerification = existing.data()?.containsKey('verificationStatus') ?? false;
-        if (!existing.exists || !hasVerification) {
-          user['verificationStatus'] = appState.verificationStatus;
-          user['language'] = appState.language;
-          user['toggles'] = Map<String, bool>.from(appState.toggles);
+        final existingData = existing.data() ?? const <String, dynamic>{};
+        final hasVerification = existingData.containsKey('verificationStatus');
+        final isWorkerRole = UserSession.role == 'worker';
+        if (isWorkerRole) {
+          user.addAll(workerRegistrationBootstrapFields(existingData));
+          if (!existingData.containsKey('language')) user['language'] = appState.language;
+          if (!existingData.containsKey('toggles')) {
+            user['toggles'] = Map<String, bool>.from(appState.toggles);
+          }
+        } else {
+          if (!existing.exists || !hasVerification) {
+            user['verificationStatus'] = appState.verificationStatus;
+            user['language'] = appState.language;
+            user['toggles'] = Map<String, bool>.from(appState.toggles);
+          }
         }
         await ref.set(user, SetOptions(merge: true));
 
         if (UserSession.isWorker && UserSession.name.isNotEmpty) {
           final initials = UserSession.initials;
-          await _db.collection('workers').doc(uid).set({
+          final workerRef = _db.collection('workers').doc(uid);
+          final existingWorker = await workerRef.get();
+          final existingWorkerData = (existingWorker.data() ?? const <String, dynamic>{});
+          final existingWorkerInner = (existingWorkerData['data'] is Map)
+              ? Map<String, dynamic>.from(existingWorkerData['data'] as Map)
+              : const <String, dynamic>{};
+          final existingTasks = (existingWorkerInner['tasks'] ?? '').toString().trim();
+          final existingScore = (existingWorkerInner['score'] ?? '').toString().trim();
+          await workerRef.set({
             'data': {
               'initials': initials,
               'name': UserSession.name,
@@ -511,8 +591,9 @@ class FirestoreDatabaseService implements DatabaseService {
               'category': UserSession.skills.isNotEmpty
                   ? UserSession.skills.first
                   : 'Other',
-              'score': '90',
-              'tasks': '0',
+              // Preserve existing stats; new workers start at zero.
+              'score': existingScore.isEmpty ? '90' : existingScore,
+              'tasks': existingTasks.isEmpty ? '0' : existingTasks,
               'city': UserSession.city,
               'bio': UserSession.bio,
               'skills': UserSession.skills.join(', '),
@@ -546,28 +627,63 @@ class FirestoreDatabaseService implements DatabaseService {
   Future<void> addTask(Map<String, String> task) => _run(() async {
         final uid = _uid;
         if (uid == null) return;
-        final taskId = (task['taskId'] ?? task['docId'] ?? '').isNotEmpty
-            ? (task['taskId'] ?? task['docId']!)
+        final requestedId = (task['taskId'] ?? task['docId'] ?? '').trim();
+        final taskId = requestedId.isNotEmpty
+            ? requestedId
             : _db.collection('tasks').doc().id;
         final now = DateTime.now().millisecondsSinceEpoch;
         final clientRef = _db.collection('tasks').doc(taskId);
-        // Phase 4: new client submissions go to Admin approval first.
-        // The open/worker-visible mirror is created only when Admin approves.
-        await clientRef.set({
+        final openRef = _db.collection('tasks').doc('${taskId}_open');
+
+        // Duplicate-safety: if a caller reuses an explicit taskId, do not overwrite an existing task.
+        if (requestedId.isNotEmpty) {
+          final existing = await clientRef.get();
+          if (existing.exists) return;
+        }
+
+        final data = <String, String>{
+          ...task,
+          'taskId': taskId,
+          'docId': taskId,
+          'ownerId': uid,
+        };
+        final batch = _db.batch();
+        batch.set(clientRef, {
           'kind': 'client',
           'taskId': taskId,
           'ownerId': uid,
-          'data': {
-            ...task,
-            'taskId': taskId,
-            'docId': taskId,
-          },
+          'data': data,
           'title': task['title'] ?? '',
-          'status': task['status'] ?? 'Pending Admin Approval',
-          'approvalStatus': 'pending_admin_approval',
+          'status': 'Open',
+          'approvalStatus': 'not_required',
           'createdAt': now,
           'updatedAt': now,
-        }, SetOptions(merge: true));
+        });
+        batch.set(openRef, {
+          'kind': 'open',
+          'taskId': taskId,
+          'ownerId': uid,
+          'data': {
+            'taskId': taskId,
+            'title': task['title'] ?? '',
+            'category': task['category'] ?? 'Other',
+            'due': (task['deadline'] ?? '').isNotEmpty ? 'Due ${task['deadline']}' : 'Due soon',
+            'price': (task['budget'] ?? '').replaceAll(RegExp(r'[^0-9]'), ''),
+            'where': task['location'] ?? ((task['workType'] ?? 'Remote') == 'Remote' ? 'Remote' : ''),
+            'mode': task['workType'] ?? 'Remote',
+            'km': '',
+            'client': (task['client'] ?? UserSession.name).toString(),
+            'ownerId': uid,
+            'posted': 'Just now',
+            'description': task['description'] ?? '',
+          },
+          'title': task['title'] ?? '',
+          'status': 'Open',
+          'approvalStatus': 'not_required',
+          'createdAt': now,
+          'updatedAt': now,
+        });
+        await batch.commit();
       });
 
   @override
@@ -966,27 +1082,27 @@ class FirestoreDatabaseService implements DatabaseService {
     try {
       return await callOnce();
     } on WorkerApprovalApiException catch (e) {
-      final msg = e.message.toLowerCase();
-      final approvalRelated = msg.contains('approval') || msg.contains('reconcil') || msg.contains('worker');
-      if (approvalRelated) {
-        try {
-          await FirebaseAuth.instance.currentUser?.getIdToken(true); // refresh stale claim once
-          return await callOnce();
-        } on WorkerApprovalApiException catch (e2) {
-          return {'ok': false, 'message': '${e2.message} If you were just approved/rejected, please sign out and sign in again.'};
-        }
-      }
+      // WorkerApprovalBackendApi.submitOffer() already does a bounded
+      // force-refresh + retry-once for stale-token/claim cases.
       return {'ok': false, 'message': e.message};
     } on FirebaseFunctionsException catch (e) {
       final msg = (e.message ?? '').toLowerCase();
-      final approvalRelated = msg.contains('approval') || msg.contains('reconcil') || msg.contains('worker');
-      if (approvalRelated) {
+      final code = e.code.toLowerCase();
+      final isBlockedState = msg.contains('not approved by admin') ||
+          msg.contains('not active') ||
+          msg.contains('requires reconciliation') ||
+          msg.contains('suspended') ||
+          msg.contains('pending') ||
+          msg.contains('rejected');
+      final staleClaim = msg.contains('inconsistent') || (msg.contains('sign in again') && msg.contains('approval'));
+      final staleAuth = code == 'unauthenticated';
+      if (!isBlockedState && (staleClaim || staleAuth)) {
         try {
-          await FirebaseAuth.instance.currentUser?.getIdToken(true); // refresh stale claim once
+          await FirebaseAuth.instance.currentUser?.getIdToken(true); // refresh stale token/claim once
           return await callOnce();
         } on FirebaseFunctionsException catch (e2) {
           final m2 = e2.message ?? 'Could not submit offer.';
-          return {'ok': false, 'message': '$m2 If you were just approved/rejected, please sign out and sign in again.'};
+          return {'ok': false, 'message': '$m2 If you were just approved, please sign out and sign in again.'};
         }
       }
       return {'ok': false, 'message': e.message ?? 'Could not submit offer.'};
@@ -1252,16 +1368,74 @@ class FirestoreDatabaseService implements DatabaseService {
 
   @override
   Future<List<Map<String, String>>> getOpenTasksForWorker() async {
-    final uid = _uid;
-    if (uid == null) return [];
-    final snap = await _db
-        .collection('tasks')
-        .where('status', isEqualTo: 'Open')
-        .where('kind', isEqualTo: 'open')
-        .get();
-    final items = snap.docs.map(_taskFromDoc).where((t) => (t['ownerId'] ?? '') != uid).toList();
-    items.sort((a, b) => b['id']!.compareTo(a['id']!));
-    return items;
+    final user = FirebaseAuth.instance.currentUser;
+    final uid = user?.uid;
+    if (user == null || uid == null) return [];
+    // Re-check worker access before querying open tasks.
+    if (!UserSession.canAccessWorkerPortal) {
+      throw FirebaseException(
+        plugin: 'cloud_firestore',
+        code: 'permission-denied',
+        message: 'Worker admin approval is required before browsing tasks.',
+      );
+    }
+
+    // Proactive refresh when local session says approved but token claim may be stale.
+    try {
+      final claim = await _workerApprovedClaim(user);
+      if (shouldForceRefreshWorkerApprovalToken(
+        sessionWorkerApproved: UserSession.isWorkerApproved,
+        tokenWorkerApprovedClaim: claim,
+      )) {
+        await user.getIdToken(true);
+      }
+    } catch (_) {
+      // If proactive refresh fails, continue to query; reactive retry handles permission-denied safely.
+    }
+
+    Future<List<Map<String, String>>> query() async {
+      final snap = await _db
+          .collection('tasks')
+          .where('status', isEqualTo: 'Open')
+          .where('kind', isEqualTo: 'open')
+          .get();
+      final items = snap.docs
+          .map(_taskFromDoc)
+          .where((t) => (t['ownerId'] ?? '') != uid)
+          .toList();
+      items.sort((a, b) => b['id']!.compareTo(a['id']!));
+      return items;
+    }
+
+    try {
+      return await runOpenTaskQueryWithTokenRefreshRetry<List<Map<String, String>>>(
+        query: query,
+        forceRefreshToken: () async {
+          await user.getIdToken(true);
+        },
+      );
+    } on FirebaseException catch (e) {
+      if (isPermissionDenied(e)) {
+        throw FirebaseException(
+          plugin: e.plugin,
+          code: 'permission-denied',
+          message: staleWorkerApprovalTokenMessage,
+        );
+      }
+      rethrow;
+    }
+  }
+
+  Future<bool?> _workerApprovedClaim(User user) async {
+    try {
+      final token = await user.getIdTokenResult();
+      final claim = token.claims?['workerApproved'];
+      if (claim is bool) return claim;
+      return null;
+    } catch (_) {
+      // If claim read fails, do not block; the query+retry path will handle permission-denied safely.
+      return null;
+    }
   }
 
   @override

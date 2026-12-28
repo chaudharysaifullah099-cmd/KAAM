@@ -257,6 +257,8 @@ class _MyJobsScreenState extends State<MyJobsScreen> {
               Expanded(
                 child: Text(
                   job['title'] ?? '',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                       fontSize: 14, fontWeight: FontWeight.w600, color: kDark),
                 ),
@@ -268,6 +270,8 @@ class _MyJobsScreenState extends State<MyJobsScreen> {
           const SizedBox(height: 6),
           Text(
             'Rs. ${(job['price'] ?? job['amount'] ?? '').toString()} • ${(job['client'] ?? '').toString()}',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: TextStyle(fontSize: 12, color: kGrey),
           ),
           const SizedBox(height: 10),

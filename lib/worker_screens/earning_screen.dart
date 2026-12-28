@@ -189,25 +189,29 @@ class _EarningsScreenState extends State<EarningsScreen> {
                           border: Border.all(color: kBorder),
                         ),
                         child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Expanded(
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text(title.isEmpty ? 'Task payment' : title, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: kDark)),
+                                  Text(title.isEmpty ? 'Task payment' : title, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: kDark)),
                                   const SizedBox(height: 2),
-                                  Text(date.isEmpty ? 'Date not available' : date, style: TextStyle(fontSize: 11, color: kGrey)),
+                                  Text(date.isEmpty ? 'Date not available' : date, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, color: kGrey)),
                                 ],
                               ),
                             ),
                             const SizedBox(width: 8),
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.end,
-                              children: [
-                                Text(amount.isEmpty ? 'Rs. 0' : (amount.toLowerCase().contains('rs') ? amount : 'Rs. $amount'), style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: kDark)),
-                                const SizedBox(height: 4),
-                                statusChip(status),
-                              ],
+                            Flexible(
+                              flex: 0,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.end,
+                                children: [
+                                  Text(amount.isEmpty ? 'Rs. 0' : (amount.toLowerCase().contains('rs') ? amount : 'Rs. $amount'), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: kDark)),
+                                  const SizedBox(height: 4),
+                                  statusChip(status),
+                                ],
+                              ),
                             ),
                           ],
                         ),

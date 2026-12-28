@@ -101,6 +101,7 @@ function rateLimitConfig(action) {
     reconcileWorkerApproval: { max: 60, windowMs: 60_000 },
     submitOffer: { max: 60, windowMs: 60_000 },
     acceptOffer: { max: 20, windowMs: 60_000 },
+    adminReviewTask: { max: 60, windowMs: 60_000 },
   };
   return m[action];
 }
@@ -523,6 +524,113 @@ export async function handleReconcileWorkerApproval(env, authPayload, body) {
     throw new HttpError(409, 'aborted', 'Reconciliation failed; worker access remains denied.');
   }
   return { ok: true, targetUserId, status, workerApproved: shouldHaveWorkerClaim, reconciled: true, idempotent: false };
+}
+
+export async function handleAdminReviewTask(env, authPayload, body) {
+  const { uid: adminUid, token } = requireAuthUser(authPayload);
+  await enforceRateLimit(env, adminUid, 'adminReviewTask');
+  ensureAdmin(token);
+
+  const taskId = asTrimmedString(body?.taskId, 128);
+  const action = asTrimmedString(body?.action, 20).toLowerCase();
+  const reason = asTrimmedString(body?.reason, 1000);
+  if (!taskId) throw new HttpError(400, 'invalid-argument', 'taskId is required.');
+  if (!['approve', 'reject'].includes(action)) throw new HttpError(400, 'invalid-argument', 'action must be approve or reject.');
+  if (action === 'reject' && !reason) throw new HttpError(400, 'invalid-argument', 'reason is required when rejecting a task.');
+
+  const now = nowMs();
+  const tx = await beginTransaction(env);
+  try {
+    const snap = await getDocument(env, `tasks/${taskId}`, tx);
+    if (!snap) throw new HttpError(404, 'not-found', 'Task not found.');
+    const task = snap.fields || {};
+    const status = String(task.status || '').trim();
+    if (status !== 'Pending Admin Approval') {
+      throw new HttpError(400, 'failed-precondition', `Task cannot be reviewed from status: ${status || 'unknown'}.`);
+    }
+
+    const ownerId = asTrimmedString(String(task.ownerId || task.clientId || ''), 128);
+    const nextStatus = action === 'approve' ? 'Open' : 'Rejected';
+    const patch = {
+      status: nextStatus,
+      approvalStatus: action === 'approve' ? 'approved' : 'rejected',
+      reviewedBy: adminUid,
+      reviewedAt: now,
+      updatedAt: now,
+      taskApprovalReason: reason || null,
+    };
+    if (action === 'approve') {
+      patch.approvedAt = now;
+      patch.rejectedAt = null;
+    } else {
+      patch.rejectedAt = now;
+    }
+
+    const writes = [writeSet(env, `tasks/${taskId}`, { ...task, ...patch })];
+
+    if (action === 'approve') {
+      const taskData = (task.data && typeof task.data === 'object' && !Array.isArray(task.data)) ? task.data : {};
+      const title = String(task.title || taskData.title || 'Task');
+      writes.push(writeSet(env, `tasks/${taskId}_open`, {
+        kind: 'open',
+        taskId,
+        ownerId,
+        data: {
+          taskId,
+          title,
+          category: String(taskData.category || 'Other'),
+          due: taskData.deadline ? `Due ${taskData.deadline}` : 'Due soon',
+          price: String(taskData.budget || '0').replace(/[^0-9]/g, ''),
+          where: String(taskData.location || 'Remote'),
+          mode: String(taskData.workType || 'Remote'),
+          km: '',
+          client: String(taskData.client || 'Client'),
+          ownerId,
+          posted: 'Just now',
+          description: String(taskData.description || ''),
+        },
+        title,
+        status: 'Open',
+        approvalStatus: 'approved',
+        createdAt: Number(task.createdAt || now),
+        updatedAt: now,
+      }));
+    }
+
+    writes.push(writeSet(env, `admin_logs/task_review_${taskId}_${action}_${now}_${randomId(6)}`, {
+      action: action === 'approve' ? 'task_approved' : 'task_rejected',
+      targetType: 'task',
+      targetId: taskId,
+      meta: { from: status, to: nextStatus, reason: reason.slice(0, 500) },
+      adminUid,
+      adminEmail: (token && token.email) || null,
+      createdAt: now,
+      createdAtMs: now,
+    }));
+
+    if (ownerId) {
+      const notifId = `task_review_${taskId}_${nextStatus}_${now}`;
+      writes.push(writeSet(env, `notifications/${ownerId}/items/${notifId}`, {
+        type: 'task_review',
+        title: action === 'approve' ? 'Task approved' : 'Task rejected',
+        body: action === 'approve' ? 'Your task was approved and is now visible to workers.' : `Your task was rejected. Reason: ${reason.slice(0, 300)}`,
+        data: { taskId, status: nextStatus },
+        read: false,
+        createdAt: now,
+        updatedAt: now,
+        recipientId: ownerId,
+        senderId: adminUid,
+        eventType: 'task.review',
+        eventKey: notifId,
+      }));
+    }
+
+    await commitTransaction(env, tx, writes);
+    return { ok: true, taskId, status: nextStatus };
+  } catch (e) {
+    await rollbackTransaction(env, tx);
+    throw e;
+  }
 }
 
 function assertApprovedWorkerForOffer(roleInfo, token, userData) {

@@ -1545,7 +1545,7 @@ test('Phase4.1 adminReviewTask rejection: writes audit + notification with reaso
   });
 });
 
-test('Phase4.1 editTask: owner can edit pending task and it stays pending; editing open task resets to pending and removes mirror; invalid states/unauthorized blocked', async () => {
+test('Phase4.1 editTask: owner edits keep task Open (no admin re-review) and sync open mirror; invalid states/unauthorized blocked', async () => {
   const owner = await signup('p41edit-owner@example.com', 'Passw0rd!');
   const other = await signup('p41edit-other@example.com', 'Passw0rd!');
   await seed(async (db) => {
@@ -1564,24 +1564,32 @@ test('Phase4.1 editTask: owner can edit pending task and it stays pending; editi
   const notOwner = await callFn('editTask', { taskId: 'p41e_pending', title: 'X', description: 'Y' }, other.idToken);
   assert.equal(fnErr(notOwner), true);
 
+  // Legacy pending task edit becomes Open and creates/keeps open mirror (no admin review).
   const editPending = await callFn('editTask', { taskId: 'p41e_pending', title: 'New', description: 'New desc', category: 'Cleaning', budget: '200', location: 'Lahore', workType: 'On-site' }, owner.idToken);
   assert.equal(fnOk(editPending), true, errStatus(editPending));
   await seed(async (db) => {
     const t = await getDoc(doc(db, 'tasks/p41e_pending'));
-    assert.equal(t.data().status, 'Pending Admin Approval');
+    assert.equal(t.data().status, 'Open');
     assert.equal(t.data().title, 'New');
-    assert.equal(t.data().approvalStatus, 'pending_admin_approval');
+    assert.equal(t.data().approvalStatus, 'not_required');
+    const m = await getDoc(doc(db, 'tasks/p41e_pending_open'));
+    assert.equal(m.exists(), true);
+    assert.equal(m.data().status, 'Open');
+    assert.equal(m.data().kind, 'open');
   });
 
   const editOpen = await callFn('editTask', { taskId: 'p41e_open', title: 'Edited Open', description: 'Changed', category: 'Other', budget: '300', location: 'Lahore', workType: 'On-site' }, owner.idToken);
   assert.equal(fnOk(editOpen), true, errStatus(editOpen));
   await seed(async (db) => {
     const t = await getDoc(doc(db, 'tasks/p41e_open'));
-    assert.equal(t.data().status, 'Pending Admin Approval');
+    assert.equal(t.data().status, 'Open');
     assert.equal(t.data().title, 'Edited Open');
-    assert.equal(t.data().approvalStatus, 'pending_admin_approval');
+    assert.equal(t.data().approvalStatus, 'not_required');
     assert.equal(t.data().reviewedBy, null);
-    assert.equal((await getDoc(doc(db, 'tasks/p41e_open_open'))).exists(), false);
+    const m = await getDoc(doc(db, 'tasks/p41e_open_open'));
+    assert.equal(m.exists(), true);
+    assert.equal(m.data().status, 'Open');
+    assert.equal(m.data().title, 'Edited Open');
   });
 
   for (const id of ['p41e_assigned', 'p41e_prog', 'p41e_done']) {
