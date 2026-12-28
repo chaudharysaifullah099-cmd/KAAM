@@ -10,10 +10,10 @@ import 'earning_screen.dart';
 import 'my_job_screen.dart';
 import 'my_offers_screen.dart';
 import 'saved_jobs_screen.dart';
+import 'verification_screen.dart';
 import 'worker_home_screen.dart';
-import 'worker_profile_screen.dart';
 import 'worker_notification_screen.dart';
-import 'worker_sample_data.dart';
+import 'worker_profile_screen.dart';
 import 'worker_setting_screen.dart';
 
 class WorkerDrawer extends StatelessWidget {
@@ -21,15 +21,27 @@ class WorkerDrawer extends StatelessWidget {
 
   const WorkerDrawer({super.key, required this.onLogout});
 
+  String get _displayName {
+    final name = UserSession.name.trim();
+    return name.isEmpty ? 'Worker' : name;
+  }
+
+  String get _initials {
+    final parts = UserSession.name.trim().split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();
+    if (parts.isEmpty) return 'W';
+    if (parts.length == 1) return parts.first.substring(0, 1).toUpperCase();
+    return (parts[0].substring(0, 1) + parts[1].substring(0, 1)).toUpperCase();
+  }
+
   // Closes the drawer first, then runs onTap.
   Widget item(
-      BuildContext context,
-      IconData icon,
-      String label,
-      void Function(NavigatorState nav) onTap, {
-        bool selected = false,
-        bool danger = false,
-      }) {
+    BuildContext context,
+    IconData icon,
+    String label,
+    void Function(NavigatorState nav) onTap, {
+    bool selected = false,
+    bool danger = false,
+  }) {
     final color = danger ? const Color(0xFFD64545) : (selected ? kGreen : kDark);
 
     return ListTile(
@@ -77,22 +89,24 @@ class WorkerDrawer extends StatelessWidget {
                     radius: 28,
                     backgroundColor: kGreen,
                     child: Text(
-                      workerInitials,
+                      _initials,
                       style: const TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w700,
-                          color: Colors.white),
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                        color: Colors.white,
+                      ),
                     ),
                   ),
                   const SizedBox(height: 12),
                   Text(
-                    workerName,
+                    _displayName,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
-                        color: kDark),
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      color: kDark,
+                    ),
                   ),
                   Text(
                     'Worker',
@@ -112,23 +126,25 @@ class WorkerDrawer extends StatelessWidget {
                     );
                   }, selected: true),
                   item(context, Icons.search, 'Browse Tasks',
-                          (nav) => go(nav, const BrowseTasksScreen())),
+                      (nav) => go(nav, const BrowseTasksScreen())),
                   item(context, Icons.bookmark_border, 'Saved Jobs',
-                          (nav) => go(nav, const SavedJobsScreen())),
+                      (nav) => go(nav, const SavedJobsScreen())),
                   item(context, Icons.work_outline, 'My Jobs',
-                          (nav) => go(nav, const MyJobsScreen())),
+                      (nav) => go(nav, const MyJobsScreen())),
                   item(context, Icons.local_offer_outlined, 'My Offers',
-                          (nav) => go(nav, const MyOffersScreen())),
+                      (nav) => go(nav, const MyOffersScreen())),
                   item(context, Icons.payments_outlined, 'Earnings',
-                          (nav) => go(nav, const EarningsScreen())),
+                      (nav) => go(nav, const EarningsScreen())),
+                  item(context, Icons.verified_user_outlined, 'Verification',
+                      (nav) => go(nav, const VerificationScreen())),
                   item(context, Icons.chat_bubble_outline, 'Messages',
-                          (nav) => go(nav, const MessagesScreen(clientMode: false))),
+                      (nav) => go(nav, const MessagesScreen(clientMode: false))),
                   item(context, Icons.notifications_none, 'Notifications',
-                          (nav) => go(nav, const WorkerNotificationsScreen())),
+                      (nav) => go(nav, const WorkerNotificationsScreen())),
                   item(context, Icons.person_outline, 'Profile',
-                          (nav) => go(nav, const WorkerMyProfileScreen())),
+                      (nav) => go(nav, const WorkerMyProfileScreen())),
                   item(context, Icons.settings_outlined, 'Settings',
-                          (nav) => go(nav, const WorkerSettingsScreen())),
+                      (nav) => go(nav, const WorkerSettingsScreen())),
                   item(
                     context,
                     Icons.swap_horiz,
@@ -138,7 +154,8 @@ class WorkerDrawer extends StatelessWidget {
                       DatabaseService.instance.saveProfile();
                       nav.pushAndRemoveUntil(
                         MaterialPageRoute(
-                            builder: (_) => const ClientHomeScreen()),
+                          builder: (_) => const ClientHomeScreen(),
+                        ),
                         (route) => false,
                       );
                     },

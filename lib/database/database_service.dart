@@ -55,6 +55,14 @@ abstract class DatabaseService {
 
   Future<Map<String, dynamic>> withdrawOffer(String offerId);
 
+  Future<Map<String, dynamic>> updateOffer({
+    required String offerId,
+    required String price,
+    required String message,
+  });
+
+  Future<List<Map<String, String>>> getReviewsForWorker(String workerId);
+
   Future<Map<String, dynamic>> cancelTask(String taskId);
 
   Future<Map<String, dynamic>> editTask({required String taskId, required Map<String, String> changes});
@@ -192,6 +200,17 @@ class NoOpDatabaseService implements DatabaseService {
 
   @override
   Future<Map<String, dynamic>> withdrawOffer(String offerId) async => const {'ok': false, 'message': 'Not implemented'};
+
+  @override
+  Future<Map<String, dynamic>> updateOffer({
+    required String offerId,
+    required String price,
+    required String message,
+  }) async =>
+      const {'ok': false, 'message': 'Not implemented'};
+
+  @override
+  Future<List<Map<String, String>>> getReviewsForWorker(String workerId) async => [];
 
   @override
   Future<Map<String, dynamic>> cancelTask(String taskId) async => const {'ok': false, 'message': 'Not implemented'};

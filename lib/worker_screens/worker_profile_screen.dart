@@ -1,9 +1,9 @@
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 import '../auth/session.dart';
 import '../client_screens/logout.dart';
 import '../database/database_service.dart';
-import '../state/app_state.dart';
 import '../widgets/widgets.dart';
 import 'earning_screen.dart';
 import 'my_job_screen.dart';
@@ -22,9 +22,7 @@ class _WorkerMyProfileScreenState extends State<WorkerMyProfileScreen> {
   bool _loading = true;
   int _completed = 0;
   int _active = 0;
-
-  // Sample reviews placeholder remains until a real reviews source exists.
-  static const reviews = <Map<String, String>>[];
+  List<Map<String, String>> _reviews = const [];
 
   @override
   void initState() {
@@ -35,7 +33,15 @@ class _WorkerMyProfileScreenState extends State<WorkerMyProfileScreen> {
   Future<void> _load() async {
     setState(() => _loading = true);
     try {
+      await DatabaseService.instance.syncCurrentUser();
       final jobs = await DatabaseService.instance.getMyJobs();
+      String uid = '';
+      try {
+        uid = FirebaseAuth.instance.currentUser?.uid ?? '';
+      } catch (_) {}
+      final reviews = uid.isEmpty
+          ? const <Map<String, String>>[]
+          : await DatabaseService.instance.getReviewsForWorker(uid);
       if (!mounted) return;
       int completed = 0;
       int active = 0;
@@ -47,6 +53,7 @@ class _WorkerMyProfileScreenState extends State<WorkerMyProfileScreen> {
       setState(() {
         _completed = completed;
         _active = active;
+        _reviews = reviews;
         _loading = false;
       });
     } catch (_) {
@@ -69,9 +76,35 @@ class _WorkerMyProfileScreenState extends State<WorkerMyProfileScreen> {
     return (parts[0].substring(0, 1) + parts[1].substring(0, 1)).toUpperCase();
   }
 
-  List<String> get _skills {
-    final list = UserSession.skills.toList();
-    return list;
+  List<String> get _skills => UserSession.skills.toList();
+
+  double? get _averageRating {
+    final ratings = _reviews
+        .map((r) => int.tryParse((r['rating'] ?? '').trim()))
+        .whereType<int>()
+        .where((v) => v >= 1 && v <= 5)
+        .toList();
+    if (ratings.isEmpty) return null;
+    final total = ratings.fold<int>(0, (sum, v) => sum + v);
+    return total / ratings.length;
+  }
+
+  String get _verificationLabel {
+    if (UserSession.isAccountSuspended) return 'Suspended';
+    final s = UserSession.workerApprovalStatus.trim().toLowerCase();
+    if (s == 'approved' || s == 'verified') return 'Verified';
+    if (s == 'pending') return 'Pending Review';
+    if (s == 'rejected') return 'Rejected';
+    return 'Not Verified';
+  }
+
+  Color get _verificationColor {
+    if (UserSession.isAccountSuspended) return const Color(0xFFD64545);
+    final s = UserSession.workerApprovalStatus.trim().toLowerCase();
+    if (s == 'approved' || s == 'verified') return kGreen;
+    if (s == 'pending') return const Color(0xFFC77700);
+    if (s == 'rejected') return const Color(0xFFD64545);
+    return kGrey;
   }
 
   Widget statBox(String value, String label) {
@@ -101,10 +134,9 @@ class _WorkerMyProfileScreenState extends State<WorkerMyProfileScreen> {
   @override
   Widget build(BuildContext context) {
     KaamThemeScope.watch(context);
-    final allReviews = [
-      ...appState.reviews,
-      ...reviews.map((r) => {'name': r['name']!, 'text': r['text']!}),
-    ];
+    final city = UserSession.city.trim();
+    final bio = UserSession.bio.trim();
+    final avgRating = _averageRating;
 
     return Scaffold(
       backgroundColor: kSurface,
@@ -122,13 +154,48 @@ class _WorkerMyProfileScreenState extends State<WorkerMyProfileScreen> {
                     child: CircleAvatar(
                       radius: 40,
                       backgroundColor: kGreen,
-                      child: Text(_initials, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700, color: Colors.white)),
+                      child: Text(
+                        _initials,
+                        style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700, color: Colors.white),
+                      ),
                     ),
                   ),
                   const SizedBox(height: 12),
-                  Center(child: Text(_name, textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: kDark))),
+                  Center(
+                    child: Text(
+                      _name,
+                      textAlign: TextAlign.center,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: kDark),
+                    ),
+                  ),
                   const SizedBox(height: 2),
-                  Center(child: Text('Worker', style: TextStyle(fontSize: 13, color: kGrey))),
+                  Center(
+                    child: Text(
+                      [
+                        'Worker',
+                        if (city.isNotEmpty) city,
+                        if (UserSession.workPreference.trim().isNotEmpty) UserSession.workPreference.trim(),
+                      ].join(' • '),
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 13, color: kGrey),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Center(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: _verificationColor.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Text(
+                        _verificationLabel,
+                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: _verificationColor),
+                      ),
+                    ),
+                  ),
                   const SizedBox(height: 16),
                   Row(
                     children: [
@@ -139,6 +206,12 @@ class _WorkerMyProfileScreenState extends State<WorkerMyProfileScreen> {
                   ),
                   const SizedBox(height: 8),
                   Text('Counts are based on real jobs assigned to you.', style: TextStyle(fontSize: 11, color: kGrey)),
+                  if (bio.isNotEmpty) ...[
+                    const SizedBox(height: 20),
+                    heading('About'),
+                    const SizedBox(height: 6),
+                    Text(bio, style: TextStyle(fontSize: 13, color: kGrey, height: 1.45)),
+                  ],
                   const SizedBox(height: 20),
                   heading('Skills'),
                   const SizedBox(height: 8),
@@ -157,21 +230,60 @@ class _WorkerMyProfileScreenState extends State<WorkerMyProfileScreen> {
                       }).toList(),
                     ),
                   const SizedBox(height: 16),
-                  heading('Reviews'),
+                  Row(
+                    children: [
+                      Expanded(child: heading('Reviews')),
+                      if (avgRating != null)
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.star, size: 16, color: Color(0xFFF5A623)),
+                            const SizedBox(width: 4),
+                            Text(
+                              '${avgRating.toStringAsFixed(1)} (${_reviews.length})',
+                              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: kDark),
+                            ),
+                          ],
+                        ),
+                    ],
+                  ),
                   const SizedBox(height: 8),
-                  if (allReviews.isEmpty)
+                  if (_reviews.isEmpty)
                     Text('No reviews yet.', style: TextStyle(fontSize: 12, color: kGrey))
                   else
-                    ...allReviews.map((r) {
+                    ..._reviews.map((r) {
+                      final rating = int.tryParse((r['rating'] ?? '').trim()) ?? 0;
+                      final taskTitle = (r['task'] ?? '').trim();
                       return Container(
                         width: double.infinity,
                         margin: const EdgeInsets.only(bottom: 10),
                         padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), border: Border.all(color: kBorder)),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: kBorder),
+                        ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(r['name'] ?? '', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: kDark)),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    (r['name'] ?? 'Client').trim().isEmpty ? 'Client' : r['name']!.trim(),
+                                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: kDark),
+                                  ),
+                                ),
+                                if (rating > 0)
+                                  Text(
+                                    '$rating ★',
+                                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFFF5A623)),
+                                  ),
+                              ],
+                            ),
+                            if (taskTitle.isNotEmpty) ...[
+                              const SizedBox(height: 2),
+                              Text(taskTitle, style: TextStyle(fontSize: 11, color: kGrey)),
+                            ],
                             const SizedBox(height: 4),
                             Text(r['text'] ?? '', style: TextStyle(fontSize: 12, color: kGrey)),
                           ],

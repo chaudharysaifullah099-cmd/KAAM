@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../database/database_service.dart';
 import '../state/app_state.dart';
 import '../widgets/widgets.dart';
+import 'send_offer_screen.dart';
 
 class MyOffersScreen extends StatefulWidget {
   const MyOffersScreen({super.key});
@@ -49,6 +50,55 @@ class _MyOffersScreenState extends State<MyOffersScreen> {
   List<Map<String, String>> get visible {
     if (filter == 'All') return _offers;
     return _offers.where((o) => (o['status'] ?? '') == filter).toList();
+  }
+
+  Future<void> _edit(Map<String, String> offer) async {
+    if (_busy) return;
+    final offerId = (offer['id'] ?? offer['offerId'] ?? '').toString().trim();
+    if (offerId.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Offer ID missing. Refresh and try again.')),
+      );
+      return;
+    }
+    final formResult = await Navigator.push<Map<String, String>>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => SendOfferScreen(
+          task: {
+            'title': offer['taskTitle'] ?? 'Task',
+            'price': offer['price'] ?? '',
+          },
+          initialPrice: offer['price'] ?? '',
+          initialMessage: offer['message'] ?? '',
+          screenTitle: 'Edit Offer',
+          submitLabel: 'Save Changes',
+        ),
+      ),
+    );
+    if (formResult == null || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      final res = await DatabaseService.instance.updateOffer(
+        offerId: offerId,
+        price: formResult['price'] ?? '',
+        message: formResult['message'] ?? '',
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            (res['message'] ?? (res['ok'] == true ? 'Offer updated.' : 'Could not update offer.')).toString(),
+          ),
+        ),
+      );
+      if (res['ok'] == true) {
+        await _load();
+        appState.markChanged();
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   Future<void> _withdraw(Map<String, String> offer) async {
@@ -148,11 +198,15 @@ class _MyOffersScreenState extends State<MyOffersScreen> {
                               child: Text('Task details are unavailable or were deleted.', style: TextStyle(fontSize: 12, color: kGrey)),
                             ),
                           if (status == 'Pending')
-                            Align(
-                              alignment: Alignment.centerRight,
-                              child: Padding(
-                                padding: const EdgeInsets.only(top: 10),
-                                child: SmallButton(text: 'Withdraw', onPressed: _busy ? null : () => _withdraw(o)),
+                            Padding(
+                              padding: const EdgeInsets.only(top: 10),
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.end,
+                                children: [
+                                  SmallButton(text: 'Edit', onPressed: _busy ? null : () => _edit(o)),
+                                  const SizedBox(width: 8),
+                                  SmallButton(text: 'Withdraw', onPressed: _busy ? null : () => _withdraw(o)),
+                                ],
                               ),
                             ),
                         ]),

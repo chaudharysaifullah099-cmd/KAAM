@@ -343,7 +343,7 @@ class _WorkerHomeScreenState extends State<WorkerHomeScreen> {
                       children: [
                         statCard('$_completedCount', 'Completed Tasks', 'Completed'),
                         const SizedBox(width: 10),
-                        statCard('$_activeCount', 'Active Tasks', 'In Progress'),
+                        statCard('$_activeCount', 'Active Tasks', 'Active'),
                       ],
                     ),
                     const SizedBox(height: 8),

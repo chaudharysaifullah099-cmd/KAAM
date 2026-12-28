@@ -43,6 +43,18 @@ class WorkerTaskCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     KaamThemeScope.watch(context);
+    final category = (task['category'] ?? '').trim();
+    final due = (task['due'] ?? '').trim();
+    final rawPrice = (task['price'] ?? '').trim().isNotEmpty
+        ? task['price']!.trim()
+        : (task['budget'] ?? '').trim();
+    final cleanPrice = rawPrice.replaceFirst(RegExp(r'^rs\.?\s*', caseSensitive: false), '').trim();
+    final where = (task['where'] ?? '').trim().isNotEmpty
+        ? task['where']!.trim()
+        : ((task['location'] ?? '').trim().isNotEmpty
+            ? task['location']!.trim()
+            : (task['mode'] ?? task['workType'] ?? '').trim());
+
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(14),
@@ -55,14 +67,15 @@ class WorkerTaskCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              Flexible(
-                flex: 0,
-                child: CategoryBadge(label: task['category'] ?? ''),
-              ),
-              const SizedBox(width: 8),
+              if (category.isNotEmpty)
+                Flexible(
+                  flex: 0,
+                  child: CategoryBadge(label: category),
+                ),
+              if (category.isNotEmpty) const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  task['due'] ?? '',
+                  due,
                   textAlign: TextAlign.end,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -87,14 +100,15 @@ class WorkerTaskCard extends StatelessWidget {
                   TextSpan(
                     children: [
                       TextSpan(
-                        text: 'Rs. ${task['price'] ?? ''}',
+                        text: cleanPrice.isEmpty ? 'Budget TBD' : 'Rs. $cleanPrice',
                         style: TextStyle(
                             fontWeight: FontWeight.w700, color: kDark),
                       ),
-                      TextSpan(
-                        text: ' • ${task['where'] ?? ''}',
-                        style: TextStyle(color: kGrey),
-                      ),
+                      if (where.isNotEmpty)
+                        TextSpan(
+                          text: ' • $where',
+                          style: TextStyle(color: kGrey),
+                        ),
                     ],
                   ),
                   maxLines: 1,
