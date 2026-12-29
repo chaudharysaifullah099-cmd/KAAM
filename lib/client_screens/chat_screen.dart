@@ -7,6 +7,7 @@ import '../database/database_service.dart';
 import '../state/app_state.dart';
 import '../widgets/widgets.dart';
 import 'sample_data.dart';
+import 'worker_actions.dart';
 
 class ChatScreen extends StatefulWidget {
   final String name;
@@ -218,6 +219,42 @@ class _ChatScreenState extends State<ChatScreen> {
       backgroundColor: kSurface,
       appBar: kaamAppBar(
         widget.name,
+        actions: [
+          if (widget.otherUserId.trim().isNotEmpty)
+            PopupMenuButton<String>(
+              onSelected: (v) async {
+                final workerMap = <String, String>{
+                  'id': widget.otherUserId.trim(),
+                  'workerId': widget.otherUserId.trim(),
+                  'name': widget.name,
+                  'role': widget.subtitle.isEmpty ? 'User' : widget.subtitle,
+                  'initials': initialsOf(widget.name),
+                };
+                if (v == 'report') {
+                  await showReportUserDialog(
+                    context,
+                    targetId: widget.otherUserId.trim(),
+                    targetName: widget.name,
+                  );
+                } else if (v == 'block') {
+                  await toggleBlockWorker(context, workerMap);
+                }
+              },
+              itemBuilder: (_) {
+                final blocked = appState.blockedWorkerKeys.contains(widget.otherUserId.trim());
+                return [
+                  const PopupMenuItem(value: 'report', child: Text('Report user')),
+                  PopupMenuItem(
+                    value: 'block',
+                    child: Text(
+                      blocked ? 'Unblock user' : 'Block user',
+                      style: TextStyle(color: blocked ? kGreen : const Color(0xFFD64545)),
+                    ),
+                  ),
+                ];
+              },
+            ),
+        ],
         titleWidget: Row(
           children: [
             CircleAvatar(

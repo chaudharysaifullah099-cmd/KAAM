@@ -34,6 +34,7 @@ const RATE_LIMITS = Object.freeze({
   submitReview: { max: envInt('KAAM_RL_SUBMIT_REVIEW_MAX', 20), windowMs: envInt('KAAM_RL_SUBMIT_REVIEW_WINDOW_MS', 60_000) },
   withdrawOffer: { max: envInt('KAAM_RL_WITHDRAW_OFFER_MAX', 30), windowMs: envInt('KAAM_RL_WITHDRAW_OFFER_WINDOW_MS', 60_000) },
   cancelTask: { max: envInt('KAAM_RL_CANCEL_TASK_MAX', 20), windowMs: envInt('KAAM_RL_CANCEL_TASK_WINDOW_MS', 60_000) },
+  reopenTask: { max: envInt('KAAM_RL_REOPEN_TASK_MAX', 20), windowMs: envInt('KAAM_RL_REOPEN_TASK_WINDOW_MS', 60_000) },
   editTask: { max: envInt('KAAM_RL_EDIT_TASK_MAX', 30), windowMs: envInt('KAAM_RL_EDIT_TASK_WINDOW_MS', 60_000) },
   createReport: { max: envInt('KAAM_RL_CREATE_REPORT_MAX', 10), windowMs: envInt('KAAM_RL_CREATE_REPORT_WINDOW_MS', 10 * 60_000) },
   startJob: { max: envInt('KAAM_RL_START_JOB_MAX', 30), windowMs: envInt('KAAM_RL_START_JOB_WINDOW_MS', 60_000) },
@@ -1122,6 +1123,93 @@ exports.cancelTask = onCall(async (request) => {
   return { ok: true, taskId, status: 'Cancelled' };
 });
 
+exports.reopenTask = onCall(async (request) => {
+  const uid = requireAuth(request);
+  await enforceRateLimit(uid, 'reopenTask');
+  const taskId = asTrimmedString((request.data || {}).taskId, 128);
+  if (!taskId) throw new HttpsError('invalid-argument', 'taskId is required.');
+  const taskRef = db.collection('tasks').doc(taskId);
+  const openMirrorRef = db.collection('tasks').doc(`${taskId}_open`);
+  const now = Date.now();
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(taskRef);
+    if (!snap.exists) throw new HttpsError('not-found', 'Task not found.');
+    const task = snap.data() || {};
+    if (String(task.ownerId || '') !== uid) throw new HttpsError('permission-denied', 'You do not own this task.');
+    const status = String(task.status || '').trim();
+    if (status !== 'Cancelled') {
+      throw new HttpsError('failed-precondition', 'Only cancelled tasks can be reopened.');
+    }
+    if (
+      String(task.acceptedOfferId || '') ||
+      String(task.acceptedWorkerId || '') ||
+      String(task.assignedWorkerId || '') ||
+      String(task.jobId || '')
+    ) {
+      throw new HttpsError('failed-precondition', 'Assigned tasks cannot be reopened.');
+    }
+    const openMirrorSnap = await tx.get(openMirrorRef);
+    const existingData = (task.data && typeof task.data === 'object') ? task.data : {};
+    const title = asTrimmedString(String(task.title || existingData.title || ''), 120);
+    const budget = asTrimmedString(String(task.budget || existingData.budget || ''), 40);
+    const deadline = asTrimmedString(String(task.deadline || existingData.deadline || ''), 60);
+    const location = asTrimmedString(String(task.location || existingData.location || 'Remote'), 120);
+    const workType = asTrimmedString(String(task.workType || existingData.workType || 'Remote'), 60);
+    const category = asTrimmedString(String(task.category || existingData.category || 'Other'), 80);
+    const description = asTrimmedString(String(task.description || existingData.description || ''), 2000);
+    const info = budget ? `Rs. ${budget} · reopened` : 'Reopened · waiting for offers';
+
+    tx.update(taskRef, {
+      status: 'Open',
+      approvalStatus: 'not_required',
+      cancelledAt: null,
+      reopenedAt: now,
+      updatedAt: now,
+      'data.status': 'Open',
+      'data.info': info,
+      'data.action': 'View Offers',
+    });
+
+    const mirrorData = {
+      kind: 'open',
+      taskId,
+      ownerId: uid,
+      title,
+      status: 'Open',
+      approvalStatus: 'not_required',
+      createdAt: Number(task.createdAt || (openMirrorSnap.data() || {}).createdAt || now),
+      updatedAt: now,
+      data: {
+        taskId,
+        title,
+        category,
+        due: deadline ? `Due ${deadline}` : 'Due soon',
+        price: String(budget || '0').replace(/[^0-9]/g, ''),
+        where: location || 'Remote',
+        mode: workType || 'Remote',
+        km: String((openMirrorSnap.data() || {}).data?.km || ''),
+        client: String((openMirrorSnap.data() || {}).data?.client || existingData.client || 'Client'),
+        ownerId: uid,
+        posted: 'Reopened just now',
+        description,
+      },
+    };
+    tx.set(openMirrorRef, mirrorData, { merge: true });
+
+    tx.set(db.collection('admin_logs').doc(), {
+      action: 'task_reopened',
+      targetType: 'task',
+      targetId: taskId,
+      meta: { from: status, to: 'Open' },
+      actorUid: uid,
+      actorRole: 'client',
+      createdAt: now,
+      createdAtMs: now,
+    });
+  });
+  return { ok: true, taskId, status: 'Open', message: 'Task reopened.' };
+});
+
 exports.editTask = onCall(async (request) => {
   const uid = requireAuth(request);
   await enforceRateLimit(uid, 'editTask');
@@ -1667,7 +1755,7 @@ exports.createDispute = onCall(async (request) => {
   if (!taskSnap.exists) throw new HttpsError('not-found', 'Task not found.');
   const task = taskSnap.data() || {};
   const clientId = asTrimmedString(task.ownerId || task.clientId, 128);
-  const workerId = asTrimmedString(task.workerId, 128);
+  const workerId = asTrimmedString(task.workerId || task.acceptedWorkerId || (task.data && task.data.workerId), 128);
   if (uid !== clientId && uid !== workerId) {
     throw new HttpsError('permission-denied', 'Only task participants can create a dispute.');
   }

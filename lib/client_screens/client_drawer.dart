@@ -7,11 +7,13 @@ import '../worker_screens/worker_home_screen.dart';
 // Admin dashboard screen exists but is not exposed to normal users.
 import 'client_home_screen.dart';
 import 'client_profile_screen.dart';
+import 'disputes_screen.dart';
 import 'messages_screen.dart';
 import 'my_task_screen.dart';
 import 'notification_screen.dart';
 import 'payments_screen.dart';
 import 'sample_data.dart';
+import 'saved_workers_screen.dart';
 import 'settings_screen.dart';
 
 class ClientDrawer extends StatelessWidget {
@@ -145,6 +147,24 @@ class ClientDrawer extends StatelessWidget {
                         (nav) => nav.push(
                       MaterialPageRoute(
                           builder: (_) => const ClientProfileScreen()),
+                    ),
+                  ),
+                  item(
+                    context,
+                    Icons.bookmark_border,
+                    'Saved Workers',
+                    (nav) => nav.push(
+                      MaterialPageRoute(
+                          builder: (_) => const SavedWorkersScreen()),
+                    ),
+                  ),
+                  item(
+                    context,
+                    Icons.gavel_outlined,
+                    'My Disputes',
+                    (nav) => nav.push(
+                      MaterialPageRoute(
+                          builder: (_) => const DisputesScreen()),
                     ),
                   ),
                   item(

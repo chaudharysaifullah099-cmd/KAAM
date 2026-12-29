@@ -4,6 +4,7 @@ import '../database/database_service.dart';
 import '../state/app_state.dart';
 import '../theme/theme_controller.dart';
 import '../widgets/widgets.dart';
+import 'blocked_workers_screen.dart';
 import 'edit_profile_screen.dart';
 import 'logout.dart';
 
@@ -73,6 +74,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     context,
                     MaterialPageRoute(
                         builder: (_) => const EditProfileScreen()),
+                  ),
+                ),
+                MenuTile(
+                  icon: Icons.block_outlined,
+                  label: 'Blocked Workers',
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                        builder: (_) => const BlockedWorkersScreen()),
                   ),
                 ),
                 heading('NOTIFICATIONS'),

@@ -12,6 +12,7 @@ import 'notification_screen.dart';
 import 'post_task_screen.dart';
 import 'sample_data.dart';
 import 'task_card.dart';
+import 'worker_actions.dart';
 import 'worker_card.dart';
 import 'worker_list_screen.dart';
 
@@ -38,6 +39,7 @@ class _ClientHomeScreenState extends State<ClientHomeScreen> {
   void initState() {
     super.initState();
     _loadTasks();
+    syncWorkerPreferences();
   }
 
   Future<void> _loadTasks() async {
@@ -301,7 +303,15 @@ class _ClientHomeScreenState extends State<ClientHomeScreen> {
                       const WorkersListScreen(title: 'Recommended Workers')),
                 ),
                 const SizedBox(height: 12),
-                ...workerList.take(2).map((w) => WorkerCard(worker: w)),
+                AnimatedBuilder(
+                  animation: appState,
+                  builder: (context, _) {
+                    final visible = workerList.where((w) => !isWorkerBlockedLocal(w)).take(2).toList();
+                    return Column(
+                      children: visible.map((w) => WorkerCard(worker: w)).toList(),
+                    );
+                  },
+                ),
               ],
             ),
           ),

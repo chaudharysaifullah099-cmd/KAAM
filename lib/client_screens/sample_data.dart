@@ -23,6 +23,12 @@ String formatAmount(int value) {
   );
 }
 
+String workerKeyOf(Map<String, String> worker) {
+  final id = (worker['id'] ?? worker['workerId'] ?? worker['uid'] ?? '').trim();
+  if (id.isNotEmpty) return id;
+  return (worker['name'] ?? '').trim().toLowerCase();
+}
+
 const sampleWorkers = <Map<String, String>>[
   {
     'initials': 'AA',
@@ -32,6 +38,11 @@ const sampleWorkers = <Map<String, String>>[
     'score': '92',
     'tasks': '48',
     'city': 'Lahore',
+    'rate': '1500',
+    'experience': '4 years',
+    'rating': '4.8',
+    'reviewCount': '36',
+    'portfolio': 'Cafe Brand Kit, Eid Sale Posters, Restaurant Menu Redesign',
     'bio':
     'Graphic designer with 4 years of experience in logos, menus and social media posts.',
     'skills': 'Logo Design, Menu Design, Posters',
@@ -44,6 +55,11 @@ const sampleWorkers = <Map<String, String>>[
     'score': '89',
     'tasks': '31',
     'city': 'Sahiwal',
+    'rate': '1200',
+    'experience': '3 years',
+    'rating': '4.7',
+    'reviewCount': '24',
+    'portfolio': 'Office Network Setup, Windows Repair Guide, Laptop Speed Optimization',
     'bio':
     'Helps with software installation, laptop setup and everyday troubleshooting.',
     'skills': 'Windows, Software Setup, Troubleshooting',
@@ -56,6 +72,11 @@ const sampleWorkers = <Map<String, String>>[
     'score': '86',
     'tasks': '27',
     'city': 'Lahore',
+    'rate': '1000',
+    'experience': '2.5 years',
+    'rating': '4.6',
+    'reviewCount': '19',
+    'portfolio': 'Tech Blog Series, E-commerce Product Copy, University Research Formatting',
     'bio':
     'Writes blog posts, product descriptions and assignment reports in English and Urdu.',
     'skills': 'Blog Posts, Proofreading, Urdu Writing',
@@ -68,6 +89,11 @@ const sampleWorkers = <Map<String, String>>[
     'score': '90',
     'tasks': '40',
     'city': 'Multan',
+    'rate': '900',
+    'experience': '5 years',
+    'rating': '4.9',
+    'reviewCount': '32',
+    'portfolio': 'Matric Exam Prep Batch, FSc Calculus Notes, Weekly Practice Tests',
     'bio':
     'Tutor for matric and intermediate students. Clear explanations and regular practice.',
     'skills': 'Math, Physics, Exam Prep',
@@ -80,6 +106,11 @@ const sampleWorkers = <Map<String, String>>[
     'score': '84',
     'tasks': '22',
     'city': 'Faisalabad',
+    'rate': '1800',
+    'experience': '2 years',
+    'rating': '4.5',
+    'reviewCount': '15',
+    'portfolio': 'Delivery App UI, SaaS Landing Page, Design System in Figma',
     'bio': 'Designs clean app screens and landing pages.',
     'skills': 'UI Design, Figma, Landing Pages',
   },
@@ -91,6 +122,11 @@ const sampleWorkers = <Map<String, String>>[
     'score': '88',
     'tasks': '35',
     'city': 'Islamabad',
+    'rate': '2200',
+    'experience': '4 years',
+    'rating': '4.8',
+    'reviewCount': '28',
+    'portfolio': 'Bakery WordPress Site, Booking Form Fixes, Mobile Speed Audit',
     'bio': 'Builds and fixes small websites for local businesses.',
     'skills': 'Web Design, Bug Fixing, WordPress',
   },

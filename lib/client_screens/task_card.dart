@@ -145,6 +145,113 @@ class _TaskCardState extends State<TaskCard> {
     }
   }
 
+  Future<void> _rescheduleTask(BuildContext context) async {
+    if (_busy) return;
+    final today = DateUtils.dateOnly(DateTime.now());
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: today.add(const Duration(days: 2)),
+      firstDate: today,
+      lastDate: today.add(const Duration(days: 365)),
+    );
+    if (picked == null || !context.mounted) return;
+    final day = picked.day.toString().padLeft(2, '0');
+    final month = picked.month.toString().padLeft(2, '0');
+    final formatted = '$day/$month/${picked.year}';
+    final title = task['title'] ?? '';
+    final taskId = task['docId'] ?? task['taskId'] ?? task['id'] ?? '';
+    final changes = <String, String>{
+      'title': title,
+      'category': task['category'] ?? '',
+      'description': task['description'] ?? '',
+      'budget': task['budget'] ?? '',
+      'location': task['location'] ?? '',
+      'workType': task['workType'] ?? '',
+      'deadline': formatted,
+      'info': 'Rescheduled · Due $formatted',
+    };
+    setState(() => _busy = true);
+    try {
+      if (taskId.isNotEmpty) {
+        await DatabaseService.instance.updateTaskById(taskId, changes);
+      } else {
+        await DatabaseService.instance.updateTask(title, changes);
+      }
+      final idx = myTasks.indexWhere((t) =>
+          (taskId.isNotEmpty && (t['docId'] == taskId || t['taskId'] == taskId)) ||
+          t['title'] == title);
+      if (idx != -1) {
+        final updated = Map<String, String>.from(myTasks[idx]);
+        updated['deadline'] = formatted;
+        updated['info'] = 'Rescheduled · Due $formatted';
+        myTasks[idx] = updated;
+      }
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Task rescheduled to $formatted.')),
+        );
+      }
+      await _notifyChanged();
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _reopenTask(BuildContext context) async {
+    if (_busy) return;
+    final taskId = task['docId'] ?? task['taskId'] ?? task['id'] ?? '';
+    if (taskId.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Task ID missing.')),
+      );
+      return;
+    }
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Reopen task?'),
+        content: Text('Reopen "${task['title'] ?? 'this task'}" so workers can send new offers?'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Reopen')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    setState(() => _busy = true);
+    try {
+      final res = await DatabaseService.instance.reopenTask(taskId);
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              (res['message'] ?? (res['ok'] == true ? 'Task reopened.' : 'Could not reopen task.')).toString(),
+            ),
+          ),
+        );
+      }
+      if (res['ok'] == true) {
+        final idx = myTasks.indexWhere((t) => (t['docId'] == taskId || t['taskId'] == taskId || t['id'] == taskId));
+        if (idx != -1) {
+          final updated = Map<String, String>.from(myTasks[idx]);
+          updated['status'] = 'Open';
+          updated['action'] = 'View Offers';
+          updated['info'] = 'Reopened · waiting for offers';
+          myTasks[idx] = updated;
+        }
+      }
+      await _notifyChanged();
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<void> _cancelTask(BuildContext context) async {
     if (_busy) return;
     final taskId = task['docId'] ?? task['taskId'] ?? task['id'] ?? '';
@@ -299,9 +406,12 @@ class _TaskCardState extends State<TaskCard> {
     final statusLower = status.toLowerCase();
     final isPendingApproval = statusLower == 'pending admin approval';
     final isRejected = statusLower == 'rejected';
+    final isCancelled = statusLower == 'cancelled';
     final canEdit = statusLower == 'open' || isPendingApproval || isRejected;
+    final canReschedule = statusLower == 'open' || isPendingApproval;
     final canCancel = statusLower == 'open' || isPendingApproval || isRejected;
-    final canDispute = !_busy && statusLower != 'open' && statusLower != 'completed' && statusLower != 'cancelled' && !isPendingApproval && !isRejected;
+    final canReopen = isCancelled;
+    final canDispute = !_busy && statusLower != 'open' && statusLower != 'completed' && !isCancelled && !isPendingApproval && !isRejected;
     final canConfirm = status == 'CompletionRequested';
     final rejectionReason = (task['taskApprovalReason'] ?? task['rejectionReason'] ?? '').toString().trim();
     return Container(
@@ -338,13 +448,17 @@ class _TaskCardState extends State<TaskCard> {
                     ? null
                     : (v) {
                         if (v == 'edit') _edit(context);
+                        if (v == 'reschedule') _rescheduleTask(context);
                         if (v == 'delete') _delete(context);
                         if (v == 'cancel') _cancelTask(context);
+                        if (v == 'reopen') _reopenTask(context);
                         if (v == 'dispute') _raiseDispute(context);
                       },
                 itemBuilder: (_) => [
                   if (canEdit) const PopupMenuItem(value: 'edit', child: Text('Edit')),
+                  if (canReschedule) const PopupMenuItem(value: 'reschedule', child: Text('Reschedule')),
                   if (canCancel) const PopupMenuItem(value: 'cancel', child: Text('Cancel Task')),
+                  if (canReopen) const PopupMenuItem(value: 'reopen', child: Text('Reopen Task')),
                   if (canDispute) const PopupMenuItem(value: 'dispute', child: Text('Raise dispute')),
                 ],
                 icon: Icon(Icons.more_vert, size: 18, color: _busy ? kBorder : kGrey),
@@ -393,6 +507,12 @@ class _TaskCardState extends State<TaskCard> {
                 Text('Pending review', style: TextStyle(fontSize: 12, color: kGrey, fontWeight: FontWeight.w600))
               else if (isRejected)
                 Text('Rejected', style: TextStyle(fontSize: 12, color: const Color(0xFFD64545), fontWeight: FontWeight.w600))
+              else if (isCancelled)
+                SmallButton(
+                  text: 'Reopen Task',
+                  filled: true,
+                  onPressed: _busy ? null : () => _reopenTask(context),
+                )
               else
                 SmallButton(
                   text: reviewed ? 'Reviewed' : (task['action'] ?? 'View'),

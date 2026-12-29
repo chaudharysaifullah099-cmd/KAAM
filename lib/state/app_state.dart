@@ -12,6 +12,10 @@ class AppState extends ChangeNotifier {
 
   final List<Map<String, String>> clientNotifications = [];
   final List<Map<String, String>> workerNotifications = [];
+  final Set<String> savedWorkerKeys = {};
+  final Set<String> blockedWorkerKeys = {};
+  final List<Map<String, String>> savedWorkersCache = [];
+  final List<Map<String, String>> blockedWorkersCache = [];
 
   final Map<String, bool> toggles = {
     'pushNotifications': true,
@@ -62,6 +66,10 @@ class AppState extends ChangeNotifier {
     reviews.clear();
     clientNotifications.clear();
     workerNotifications.clear();
+    savedWorkerKeys.clear();
+    blockedWorkerKeys.clear();
+    savedWorkersCache.clear();
+    blockedWorkersCache.clear();
     toggles['pushNotifications'] = true;
     toggles['emailUpdates'] = false;
     toggles['nearbyAlerts'] = true;

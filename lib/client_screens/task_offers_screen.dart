@@ -25,44 +25,19 @@ class TaskOffersScreen extends StatefulWidget {
 }
 
 class _TaskOffersScreenState extends State<TaskOffersScreen> {
-  bool _loading = true;
   bool _accepting = false;
-  String? _error;
-  List<Map<String, String>> _offers = [];
-  int? acceptedIndex;
+  int _streamTick = 0;
 
-  @override
-  void initState() {
-    super.initState();
-    _load();
+  String get _queryKey =>
+      widget.taskId.isNotEmpty ? widget.taskId : widget.taskTitle;
+
+  void _refresh() {
+    setState(() => _streamTick++);
   }
 
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    try {
-      final offers = await DatabaseService.instance.getOffersForTask(widget.taskId.isNotEmpty ? widget.taskId : widget.taskTitle);
-      if (!mounted) return;
-      final accepted = offers.indexWhere((o) => (o['status'] ?? '') == 'Accepted');
-      setState(() {
-        _offers = offers;
-        acceptedIndex = accepted >= 0 ? accepted : null;
-        _loading = false;
-      });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _error = 'Could not load offers. Please try again.';
-        _loading = false;
-      });
-    }
-  }
-
-  Future<void> accept(int index) async {
+  Future<void> accept(List<Map<String, String>> offers, int index, int? acceptedIndex) async {
     if (_accepting || acceptedIndex != null) return;
-    final offer = _offers[index];
+    final offer = offers[index];
     final workerName = offer['workerName']?.isNotEmpty == true ? offer['workerName']! : 'Worker';
     final price = offer['price']?.isNotEmpty == true ? offer['price']! : '0';
     final offerId = offer['id'] ?? '';
@@ -103,7 +78,6 @@ class _TaskOffersScreenState extends State<TaskOffersScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text((result['message'] ?? 'Could not accept offer.').toString())),
       );
-      await _load();
       return;
     }
 
@@ -124,8 +98,10 @@ class _TaskOffersScreenState extends State<TaskOffersScreen> {
         updated['info'] = 'Rs. $resolvedPrice - Hired: $resolvedWorkerName';
         updated['action'] = 'Open Chat';
         updated['worker'] = resolvedWorkerName;
+        updated['workerId'] = resolvedWorkerId;
         updated['taskId'] = resolvedTaskId;
         updated['docId'] = resolvedTaskId;
+        updated['jobId'] = jobId;
         myTasks[i] = updated;
         break;
       }
@@ -142,7 +118,7 @@ class _TaskOffersScreenState extends State<TaskOffersScreen> {
       'offerId': offerId,
       'jobId': jobId,
       'workerId': resolvedWorkerId,
-      'clientId': UserSession.email, // local reference only; Firestore stores UID
+      'clientId': UserSession.email,
     };
     final existingJob = myJobs.indexWhere((j) =>
         (jobId.isNotEmpty && j['jobId'] == jobId) ||
@@ -155,7 +131,6 @@ class _TaskOffersScreenState extends State<TaskOffersScreen> {
       myJobs.insert(0, job);
     }
 
-    // Local client-side notification (worker notification is created atomically in Firestore).
     appState.addNotification(
       client: true,
       type: 'accepted',
@@ -168,7 +143,6 @@ class _TaskOffersScreenState extends State<TaskOffersScreen> {
     );
 
     appState.markChanged();
-    await _load();
     if (!mounted) return;
     setState(() => _accepting = false);
     ScaffoldMessenger.of(context).showSnackBar(
@@ -176,11 +150,35 @@ class _TaskOffersScreenState extends State<TaskOffersScreen> {
     );
   }
 
-  Widget offerCard(int index) {
-    final offer = _offers[index];
+  Widget _statusPill(String status) {
+    Color bg;
+    Color fg;
+    switch (status.toLowerCase()) {
+      case 'accepted':
+        bg = kLightGreen;
+        fg = kGreen;
+        break;
+      case 'rejected':
+      case 'withdrawn':
+        bg = const Color(0xFFFDECEC);
+        fg = const Color(0xFFD64545);
+        break;
+      default:
+        bg = const Color(0xFFFFF4E0);
+        fg = const Color(0xFFB7791F);
+    }
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(999)),
+      child: Text(status, style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: fg)),
+    );
+  }
+
+  Widget offerCard(List<Map<String, String>> offers, int index, int? acceptedIndex) {
+    final offer = offers[index];
     final status = (offer['status'] ?? 'Pending').toString();
     final accepted = status == 'Accepted' || acceptedIndex == index;
-    final rejected = status == 'Rejected';
+    final rejected = status == 'Rejected' || status == 'Withdrawn';
     final name = offer['workerName']?.isNotEmpty == true ? offer['workerName']! : 'Worker';
     final initials = initialsOf(name);
     final price = offer['price']?.isNotEmpty == true ? offer['price']! : '0';
@@ -223,12 +221,8 @@ class _TaskOffersScreenState extends State<TaskOffersScreen> {
                           fontWeight: FontWeight.w600,
                           color: kDark),
                     ),
-                    Text(
-                      'Offer for this task',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 11, color: kGrey),
-                    ),
+                    const SizedBox(height: 2),
+                    _statusPill(status),
                   ],
                 ),
               ),
@@ -284,14 +278,16 @@ class _TaskOffersScreenState extends State<TaskOffersScreen> {
               SmallButton(
                 text: accepted
                     ? 'Accepted'
-                    : rejected
-                        ? 'Rejected'
-                        : acceptedIndex != null
-                            ? 'Not available'
-                            : (_accepting ? 'Accepting...' : 'Accept'),
+                    : status == 'Withdrawn'
+                        ? 'Withdrawn'
+                        : rejected
+                            ? 'Rejected'
+                            : acceptedIndex != null
+                                ? 'Not available'
+                                : (_accepting ? 'Accepting...' : 'Accept'),
                 filled: accepted,
                 onPressed: (!accepted && !rejected && acceptedIndex == null && !_accepting)
-                    ? () => accept(index)
+                    ? () => accept(offers, index, acceptedIndex)
                     : null,
               ),
             ],
@@ -306,82 +302,132 @@ class _TaskOffersScreenState extends State<TaskOffersScreen> {
     KaamThemeScope.watch(context);
     return Scaffold(
       backgroundColor: kSurface,
-      appBar: kaamAppBar('Offers'),
-      body: SafeArea(
-        child: RefreshIndicator(
-          onRefresh: _load,
-          child: SingleChildScrollView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            child: ResponsiveWrapper(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  widget.taskTitle,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                      fontSize: 18, fontWeight: FontWeight.w700, color: kDark),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  _loading
-                      ? 'Loading offers...'
-                      : (_offers.length == 1 ? '1 offer' : '${_offers.length} offers'),
-                  style: TextStyle(fontSize: 12, color: kGrey),
-                ),
-                const SizedBox(height: 16),
-                if (_loading)
-                  const Center(child: Padding(
-                    padding: EdgeInsets.only(top: 40),
-                    child: CircularProgressIndicator(color: kGreen),
-                  ))
-                else if (_error != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 40),
-                    child: Center(
-                      child: Column(
-                        children: [
-                          Icon(Icons.error_outline, size: 40, color: kGrey),
-                          const SizedBox(height: 8),
-                          Text(_error!, style: TextStyle(fontSize: 13, color: kDark), textAlign: TextAlign.center),
-                          const SizedBox(height: 10),
-                          SmallButton(text: 'Retry', onPressed: _load),
-                        ],
-                      ),
-                    ),
-                  )
-                else if (_offers.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 40),
-                    child: Center(
-                      child: Column(
-                        children: [
-                          Icon(Icons.inbox_outlined, size: 48, color: kGrey),
-                          const SizedBox(height: 8),
-                          Text(
-                            'No offers yet',
-                            style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w600,
-                                color: kDark),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            'Workers will send their offers soon.',
-                            style: TextStyle(fontSize: 12, color: kGrey),
-                          ),
-                        ],
-                      ),
-                    ),
-                  )
-                else
-                  ...List.generate(_offers.length, offerCard),
-              ],
-            ),
-          ),
+      appBar: kaamAppBar('Offers', actions: [
+        IconButton(
+          tooltip: 'Refresh offers',
+          icon: const Icon(Icons.refresh),
+          onPressed: _refresh,
         ),
-      ),
+      ]),
+      body: SafeArea(
+        child: StreamBuilder<List<Map<String, String>>>(
+          key: ValueKey(_streamTick),
+          stream: DatabaseService.instance.watchOffersForTask(_queryKey),
+          builder: (context, snap) {
+            final loading = snap.connectionState == ConnectionState.waiting && !snap.hasData;
+            final offers = snap.data ?? const <Map<String, String>>[];
+            final acceptedIdx = offers.indexWhere((o) => (o['status'] ?? '') == 'Accepted');
+            final acceptedIndex = acceptedIdx >= 0 ? acceptedIdx : null;
+
+            return RefreshIndicator(
+              onRefresh: () async {
+                _refresh();
+                await Future<void>.delayed(const Duration(milliseconds: 250));
+              },
+              child: SingleChildScrollView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                child: ResponsiveWrapper(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              widget.taskTitle,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                  fontSize: 18, fontWeight: FontWeight.w700, color: kDark),
+                            ),
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: kLightGreen,
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: const Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.circle, size: 7, color: kGreen),
+                                SizedBox(width: 4),
+                                Text('Live', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: kGreen)),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        loading
+                            ? 'Loading offers...'
+                            : (offers.length == 1 ? '1 offer' : '${offers.length} offers'),
+                        style: TextStyle(fontSize: 12, color: kGrey),
+                      ),
+                      const SizedBox(height: 16),
+                      if (loading)
+                        const Center(
+                          child: Padding(
+                            padding: EdgeInsets.only(top: 40),
+                            child: CircularProgressIndicator(color: kGreen),
+                          ),
+                        )
+                      else if (snap.hasError)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 40),
+                          child: Center(
+                            child: Column(
+                              children: [
+                                Icon(Icons.error_outline, size: 40, color: kGrey),
+                                const SizedBox(height: 8),
+                                Text(
+                                  'Could not load offers. Please try again.',
+                                  style: TextStyle(fontSize: 13, color: kDark),
+                                  textAlign: TextAlign.center,
+                                ),
+                                const SizedBox(height: 10),
+                                SmallButton(text: 'Retry', onPressed: _refresh),
+                              ],
+                            ),
+                          ),
+                        )
+                      else if (offers.isEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 40),
+                          child: Center(
+                            child: Column(
+                              children: [
+                                Icon(Icons.inbox_outlined, size: 48, color: kGrey),
+                                const SizedBox(height: 8),
+                                Text(
+                                  'No offers yet',
+                                  style: TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w600,
+                                      color: kDark),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  'New offers will appear here automatically.',
+                                  style: TextStyle(fontSize: 12, color: kGrey),
+                                ),
+                              ],
+                            ),
+                          ),
+                        )
+                      else
+                        ...List.generate(
+                          offers.length,
+                          (i) => offerCard(offers, i, acceptedIndex),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
       ),
     );
   }
