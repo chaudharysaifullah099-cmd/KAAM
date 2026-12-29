@@ -648,6 +648,26 @@ service cloud.firestore {
     }
 
     // =====================================================================
+    // SAVED WORKERS  (savedWorkers/{savedId})
+    // Clients can save/remove their own favourite workers.
+    // =====================================================================
+    match /savedWorkers/{savedId} {
+      allow read: if (isSignedIn() && resource.data.ownerId == request.auth.uid) || isAdmin();
+      allow create: if isSignedIn() && request.resource.data.ownerId == request.auth.uid;
+      allow update, delete: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+    }
+
+    // =====================================================================
+    // BLOCKED USERS  (blockedUsers/{blockId})
+    // Users manage only their own block list.
+    // =====================================================================
+    match /blockedUsers/{blockId} {
+      allow read: if (isSignedIn() && resource.data.ownerId == request.auth.uid) || isAdmin();
+      allow create: if isSignedIn() && request.resource.data.ownerId == request.auth.uid;
+      allow update, delete: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+    }
+
+    // =====================================================================
     // ADMIN AUDIT LOGS (admin_logs/{logId}) - admin only.
     // =====================================================================
     match /admin_logs/{logId} {

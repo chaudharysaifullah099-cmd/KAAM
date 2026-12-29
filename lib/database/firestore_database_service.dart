@@ -377,10 +377,16 @@ class FirestoreDatabaseService implements DatabaseService {
     final snapshot = await _db.collection('workers').get();
     final workers = <Map<String, String>>[];
     for (final doc in snapshot.docs) {
-      final item = stringMap(doc.data()['data']);
+      final raw = doc.data();
+      final item = stringMap(raw['data']);
       if (item.isNotEmpty) {
         item.putIfAbsent('id', () => doc.id);
         item.putIfAbsent('workerId', () => doc.id);
+        for (final key in ['hourlyRate', 'rate', 'experience', 'rating', 'reviewCount', 'portfolio']) {
+          if (!item.containsKey(key) && raw[key] != null) {
+            item[key] = raw[key].toString();
+          }
+        }
         workers.add(item);
       }
     }
@@ -1276,6 +1282,22 @@ class FirestoreDatabaseService implements DatabaseService {
   }
 
   @override
+  Future<Map<String, dynamic>> reopenTask(String taskId) async {
+    if (_uid == null) return {'ok': false, 'message': 'You must be signed in.'};
+    try {
+      final callable = FirebaseFunctions.instance.httpsCallable('reopenTask');
+      final res = await callable.call(<String, dynamic>{'taskId': taskId});
+      final data = Map<String, dynamic>.from(res.data as Map);
+      return {'ok': data['ok'] == true, 'message': (data['message'] ?? 'Task reopened.').toString(), 'status': (data['status'] ?? 'Open').toString()};
+    } on FirebaseFunctionsException catch (e) {
+      return {'ok': false, 'message': e.message ?? 'Could not reopen task.'};
+    } catch (e, stack) {
+      _report(e, stack);
+      return {'ok': false, 'message': firestoreMessage(e)};
+    }
+  }
+
+  @override
   Future<Map<String, dynamic>> editTask({required String taskId, required Map<String, String> changes}) async {
     if (_uid == null) return {'ok': false, 'message': 'You must be signed in.'};
     if (taskId.trim().isEmpty) return {'ok': false, 'message': 'Task ID is missing.'};
@@ -1332,6 +1354,39 @@ class FirestoreDatabaseService implements DatabaseService {
       _report(e, stack);
       return {'ok': false, 'message': firestoreMessage(e)};
     }
+  }
+
+  @override
+  Stream<List<Map<String, dynamic>>> watchMyDisputes({int limit = 50}) {
+    final uid = _uid;
+    if (uid == null) return const Stream.empty();
+    return _db
+        .collection('disputes')
+        .where('reporterId', isEqualTo: uid)
+        .limit(limit)
+        .snapshots()
+        .map((snap) {
+      final items = snap.docs.map((d) {
+        final data = d.data();
+        return <String, dynamic>{
+          'id': d.id,
+          'taskId': (data['taskId'] ?? '').toString(),
+          'jobId': (data['jobId'] ?? '').toString(),
+          'reason': (data['reason'] ?? '').toString(),
+          'details': (data['details'] ?? '').toString(),
+          'status': (data['status'] ?? 'open').toString(),
+          'resolution': (data['resolution'] ?? '').toString(),
+          'createdAt': data['createdAt'],
+          'updatedAt': data['updatedAt'],
+        };
+      }).toList();
+      items.sort((a, b) {
+        final ai = a['createdAt'] is num ? (a['createdAt'] as num).toInt() : 0;
+        final bi = b['createdAt'] is num ? (b['createdAt'] as num).toInt() : 0;
+        return bi.compareTo(ai);
+      });
+      return items;
+    });
   }
 
   @override
@@ -1680,31 +1735,55 @@ class FirestoreDatabaseService implements DatabaseService {
           .collection('offers')
           .where('taskOwnerId', isEqualTo: uid)
           .get();
-      final needle = taskTitle.trim();
-      final items = <Map<String, String>>[];
-      for (final doc in snapshot.docs) {
-        final data = doc.data();
-        final title = (data['taskTitle'] ?? '').toString();
-        final tid = (data['taskId'] ?? '').toString();
-        if (title != taskTitle && tid != needle) continue;
-        items.add({
-          'id': doc.id,
-          'taskId': tid,
-          'taskTitle': title,
-          'taskOwnerId': (data['taskOwnerId'] ?? '').toString(),
-          'workerId': (data['workerId'] ?? '').toString(),
-          'workerName': (data['workerName'] ?? '').toString(),
-          'price': (data['price'] ?? '').toString(),
-          'message': (data['message'] ?? '').toString(),
-          'status': (data['status'] ?? 'Pending').toString(),
-        });
-      }
-      items.sort((a, b) => (b['id'] ?? '').compareTo(a['id'] ?? ''));
-      return items;
+      return _mapOffersSnapshot(snapshot, taskTitle);
     } catch (e, stack) {
       _report(e, stack);
       return [];
     }
+  }
+
+  List<Map<String, String>> _mapOffersSnapshot(
+    QuerySnapshot<Map<String, dynamic>> snapshot,
+    String taskIdOrTitle,
+  ) {
+    final needle = taskIdOrTitle.trim();
+    final items = <Map<String, String>>[];
+    for (final doc in snapshot.docs) {
+      final data = doc.data();
+      final title = (data['taskTitle'] ?? '').toString();
+      final tid = (data['taskId'] ?? '').toString();
+      if (title != taskIdOrTitle && tid != needle) continue;
+      items.add({
+        'id': doc.id,
+        'taskId': tid,
+        'taskTitle': title,
+        'taskOwnerId': (data['taskOwnerId'] ?? '').toString(),
+        'workerId': (data['workerId'] ?? '').toString(),
+        'workerName': (data['workerName'] ?? '').toString(),
+        'price': (data['price'] ?? '').toString(),
+        'message': (data['message'] ?? '').toString(),
+        'status': (data['status'] ?? 'Pending').toString(),
+        'updatedAt': (data['updatedAt'] ?? data['createdAt'] ?? '').toString(),
+      });
+    }
+    items.sort((a, b) {
+      final au = int.tryParse(a['updatedAt'] ?? '') ?? 0;
+      final bu = int.tryParse(b['updatedAt'] ?? '') ?? 0;
+      if (au != bu) return bu.compareTo(au);
+      return (b['id'] ?? '').compareTo(a['id'] ?? '');
+    });
+    return items;
+  }
+
+  @override
+  Stream<List<Map<String, String>>> watchOffersForTask(String taskIdOrTitle) {
+    final uid = _uid;
+    if (uid == null) return const Stream.empty();
+    return _db
+        .collection('offers')
+        .where('taskOwnerId', isEqualTo: uid)
+        .snapshots()
+        .map((snap) => _mapOffersSnapshot(snap, taskIdOrTitle));
   }
 
   @override
@@ -1856,6 +1935,142 @@ class FirestoreDatabaseService implements DatabaseService {
           .limit(1)
           .get();
       return byTaskId.docs.isNotEmpty;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  String _scopedDocId(String key) => Uri.encodeComponent('${_uid ?? ''}_$key');
+
+  String _workerKey(Map<String, String> worker) {
+    final id = (worker['id'] ?? worker['workerId'] ?? worker['uid'] ?? '').trim();
+    if (id.isNotEmpty) return id;
+    return (worker['name'] ?? '').trim().toLowerCase();
+  }
+
+  @override
+  Future<void> saveWorker(Map<String, String> worker) => _run(() async {
+        final uid = _uid;
+        if (uid == null) return;
+        final key = _workerKey(worker);
+        if (key.isEmpty) return;
+        await _db.collection('savedWorkers').doc(_scopedDocId(key)).set({
+          'ownerId': uid,
+          'workerId': key,
+          'name': (worker['name'] ?? '').trim(),
+          'data': worker,
+          'createdAt': DateTime.now().millisecondsSinceEpoch,
+        }, SetOptions(merge: true));
+      });
+
+  @override
+  Future<void> removeSavedWorker(String workerKey) => _run(() async {
+        final uid = _uid;
+        final needle = workerKey.trim();
+        if (uid == null || needle.isEmpty) return;
+        await _db.collection('savedWorkers').doc(_scopedDocId(needle)).delete();
+      });
+
+  @override
+  Future<List<Map<String, String>>> getSavedWorkers() async {
+    final uid = _uid;
+    if (uid == null) return [];
+    try {
+      final snapshot = await _db
+          .collection('savedWorkers')
+          .where('ownerId', isEqualTo: uid)
+          .get();
+      final docs = snapshot.docs.toList()
+        ..sort((a, b) => createdAt(b).compareTo(createdAt(a)));
+      final items = <Map<String, String>>[];
+      for (final doc in docs) {
+        final data = stringMap(doc.data()['data']);
+        if (data.isNotEmpty) items.add(data);
+      }
+      return items;
+    } catch (e, stack) {
+      _report(e, stack);
+      return [];
+    }
+  }
+
+  @override
+  Future<bool> isWorkerSaved(String workerKey) async {
+    final uid = _uid;
+    final needle = workerKey.trim();
+    if (uid == null || needle.isEmpty) return false;
+    try {
+      final doc = await _db.collection('savedWorkers').doc(_scopedDocId(needle)).get();
+      return doc.exists;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  @override
+  Future<void> blockWorker(Map<String, String> worker) => _run(() async {
+        final uid = _uid;
+        if (uid == null) return;
+        final key = _workerKey(worker);
+        if (key.isEmpty) return;
+        await _db.collection('blockedUsers').doc(_scopedDocId(key)).set({
+          'ownerId': uid,
+          'blockedId': key,
+          'name': (worker['name'] ?? '').trim(),
+          'data': worker,
+          'createdAt': DateTime.now().millisecondsSinceEpoch,
+        }, SetOptions(merge: true));
+      });
+
+  @override
+  Future<void> unblockWorker(String workerKey) => _run(() async {
+        final uid = _uid;
+        final needle = workerKey.trim();
+        if (uid == null || needle.isEmpty) return;
+        await _db.collection('blockedUsers').doc(_scopedDocId(needle)).delete();
+      });
+
+  @override
+  Future<List<Map<String, String>>> getBlockedWorkers() async {
+    final uid = _uid;
+    if (uid == null) return [];
+    try {
+      final snapshot = await _db
+          .collection('blockedUsers')
+          .where('ownerId', isEqualTo: uid)
+          .get();
+      final docs = snapshot.docs.toList()
+        ..sort((a, b) => createdAt(b).compareTo(createdAt(a)));
+      final items = <Map<String, String>>[];
+      for (final doc in docs) {
+        final data = stringMap(doc.data()['data']);
+        if (data.isNotEmpty) {
+          items.add(data);
+        } else {
+          final id = (doc.data()['blockedId'] ?? '').toString();
+          if (id.isNotEmpty) {
+            items.add({
+              'id': id,
+              'name': (doc.data()['name'] ?? 'Blocked user').toString(),
+            });
+          }
+        }
+      }
+      return items;
+    } catch (e, stack) {
+      _report(e, stack);
+      return [];
+    }
+  }
+
+  @override
+  Future<bool> isWorkerBlocked(String workerKey) async {
+    final uid = _uid;
+    final needle = workerKey.trim();
+    if (uid == null || needle.isEmpty) return false;
+    try {
+      final doc = await _db.collection('blockedUsers').doc(_scopedDocId(needle)).get();
+      return doc.exists;
     } catch (_) {
       return false;
     }

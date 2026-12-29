@@ -65,10 +65,13 @@ abstract class DatabaseService {
 
   Future<Map<String, dynamic>> cancelTask(String taskId);
 
+  Future<Map<String, dynamic>> reopenTask(String taskId);
+
   Future<Map<String, dynamic>> editTask({required String taskId, required Map<String, String> changes});
 
   Future<Map<String, dynamic>> createReport({required String targetType, required String targetId, required String reason, String details = ''});
   Future<Map<String, dynamic>> createDispute({required String taskId, required String reason, String details = ''});
+  Stream<List<Map<String, dynamic>>> watchMyDisputes({int limit = 50});
 
   Future<Map<String, dynamic>> requestJobCompletion(String jobId);
 
@@ -77,6 +80,8 @@ abstract class DatabaseService {
   Future<Map<String, dynamic>> confirmJobCompletion(String jobId);
 
   Future<List<Map<String, String>>> getOffersForTask(String taskTitle);
+
+  Stream<List<Map<String, String>>> watchOffersForTask(String taskIdOrTitle);
 
   Future<List<Map<String, String>>> getMyTasks();
 
@@ -106,6 +111,18 @@ abstract class DatabaseService {
   Future<List<Map<String, String>>> getSavedJobs();
 
   Future<bool> isJobSaved(String title);
+
+  // Saved workers (client)
+  Future<void> saveWorker(Map<String, String> worker);
+  Future<void> removeSavedWorker(String workerKey);
+  Future<List<Map<String, String>>> getSavedWorkers();
+  Future<bool> isWorkerSaved(String workerKey);
+
+  // Blocked workers / users
+  Future<void> blockWorker(Map<String, String> worker);
+  Future<void> unblockWorker(String workerKey);
+  Future<List<Map<String, String>>> getBlockedWorkers();
+  Future<bool> isWorkerBlocked(String workerKey);
 
   // Chat
   Stream<List<Map<String, dynamic>>> watchChatMessages(String chatId, {int limit = 100});
@@ -216,12 +233,17 @@ class NoOpDatabaseService implements DatabaseService {
   Future<Map<String, dynamic>> cancelTask(String taskId) async => const {'ok': false, 'message': 'Not implemented'};
 
   @override
+  Future<Map<String, dynamic>> reopenTask(String taskId) async => const {'ok': false, 'message': 'Not implemented'};
+
+  @override
   Future<Map<String, dynamic>> editTask({required String taskId, required Map<String, String> changes}) async => const {'ok': false, 'message': 'Not implemented'};
 
   @override
   Future<Map<String, dynamic>> createReport({required String targetType, required String targetId, required String reason, String details = ''}) async => const {'ok': false, 'message': 'Not implemented'};
   @override
   Future<Map<String, dynamic>> createDispute({required String taskId, required String reason, String details = ''}) async => const {'ok': false, 'message': 'Not implemented'};
+  @override
+  Stream<List<Map<String, dynamic>>> watchMyDisputes({int limit = 50}) => const Stream.empty();
 
   @override
   Future<Map<String, dynamic>> requestJobCompletion(String jobId) async => const {'ok': false, 'message': 'Not implemented'};
@@ -234,6 +256,10 @@ class NoOpDatabaseService implements DatabaseService {
 
   @override
   Future<List<Map<String, String>>> getOffersForTask(String taskTitle) async => [];
+
+  @override
+  Stream<List<Map<String, String>>> watchOffersForTask(String taskIdOrTitle) =>
+      Stream.fromFuture(getOffersForTask(taskIdOrTitle));
 
   @override
   Future<List<Map<String, String>>> getMyTasks() async => [];
@@ -274,6 +300,24 @@ class NoOpDatabaseService implements DatabaseService {
 
   @override
   Future<bool> isJobSaved(String title) async => false;
+
+  @override
+  Future<void> saveWorker(Map<String, String> worker) async {}
+  @override
+  Future<void> removeSavedWorker(String workerKey) async {}
+  @override
+  Future<List<Map<String, String>>> getSavedWorkers() async => [];
+  @override
+  Future<bool> isWorkerSaved(String workerKey) async => false;
+
+  @override
+  Future<void> blockWorker(Map<String, String> worker) async {}
+  @override
+  Future<void> unblockWorker(String workerKey) async {}
+  @override
+  Future<List<Map<String, String>>> getBlockedWorkers() async => [];
+  @override
+  Future<bool> isWorkerBlocked(String workerKey) async => false;
 
   @override
   Stream<List<Map<String, dynamic>>> watchChatMessages(String chatId, {int limit = 100}) => const Stream.empty();
