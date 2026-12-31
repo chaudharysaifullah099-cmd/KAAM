@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:latlong2/latlong.dart';
 
+import '../auth/session.dart';
 import '../state/app_state.dart';
 import '../widgets/widgets.dart';
+import 'location_helper.dart';
 import 'sample_data.dart';
 import 'worker_actions.dart';
 import 'worker_card.dart';
@@ -31,11 +34,36 @@ class _WorkersListScreenState extends State<WorkersListScreen> {
   String _cityFilter = 'All';
   bool _compareMode = false;
   final Set<String> _selectedKeys = {};
+  LatLng? _myCoords;
+  bool _locating = false;
+
+  String get _originCity =>
+      UserSession.city.trim().isNotEmpty ? UserSession.city.trim() : 'Lahore';
 
   @override
   void initState() {
     super.initState();
     syncWorkerPreferences();
+  }
+
+  Future<void> _detectLocation() async {
+    if (_locating) return;
+    setState(() => _locating = true);
+    try {
+      final pos = await tryGetCurrentLatLng();
+      if (!mounted) return;
+      if (pos == null) {
+        showAppToast(context, 'Using city fallback ($_originCity). Enable GPS for exact distance.');
+        return;
+      }
+      setState(() {
+        _myCoords = pos;
+        _sortBy = 'Nearest';
+      });
+      showAppToast(context, 'Sorting workers by distance from your location.');
+    } finally {
+      if (mounted) setState(() => _locating = false);
+    }
   }
 
   @override
@@ -91,6 +119,13 @@ class _WorkersListScreenState extends State<WorkersListScreen> {
     }).toList();
 
     switch (_sortBy) {
+      case 'Nearest':
+        filtered.sort((a, b) {
+          final ad = workerDistanceKm(worker: a, originCoords: _myCoords, originCity: _originCity) ?? 999999;
+          final bd = workerDistanceKm(worker: b, originCoords: _myCoords, originCity: _originCity) ?? 999999;
+          return ad.compareTo(bd);
+        });
+        break;
       case 'Rating':
         filtered.sort((a, b) => _double(b, 'rating').compareTo(_double(a, 'rating')));
         break;
@@ -133,6 +168,17 @@ class _WorkersListScreenState extends State<WorkersListScreen> {
     return Scaffold(
       backgroundColor: kSurface,
       appBar: kaamAppBar(widget.title, actions: [
+        IconButton(
+          tooltip: 'Use my location for distance',
+          icon: _locating
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2, color: kGreen),
+                )
+              : Icon(Icons.my_location, color: _myCoords != null ? kGreen : kDark),
+          onPressed: _locating ? null : _detectLocation,
+        ),
         IconButton(
           tooltip: _compareMode ? 'Cancel compare' : 'Compare workers',
           icon: Icon(_compareMode ? Icons.close : Icons.compare_arrows),
@@ -187,7 +233,7 @@ class _WorkersListScreenState extends State<WorkersListScreen> {
                     SingleChildScrollView(
                       scrollDirection: Axis.horizontal,
                       child: Row(
-                        children: ['Score', 'Rating', 'Lowest Rate', 'Tasks Done']
+                        children: ['Score', 'Nearest', 'Rating', 'Lowest Rate', 'Tasks Done']
                             .map((s) => Padding(
                                   padding: const EdgeInsets.only(right: 8),
                                   child: SelectChip(
@@ -242,6 +288,11 @@ class _WorkersListScreenState extends State<WorkersListScreen> {
                           compareMode: _compareMode,
                           selectedForCompare: _selectedKeys.contains(workerKeyOf(w)),
                           onToggleCompare: () => _toggleCompare(w),
+                          distanceKm: workerDistanceKm(
+                            worker: w,
+                            originCoords: _myCoords,
+                            originCity: _originCity,
+                          ),
                         ),
                       ),
                   ],

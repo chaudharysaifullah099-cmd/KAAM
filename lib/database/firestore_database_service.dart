@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/foundation.dart' show debugPrint, kDebugMode;
 
 import '../auth/session.dart';
@@ -955,10 +957,16 @@ class FirestoreDatabaseService implements DatabaseService {
           'participants': participants,
           'participantIds': participants, // compatibility alias
           'chatType': 'direct',
-          // Merge updates the unreadBy map field; include both keys so neither side is lost.
+          // Merge updates the unreadBy/lastReadBy/typingBy maps.
           'unreadBy': {
             uid: 0,
             other: FieldValue.increment(1),
+          },
+          'lastReadBy': {
+            uid: now,
+          },
+          'typingBy': {
+            uid: null,
           },
         };
         final batch = _db.batch();
@@ -1726,6 +1734,78 @@ class FirestoreDatabaseService implements DatabaseService {
   }
 
   @override
+  Future<Map<String, dynamic>> updateJobTracking({
+    required String jobId,
+    required String stage,
+    String note = '',
+    int? etaMinutes,
+  }) async {
+    if (_uid == null) return {'ok': false, 'message': 'You must be signed in.'};
+    try {
+      final callable = FirebaseFunctions.instance.httpsCallable('updateJobTracking');
+      final res = await callable.call(<String, dynamic>{
+        'jobId': jobId.trim(),
+        'stage': stage.trim(),
+        'note': note.trim(),
+        'etaMinutes': ?etaMinutes,
+      });
+      final data = Map<String, dynamic>.from(res.data as Map);
+      return {
+        'ok': data['ok'] == true,
+        'message': (data['message'] ?? 'Status updated.').toString(),
+        'trackingStatus': (data['trackingStatus'] ?? stage).toString(),
+      };
+    } on FirebaseFunctionsException catch (e) {
+      return {'ok': false, 'message': e.message ?? 'Could not update tracking status.'};
+    } catch (e, stack) {
+      _report(e, stack);
+      return {'ok': false, 'message': firestoreMessage(e)};
+    }
+  }
+
+  @override
+  Stream<Map<String, dynamic>?> watchJobForTask(String taskId) {
+    final uid = _uid;
+    final tid = taskId.trim();
+    if (uid == null || tid.isEmpty) return const Stream.empty();
+    return _db
+        .collection('jobs')
+        .where('taskId', isEqualTo: tid)
+        .where('clientId', isEqualTo: uid)
+        .limit(1)
+        .snapshots()
+        .map((snap) {
+      if (snap.docs.isEmpty) return null;
+      final doc = snap.docs.first;
+      final data = doc.data();
+      final historyRaw = data['trackingHistory'];
+      final history = <Map<String, dynamic>>[];
+      if (historyRaw is List) {
+        for (final entry in historyRaw) {
+          if (entry is Map) {
+            history.add(Map<String, dynamic>.from(entry));
+          }
+        }
+      }
+      return <String, dynamic>{
+        'jobId': (data['jobId'] ?? doc.id).toString(),
+        'taskId': (data['taskId'] ?? tid).toString(),
+        'taskTitle': (data['taskTitle'] ?? data['title'] ?? '').toString(),
+        'workerId': (data['workerId'] ?? '').toString(),
+        'workerName': (data['workerName'] ?? 'Worker').toString(),
+        'amount': (data['amount'] ?? data['price'] ?? '').toString(),
+        'status': (data['status'] ?? 'In Progress').toString(),
+        'trackingStatus': (data['trackingStatus'] ?? '').toString(),
+        'trackingNote': (data['trackingNote'] ?? '').toString(),
+        'etaMinutes': data['etaMinutes'],
+        'trackingUpdatedAt': data['trackingUpdatedAt'],
+        'createdAt': data['createdAt'],
+        'trackingHistory': history,
+      };
+    });
+  }
+
+  @override
   Future<List<Map<String, String>>> getOffersForTask(String taskTitle) async {
     final uid = _uid;
     if (uid == null) return [];
@@ -2145,6 +2225,7 @@ class FirestoreDatabaseService implements DatabaseService {
               return <String, dynamic>{
                 'id': d.id,
                 'text': (data['text'] ?? inner['text'] ?? '').toString(),
+                'imageUrl': (data['imageUrl'] ?? inner['imageUrl'] ?? '').toString(),
                 'senderId': (data['senderId'] ?? '').toString(),
                 'createdAt': data['createdAt'],
                 'type': (data['type'] ?? inner['type'] ?? 'text').toString(),
@@ -2193,6 +2274,145 @@ class FirestoreDatabaseService implements DatabaseService {
   }
 
   @override
+  Stream<Map<String, dynamic>> watchChatMeta(String chatId) {
+    final uid = _uid;
+    if (uid == null || chatId.isEmpty) return const Stream.empty();
+    return _db.collection('chats').doc(chatId).snapshots().map((snap) {
+      if (!snap.exists) return const <String, dynamic>{};
+      final data = snap.data() ?? const <String, dynamic>{};
+      return <String, dynamic>{
+        'participants': (data['participants'] is List)
+            ? (data['participants'] as List).map((e) => e.toString()).toList()
+            : <String>[],
+        'unreadBy': (data['unreadBy'] is Map) ? Map<String, dynamic>.from(data['unreadBy']) : <String, dynamic>{},
+        'lastReadBy': (data['lastReadBy'] is Map) ? Map<String, dynamic>.from(data['lastReadBy']) : <String, dynamic>{},
+        'typingBy': (data['typingBy'] is Map) ? Map<String, dynamic>.from(data['typingBy']) : <String, dynamic>{},
+      };
+    });
+  }
+
+  @override
+  Future<void> setChatTyping(String chatId, bool isTyping) async {
+    final uid = _uid;
+    if (uid == null || chatId.isEmpty) return;
+    try {
+      final ref = _db.collection('chats').doc(chatId);
+      final snap = await ref.get();
+      if (!snap.exists) return;
+      await ref.update({
+        'typingBy.$uid': isTyping ? DateTime.now().millisecondsSinceEpoch : null,
+      });
+    } catch (_) {
+      // Typing indicator is best-effort and must never break messaging.
+    }
+  }
+
+  @override
+  Future<String?> uploadChatImage({
+    required String chatId,
+    required Uint8List bytes,
+    String fileExtension = 'jpg',
+    String contentType = 'image/jpeg',
+  }) async {
+    final uid = _uid;
+    if (uid == null || chatId.isEmpty || bytes.isEmpty) return null;
+    if (bytes.length > 10 * 1024 * 1024) {
+      throw FirebaseException(
+        plugin: 'firebase_storage',
+        code: 'invalid-argument',
+        message: 'Image must be smaller than 10 MB.',
+      );
+    }
+    final safeExt = fileExtension.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '').toLowerCase();
+    final name = '${DateTime.now().millisecondsSinceEpoch}_$uid.${safeExt.isEmpty ? 'jpg' : safeExt}';
+    final ref = FirebaseStorage.instance.ref().child('chat_images/$chatId/$name');
+    final task = await ref.putData(bytes, SettableMetadata(contentType: contentType));
+    return task.ref.getDownloadURL();
+  }
+
+  @override
+  Future<void> addChatImageMessage({
+    required String chatKey,
+    required String imageUrl,
+    required List<String> participantIds,
+    String caption = '',
+  }) =>
+      _run(() async {
+        final uid = _uid;
+        if (uid == null) {
+          throw FirebaseException(plugin: 'cloud_firestore', code: 'unauthenticated', message: 'You must be signed in.');
+        }
+        final trimmedUrl = imageUrl.trim();
+        if (!trimmedUrl.startsWith('https://')) {
+          throw FirebaseException(plugin: 'cloud_firestore', code: 'invalid-argument', message: 'Invalid image URL.');
+        }
+        final participants = <String>{
+          uid,
+          ...participantIds.where((e) => e.trim().isNotEmpty),
+        }.map((e) => e.trim()).toSet().toList()..sort();
+        if (participants.length != 2 || !participants.contains(uid)) {
+          throw FirebaseException(
+            plugin: 'cloud_firestore',
+            code: 'failed-precondition',
+            message: 'A valid other participant is required to send an image.',
+          );
+        }
+        final other = participants.firstWhere((p) => p != uid, orElse: () => '');
+        final chat = _db.collection('chats').doc(deterministicChatIdForParticipants(participants));
+        final chatSnap = await chat.get();
+        if (!chatSnap.exists) {
+          final allowed = await _hasJobRelationship(other);
+          if (!allowed) {
+            throw FirebaseException(
+              plugin: 'cloud_firestore',
+              code: 'permission-denied',
+              message: 'Chat is available only for users with an assigned job relationship.',
+            );
+          }
+        }
+        final now = DateTime.now().millisecondsSinceEpoch;
+        final trimmedCaption = caption.trim();
+        final preview = trimmedCaption.isNotEmpty ? trimmedCaption : 'Photo';
+        final batch = _db.batch();
+        batch.set(
+          chat,
+          {
+            'updatedAt': now,
+            'lastMessageAt': now,
+            'lastMessage': preview,
+            'lastSenderId': uid,
+            'participants': participants,
+            'participantIds': participants,
+            'chatType': 'direct',
+            'unreadBy': {
+              uid: 0,
+              other: FieldValue.increment(1),
+            },
+            'lastReadBy': {
+              uid: now,
+            },
+            'typingBy': {
+              uid: null,
+            },
+          },
+          SetOptions(merge: true),
+        );
+        batch.set(chat.collection('messages').doc(), {
+          'senderId': uid,
+          'createdAt': now,
+          'type': 'image',
+          'imageUrl': trimmedUrl,
+          if (trimmedCaption.isNotEmpty) 'text': trimmedCaption,
+          'data': {
+            'type': 'image',
+            'imageUrl': trimmedUrl,
+            if (trimmedCaption.isNotEmpty) 'text': trimmedCaption,
+          },
+        });
+        await batch.commit();
+      });
+
+  @override
   Future<void> markChatRead(String chatId) => _run(() async {
         final uid = _uid;
         if (uid == null || chatId.isEmpty) return;
@@ -2208,9 +2428,14 @@ class FirestoreDatabaseService implements DatabaseService {
         }
         final unreadBy = (data?['unreadBy'] is Map) ? Map<String, dynamic>.from(data!['unreadBy']) : <String, dynamic>{};
         final current = (unreadBy[uid] is num) ? (unreadBy[uid] as num).toInt() : 0;
-        if (current == 0) return;
-        // Update only this user's unread counter; do not overwrite other participant's count.
-        await ref.update({'unreadBy.$uid': 0});
+        final now = DateTime.now().millisecondsSinceEpoch;
+        final update = <String, Object?>{
+          'lastReadBy.$uid': now,
+        };
+        if (current > 0) {
+          update['unreadBy.$uid'] = 0;
+        }
+        await ref.update(update);
       });
 
   @override
@@ -2272,4 +2497,140 @@ class FirestoreDatabaseService implements DatabaseService {
         }
         await batch.commit();
       });
+
+  @override
+  Stream<List<Map<String, dynamic>>> watchMyPayments({int limit = 100}) {
+    final uid = _uid;
+    if (uid == null) return const Stream.empty();
+    return _db
+        .collection('payments')
+        .where('clientId', isEqualTo: uid)
+        .limit(limit)
+        .snapshots()
+        .map((snap) {
+      final items = snap.docs.map((d) {
+        final data = d.data();
+        return <String, dynamic>{
+          'paymentId': (data['paymentId'] ?? d.id).toString(),
+          'receiptNumber': (data['receiptNumber'] ?? '').toString(),
+          'jobId': (data['jobId'] ?? '').toString(),
+          'taskId': (data['taskId'] ?? '').toString(),
+          'taskTitle': (data['taskTitle'] ?? 'Task').toString(),
+          'workerId': (data['workerId'] ?? '').toString(),
+          'workerName': (data['workerName'] ?? 'Worker').toString(),
+          'amount': (data['amount'] ?? '0').toString(),
+          'amountValue': (data['amountValue'] is num) ? (data['amountValue'] as num).toDouble() : 0.0,
+          'currency': (data['currency'] ?? 'PKR').toString(),
+          'method': (data['method'] ?? '').toString(),
+          'status': (data['status'] ?? 'Pending Verification').toString(),
+          'refundStatus': (data['refundStatus'] ?? 'none').toString(),
+          'gatewayRef': (data['gatewayRef'] ?? '').toString(),
+          'verified': data['verified'] == true,
+          'createdAt': data['createdAt'],
+          'updatedAt': data['updatedAt'],
+        };
+      }).toList();
+      items.sort((a, b) {
+        final ai = a['createdAt'] is num ? (a['createdAt'] as num).toInt() : 0;
+        final bi = b['createdAt'] is num ? (b['createdAt'] as num).toInt() : 0;
+        return bi.compareTo(ai);
+      });
+      return items;
+    });
+  }
+
+  @override
+  Stream<List<Map<String, dynamic>>> watchMyRefundRequests({int limit = 100}) {
+    final uid = _uid;
+    if (uid == null) return const Stream.empty();
+    return _db
+        .collection('refundRequests')
+        .where('clientId', isEqualTo: uid)
+        .limit(limit)
+        .snapshots()
+        .map((snap) {
+      final items = snap.docs.map((d) {
+        final data = d.data();
+        return <String, dynamic>{
+          'refundId': (data['refundId'] ?? d.id).toString(),
+          'paymentId': (data['paymentId'] ?? '').toString(),
+          'receiptNumber': (data['receiptNumber'] ?? '').toString(),
+          'jobId': (data['jobId'] ?? '').toString(),
+          'taskTitle': (data['taskTitle'] ?? 'Task').toString(),
+          'amount': (data['amount'] ?? '0').toString(),
+          'currency': (data['currency'] ?? 'PKR').toString(),
+          'reason': (data['reason'] ?? '').toString(),
+          'details': (data['details'] ?? '').toString(),
+          'status': (data['status'] ?? 'open').toString(),
+          'resolution': (data['resolution'] ?? '').toString(),
+          'createdAt': data['createdAt'],
+          'updatedAt': data['updatedAt'],
+        };
+      }).toList();
+      items.sort((a, b) {
+        final ai = a['createdAt'] is num ? (a['createdAt'] as num).toInt() : 0;
+        final bi = b['createdAt'] is num ? (b['createdAt'] as num).toInt() : 0;
+        return bi.compareTo(ai);
+      });
+      return items;
+    });
+  }
+
+  @override
+  Future<Map<String, dynamic>> initiatePayment({
+    required String jobId,
+    required String method,
+  }) async {
+    if (_uid == null) return {'ok': false, 'message': 'You must be signed in.'};
+    try {
+      final callable = FirebaseFunctions.instance.httpsCallable('initiatePayment');
+      final res = await callable.call(<String, dynamic>{
+        'jobId': jobId.trim(),
+        'method': method.trim().toLowerCase(),
+      });
+      final data = Map<String, dynamic>.from(res.data as Map);
+      return {
+        'ok': data['ok'] == true,
+        'paymentId': (data['paymentId'] ?? '').toString(),
+        'receiptNumber': (data['receiptNumber'] ?? '').toString(),
+        'status': (data['status'] ?? '').toString(),
+        'amount': (data['amount'] ?? '').toString(),
+        'message': (data['message'] ?? 'Payment record created.').toString(),
+      };
+    } on FirebaseFunctionsException catch (e) {
+      return {'ok': false, 'message': e.message ?? 'Could not initiate payment.'};
+    } catch (e, stack) {
+      _report(e, stack);
+      return {'ok': false, 'message': firestoreMessage(e)};
+    }
+  }
+
+  @override
+  Future<Map<String, dynamic>> requestRefund({
+    required String paymentId,
+    required String reason,
+    String details = '',
+  }) async {
+    if (_uid == null) return {'ok': false, 'message': 'You must be signed in.'};
+    try {
+      final callable = FirebaseFunctions.instance.httpsCallable('requestRefund');
+      final res = await callable.call(<String, dynamic>{
+        'paymentId': paymentId.trim(),
+        'reason': reason.trim(),
+        'details': details.trim(),
+      });
+      final data = Map<String, dynamic>.from(res.data as Map);
+      return {
+        'ok': data['ok'] == true,
+        'refundId': (data['refundId'] ?? '').toString(),
+        'status': (data['status'] ?? 'open').toString(),
+        'message': (data['message'] ?? 'Refund request submitted.').toString(),
+      };
+    } on FirebaseFunctionsException catch (e) {
+      return {'ok': false, 'message': e.message ?? 'Could not submit refund request.'};
+    } catch (e, stack) {
+      _report(e, stack);
+      return {'ok': false, 'message': firestoreMessage(e)};
+    }
+  }
 }

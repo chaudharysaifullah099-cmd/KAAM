@@ -303,7 +303,7 @@ service cloud.firestore {
         && (!hasData || data is map)
         && (!hasData || data.keys().hasOnly([
           'title','description','category','budget','location','deadline','workType',
-          'due','price','where','mode','km','posted','info','action','client','docId','taskId','ownerId'
+          'due','price','where','mode','km','posted','info','action','client','docId','taskId','ownerId','lat','lng'
         ]))
         && (!hasData || !('taskId' in data) || isString(data.taskId))
         && (!hasData || !('ownerId' in data) || data.ownerId == request.auth.uid)
@@ -347,7 +347,7 @@ service cloud.firestore {
         && (!hasData || data is map)
         && (!hasData || data.keys().hasOnly([
           'title','description','category','budget','location','deadline','workType',
-          'due','price','where','mode','km','posted','info','action','client','docId','taskId','ownerId'
+          'due','price','where','mode','km','posted','info','action','client','docId','taskId','ownerId','lat','lng'
         ]))
         && (!hasData || !('taskId' in data) || data.taskId == request.resource.data.taskId)
         && (!hasData || !('ownerId' in data) || data.ownerId == request.auth.uid)
@@ -381,7 +381,7 @@ service cloud.firestore {
         || (newData is map
           && changedDataKeys.hasOnly([
             'title','description','category','budget','location','deadline','workType',
-            'due','price','where','mode','km','posted','info','action','client','docId'
+            'due','price','where','mode','km','posted','info','action','client','docId','lat','lng'
           ])
           && (!('title' in newData) || isString(newData.title))
           && (!('description' in newData) || isString(newData.description))
@@ -475,6 +475,31 @@ service cloud.firestore {
     }
 
     // =====================================================================
+    // PAYMENTS  (payments/{paymentId})
+    // Participant/admin read only. Server-controlled writes only (never
+    // allow clients to forge paid/verified payment records).
+    // =====================================================================
+    match /payments/{paymentId} {
+      allow read: if isAdmin() || (isSignedIn() && (
+        resource.data.clientId == request.auth.uid
+        || resource.data.workerId == request.auth.uid
+      ));
+      allow create, update, delete: if false;
+    }
+
+    // =====================================================================
+    // REFUND REQUESTS  (refundRequests/{refundId})
+    // Participant/admin read only. Created/resolved via trusted callables.
+    // =====================================================================
+    match /refundRequests/{refundId} {
+      allow read: if isAdmin() || (isSignedIn() && (
+        resource.data.clientId == request.auth.uid
+        || resource.data.workerId == request.auth.uid
+      ));
+      allow create, update, delete: if false;
+    }
+
+    // =====================================================================
     // REVIEWS  (reviews/{reviewId})
     // Admin may moderate (delete) reviews; users cannot edit/delete reviews.
     // =====================================================================
@@ -531,22 +556,41 @@ service cloud.firestore {
     function validChatCreate() {
       return validParticipants(request.resource.data)
         && chatHasParticipants(request.resource.data)
-        && request.resource.data.keys().hasOnly(['participants','participantIds','updatedAt','lastMessage','lastSenderId','lastMessageAt','unreadBy','chatType','createdAt'])
+        && request.resource.data.keys().hasOnly(['participants','participantIds','updatedAt','lastMessage','lastSenderId','lastMessageAt','unreadBy','lastReadBy','typingBy','chatType','createdAt'])
         && validChatMessageMeta(request.resource.data)
         && request.resource.data.lastSenderId == request.auth.uid
         && validUnreadBy(request.resource.data)
         && chatSelfUnreadZero()
         && (!request.resource.data.keys().hasAny(['participantIds']) || request.resource.data.participantIds == request.resource.data.participants);
     }
+    function validSelfMapUpdate(fieldName) {
+      let oldMap = resource.data.get(fieldName, {});
+      let newMap = request.resource.data.get(fieldName, {});
+      return newMap is map
+        && newMap.diff(oldMap).affectedKeys().hasOnly([request.auth.uid]);
+    }
     function isChatReadMark() {
-      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['unreadBy'])
-        && request.resource.data.unreadBy.diff(resource.data.unreadBy).affectedKeys().hasAny([request.auth.uid])
-        && request.resource.data.unreadBy.diff(resource.data.unreadBy).affectedKeys().hasOnly([request.auth.uid]);
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      let unreadOk = !changed.hasAny(['unreadBy'])
+        || request.resource.data.unreadBy.diff(resource.data.get('unreadBy', {})).affectedKeys().hasOnly([request.auth.uid]);
+      let readByOk = !changed.hasAny(['lastReadBy']) || validSelfMapUpdate('lastReadBy');
+      return changed.hasAny(['unreadBy', 'lastReadBy'])
+        && changed.hasOnly(['unreadBy', 'lastReadBy'])
+        && unreadOk
+        && readByOk;
+    }
+    function isChatTypingUpdate() {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      return changed.hasOnly(['typingBy'])
+        && validSelfMapUpdate('typingBy')
+        && (!request.resource.data.typingBy.keys().hasAny([request.auth.uid])
+            || request.resource.data.typingBy[request.auth.uid] == null
+            || request.resource.data.typingBy[request.auth.uid] is int);
     }
     function isChatMessageUpdate() {
       let changed = request.resource.data.diff(resource.data).affectedKeys();
       return changed.hasOnly([
-          'updatedAt','lastMessage','lastSenderId','lastMessageAt','unreadBy','chatType','participantIds','participants'
+          'updatedAt','lastMessage','lastSenderId','lastMessageAt','unreadBy','lastReadBy','typingBy','chatType','participantIds','participants'
         ])
         && changed.hasAny(['lastMessage', 'lastMessageAt', 'updatedAt', 'lastSenderId'])
         && request.resource.data.lastSenderId == request.auth.uid
@@ -569,7 +613,7 @@ service cloud.firestore {
                     && validChatMessageMeta(request.resource.data)
                     && validUnreadBy(request.resource.data)
                     && chatSelfUnreadZero()
-                    && (isChatReadMark() || isChatMessageUpdate());
+                    && (isChatReadMark() || isChatTypingUpdate() || isChatMessageUpdate());
       allow delete: if isAdmin();
 
       match /messages/{messageId} {
@@ -580,11 +624,12 @@ service cloud.firestore {
                       && chatHasParticipants(get(/databases/$(database)/documents/chats/$(chatId)).data)
                       && request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participants
                       && request.resource.data.senderId == request.auth.uid
-                      && request.resource.data.keys().hasOnly(['data','senderId','createdAt','type','text'])
+                      && request.resource.data.keys().hasOnly(['data','senderId','createdAt','type','text','imageUrl'])
                       && (!('createdAt' in request.resource.data) || request.resource.data.createdAt is int)
                       && (!('type' in request.resource.data) || isString(request.resource.data.type))
                       && (
                         (request.resource.data.keys().hasAny(['text']) && isNonEmptyString(request.resource.data.text) && request.resource.data.text.size() <= 2000 && request.resource.data.text.matches('.*\\S.*'))
+                        || (request.resource.data.keys().hasAny(['imageUrl']) && isNonEmptyString(request.resource.data.imageUrl) && request.resource.data.imageUrl.size() <= 2000 && request.resource.data.imageUrl.matches('^https://.*'))
                         || (request.resource.data.keys().hasAny(['data']) && request.resource.data.data is map
                             && request.resource.data.data.keys().hasAny(['text'])
                             && request.resource.data.data.text is string

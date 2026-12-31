@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../widgets/widgets.dart';
+import 'location_picker_screen.dart';
 import 'sample_data.dart';
 
 class PostTaskScreen extends StatefulWidget {
@@ -35,6 +36,8 @@ class _PostTaskScreenState extends State<PostTaskScreen> {
   String? category;
   String workType = 'Remote';
   DateTime? deadline;
+  double? selectedLat;
+  double? selectedLng;
 
   String? titleError;
   String? categoryError;
@@ -54,6 +57,8 @@ class _PostTaskScreenState extends State<PostTaskScreen> {
       locationController.text = t['location'] ?? '';
       category = t['category'];
       workType = t['workType'] ?? (t['location'] == 'Remote' ? 'Remote' : 'On-site');
+      selectedLat = double.tryParse((t['lat'] ?? '').trim());
+      selectedLng = double.tryParse((t['lng'] ?? '').trim());
     }
   }
 
@@ -86,6 +91,26 @@ class _PostTaskScreenState extends State<PostTaskScreen> {
         deadlineError = null;
       });
     }
+  }
+
+  Future<void> _openLocationPicker() async {
+    final res = await Navigator.push<Map<String, String>>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => LocationPickerScreen(
+          initialLocation: locationController.text.trim(),
+          initialLat: selectedLat,
+          initialLng: selectedLng,
+        ),
+      ),
+    );
+    if (!mounted || res == null) return;
+    setState(() {
+      locationController.text = res['location'] ?? '';
+      selectedLat = double.tryParse((res['lat'] ?? '').trim());
+      selectedLng = double.tryParse((res['lng'] ?? '').trim());
+      locationError = null;
+    });
   }
 
   void postTask() {
@@ -145,6 +170,10 @@ class _PostTaskScreenState extends State<PostTaskScreen> {
       'workType': workType,
       'location': workType == 'Remote' ? 'Remote' : location,
       'deadline': deadline != null ? formatDate(deadline!) : (widget.initialTask?['deadline'] ?? ''),
+      if (workType == 'On-site' && selectedLat != null && selectedLng != null) ...{
+        'lat': selectedLat!.toStringAsFixed(6),
+        'lng': selectedLng!.toStringAsFixed(6),
+      },
     });
   }
 
@@ -248,6 +277,23 @@ class _PostTaskScreenState extends State<PostTaskScreen> {
                     controller: locationController,
                     errorText: locationError,
                     onChanged: (_) => setState(() => locationError = null),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          (selectedLat != null && selectedLng != null)
+                              ? 'Pinned: , '
+                              : 'No map pin selected yet',
+                          style: TextStyle(fontSize: 11, color: (selectedLat != null) ? kGreen : kGrey),
+                        ),
+                      ),
+                      SmallButton(
+                        text: selectedLat != null ? 'Change Pin' : 'Pick on Map',
+                        onPressed: _openLocationPicker,
+                      ),
+                    ],
                   ),
                 ],
                 const SizedBox(height: 16),

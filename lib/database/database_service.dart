@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 abstract class DatabaseService {
   static DatabaseService instance = NoOpDatabaseService();
 
@@ -79,6 +81,15 @@ abstract class DatabaseService {
 
   Future<Map<String, dynamic>> confirmJobCompletion(String jobId);
 
+  Future<Map<String, dynamic>> updateJobTracking({
+    required String jobId,
+    required String stage,
+    String note = '',
+    int? etaMinutes,
+  });
+
+  Stream<Map<String, dynamic>?> watchJobForTask(String taskId);
+
   Future<List<Map<String, String>>> getOffersForTask(String taskTitle);
 
   Stream<List<Map<String, String>>> watchOffersForTask(String taskIdOrTitle);
@@ -126,14 +137,41 @@ abstract class DatabaseService {
 
   // Chat
   Stream<List<Map<String, dynamic>>> watchChatMessages(String chatId, {int limit = 100});
+  Stream<Map<String, dynamic>> watchChatMeta(String chatId);
   Stream<List<Map<String, dynamic>>> watchMyConversations({int limit = 50});
   Future<void> markChatRead(String chatId);
+  Future<void> setChatTyping(String chatId, bool isTyping);
+  Future<String?> uploadChatImage({
+    required String chatId,
+    required Uint8List bytes,
+    String fileExtension = 'jpg',
+    String contentType = 'image/jpeg',
+  });
+  Future<void> addChatImageMessage({
+    required String chatKey,
+    required String imageUrl,
+    required List<String> participantIds,
+    String caption = '',
+  });
   Future<String?> resolveChatIdForParticipant(String otherUserId);
 
   // Notifications
   Stream<List<Map<String, dynamic>>> watchMyNotifications({int limit = 100});
   Future<void> markNotificationRead(String notificationId);
   Future<void> markAllNotificationsRead();
+
+  // Payments & Refunds
+  Stream<List<Map<String, dynamic>>> watchMyPayments({int limit = 100});
+  Stream<List<Map<String, dynamic>>> watchMyRefundRequests({int limit = 100});
+  Future<Map<String, dynamic>> initiatePayment({
+    required String jobId,
+    required String method,
+  });
+  Future<Map<String, dynamic>> requestRefund({
+    required String paymentId,
+    required String reason,
+    String details = '',
+  });
 }
 
 class NoOpDatabaseService implements DatabaseService {
@@ -255,6 +293,18 @@ class NoOpDatabaseService implements DatabaseService {
   Future<Map<String, dynamic>> confirmJobCompletion(String jobId) async => const {'ok': false, 'message': 'Not implemented'};
 
   @override
+  Future<Map<String, dynamic>> updateJobTracking({
+    required String jobId,
+    required String stage,
+    String note = '',
+    int? etaMinutes,
+  }) async =>
+      const {'ok': false, 'message': 'Not implemented'};
+
+  @override
+  Stream<Map<String, dynamic>?> watchJobForTask(String taskId) => const Stream.empty();
+
+  @override
   Future<List<Map<String, String>>> getOffersForTask(String taskTitle) async => [];
 
   @override
@@ -322,9 +372,27 @@ class NoOpDatabaseService implements DatabaseService {
   @override
   Stream<List<Map<String, dynamic>>> watchChatMessages(String chatId, {int limit = 100}) => const Stream.empty();
   @override
+  Stream<Map<String, dynamic>> watchChatMeta(String chatId) => const Stream.empty();
+  @override
   Stream<List<Map<String, dynamic>>> watchMyConversations({int limit = 50}) => const Stream.empty();
   @override
   Future<void> markChatRead(String chatId) async {}
+  @override
+  Future<void> setChatTyping(String chatId, bool isTyping) async {}
+  @override
+  Future<String?> uploadChatImage({
+    required String chatId,
+    required Uint8List bytes,
+    String fileExtension = 'jpg',
+    String contentType = 'image/jpeg',
+  }) async => null;
+  @override
+  Future<void> addChatImageMessage({
+    required String chatKey,
+    required String imageUrl,
+    required List<String> participantIds,
+    String caption = '',
+  }) async {}
   @override
   Future<String?> resolveChatIdForParticipant(String otherUserId) async => null;
   @override
@@ -333,4 +401,22 @@ class NoOpDatabaseService implements DatabaseService {
   Future<void> markNotificationRead(String notificationId) async {}
   @override
   Future<void> markAllNotificationsRead() async {}
+
+  @override
+  Stream<List<Map<String, dynamic>>> watchMyPayments({int limit = 100}) => const Stream.empty();
+  @override
+  Stream<List<Map<String, dynamic>>> watchMyRefundRequests({int limit = 100}) => const Stream.empty();
+  @override
+  Future<Map<String, dynamic>> initiatePayment({
+    required String jobId,
+    required String method,
+  }) async =>
+      const {'ok': false, 'message': 'Not implemented'};
+  @override
+  Future<Map<String, dynamic>> requestRefund({
+    required String paymentId,
+    required String reason,
+    String details = '',
+  }) async =>
+      const {'ok': false, 'message': 'Not implemented'};
 }

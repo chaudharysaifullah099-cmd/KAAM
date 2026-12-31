@@ -11,6 +11,7 @@ class WorkerCard extends StatelessWidget {
   final bool compareMode;
   final bool selectedForCompare;
   final VoidCallback? onToggleCompare;
+  final double? distanceKm;
 
   const WorkerCard({
     super.key,
@@ -18,6 +19,7 @@ class WorkerCard extends StatelessWidget {
     this.compareMode = false,
     this.selectedForCompare = false,
     this.onToggleCompare,
+    this.distanceKm,
   });
 
   String? get _rateLabel {
@@ -110,6 +112,12 @@ class WorkerCard extends StatelessWidget {
                         [
                           worker['role'] ?? 'Worker',
                           if (experience.isNotEmpty) experience,
+                          if (distanceKm != null)
+                            distanceKm! < 1
+                                ? '< 1 km'
+                                : (distanceKm! < 10
+                                    ? '${distanceKm!.toStringAsFixed(1)} km'
+                                    : '~${distanceKm!.round()} km'),
                         ].join(' · '),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
