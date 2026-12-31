@@ -5,9 +5,11 @@ import '../state/app_state.dart';
 import '../widgets/widgets.dart';
 import 'chat_screen.dart';
 import 'leave_review_screen.dart';
+import 'payments_screen.dart';
 import 'post_task_screen.dart';
 import 'sample_data.dart';
 import 'task_offers_screen.dart';
+import 'worker_tracking_screen.dart';
 
 void openTaskAction(BuildContext context, Map<String, String> task) {
   final title = task['title'] ?? '';
@@ -407,6 +409,8 @@ class _TaskCardState extends State<TaskCard> {
     final isPendingApproval = statusLower == 'pending admin approval';
     final isRejected = statusLower == 'rejected';
     final isCancelled = statusLower == 'cancelled';
+    final canTrack = statusLower == 'in progress' || statusLower == 'assigned' || statusLower == 'completionrequested';
+    final canPay = (task['jobId'] ?? '').trim().isNotEmpty && (canTrack || statusLower == 'completed');
     final canEdit = statusLower == 'open' || isPendingApproval || isRejected;
     final canReschedule = statusLower == 'open' || isPendingApproval;
     final canCancel = statusLower == 'open' || isPendingApproval || isRejected;
@@ -452,9 +456,35 @@ class _TaskCardState extends State<TaskCard> {
                         if (v == 'delete') _delete(context);
                         if (v == 'cancel') _cancelTask(context);
                         if (v == 'reopen') _reopenTask(context);
+                        if (v == 'track') {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => WorkerTrackingScreen(
+                                taskId: task['docId'] ?? task['taskId'] ?? task['id'] ?? '',
+                                taskTitle: task['title'] ?? '',
+                                workerName: task['worker'] ?? 'Worker',
+                                workerId: task['workerId'] ?? task['acceptedWorkerId'] ?? '',
+                              ),
+                            ),
+                          );
+                        }
+                        if (v == 'pay') {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => PaymentsScreen(
+                                initialJobId: (task['jobId'] ?? '').trim(),
+                                initialTaskTitle: task['title'] ?? '',
+                              ),
+                            ),
+                          );
+                        }
                         if (v == 'dispute') _raiseDispute(context);
                       },
                 itemBuilder: (_) => [
+                  if (canTrack) const PopupMenuItem(value: 'track', child: Text('Track Worker')),
+                  if (canPay) const PopupMenuItem(value: 'pay', child: Text('Pay / Receipt')),
                   if (canEdit) const PopupMenuItem(value: 'edit', child: Text('Edit')),
                   if (canReschedule) const PopupMenuItem(value: 'reschedule', child: Text('Reschedule')),
                   if (canCancel) const PopupMenuItem(value: 'cancel', child: Text('Cancel Task')),

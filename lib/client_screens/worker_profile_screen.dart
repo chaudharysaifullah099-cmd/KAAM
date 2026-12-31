@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 
+import '../auth/session.dart';
 import '../database/database_service.dart';
 import '../state/app_state.dart';
 import '../widgets/widgets.dart';
 import 'chat_screen.dart';
+import 'location_helper.dart';
 import 'sample_data.dart';
 import 'worker_actions.dart';
 
@@ -163,6 +165,8 @@ class _WorkerProfileScreenState extends State<WorkerProfileScreen> {
         ? 'Rs. ${formatAmount(rateNum)}'
         : (rateRaw.isNotEmpty ? rateRaw : '—');
     final avgRating = _averageRating;
+    final originCity = UserSession.city.trim().isNotEmpty ? UserSession.city.trim() : 'Lahore';
+    final distKm = workerDistanceKm(worker: worker, originCity: originCity);
 
     return AnimatedBuilder(
       animation: appState,
@@ -258,6 +262,7 @@ class _WorkerProfileScreenState extends State<WorkerProfileScreen> {
                           role,
                           if (city.isNotEmpty) city,
                           if (experience.isNotEmpty) experience,
+                          if (distKm != null) formatDistanceKm(distKm),
                         ].join(' • '),
                         textAlign: TextAlign.center,
                         maxLines: 2,

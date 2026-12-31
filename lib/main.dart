@@ -121,6 +121,9 @@ Future<void> main() async {
   await databaseService.initialize();
 
   // Best-effort FCM setup; does not block app startup.
+  PushNotificationService.instance.onForegroundMessage = (title, body, _) {
+    showGlobalToast(body.isEmpty ? title : '$title: $body');
+  };
   await PushNotificationService.instance.initialize();
 
   runApp(const KaamApp());

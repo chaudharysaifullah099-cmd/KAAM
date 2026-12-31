@@ -34,6 +34,20 @@ service firebase.storage {
       allow delete: if isOwner(userId) || isAdmin();
     }
 
+    // Chat image attachments (chatId format: chat_<uidA>_<uidB>).
+    // Only the two chat participants (or admin) can read/upload images.
+    match /chat_images/{chatId}/{fileName} {
+      function isChatParticipantById() {
+        return isSignedIn() && (
+          chatId.matches('^chat_' + request.auth.uid + '_[^_]+$')
+          || chatId.matches('^chat_[^_]+_' + request.auth.uid + '$')
+        );
+      }
+      allow read: if isChatParticipantById() || isAdmin();
+      allow write: if isChatParticipantById() && isImage() && under10MB();
+      allow delete: if isAdmin();
+    }
+
     // Deny everything else by default.
     match /{allPaths=**} {
       allow read, write: if false;

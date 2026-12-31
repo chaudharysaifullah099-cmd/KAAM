@@ -134,6 +134,101 @@ class _MyJobsScreenState extends State<MyJobsScreen> {
     return ok ?? false;
   }
 
+  Future<void> _showTrackingUpdateSheet(Map<String, String> job) async {
+    if (_busy) return;
+    final jobId = (job['jobId'] ?? job['id'] ?? '').toString().trim();
+    if (jobId.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Job ID missing. Refresh and try again.')),
+      );
+      return;
+    }
+    const stages = ['On the Way', 'Arrived', 'Working'];
+    String selectedStage = stages.first;
+    final etaCtrl = TextEditingController();
+    final noteCtrl = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('Update Arrival Status'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: stages
+                      .map((s) => ChoiceChip(
+                            label: Text(s),
+                            selected: selectedStage == s,
+                            onSelected: (_) => setDialogState(() => selectedStage = s),
+                          ))
+                      .toList(),
+                ),
+                if (selectedStage == 'On the Way') ...[
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: etaCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'ETA in minutes (optional)',
+                      hintText: 'e.g. 20',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 12),
+                TextField(
+                  controller: noteCtrl,
+                  maxLines: 2,
+                  decoration: const InputDecoration(
+                    labelText: 'Note for client (optional)',
+                    hintText: 'e.g. Near the main gate',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Send Update')),
+          ],
+        ),
+      ),
+    );
+    final etaMinutes = int.tryParse(etaCtrl.text.trim());
+    final note = noteCtrl.text.trim();
+    etaCtrl.dispose();
+    noteCtrl.dispose();
+    if (ok != true || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      final res = await DatabaseService.instance.updateJobTracking(
+        jobId: jobId,
+        stage: selectedStage,
+        note: note,
+        etaMinutes: selectedStage == 'On the Way' ? etaMinutes : null,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            (res['message'] ?? (res['ok'] == true ? 'Tracking updated.' : 'Could not update status.')).toString(),
+          ),
+        ),
+      );
+      if (res['ok'] == true) {
+        await _load();
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<void> markDone(Map<String, String> job) async {
     if (_busy) return;
     final jobId = (job['jobId'] ?? job['id'] ?? '').toString();
@@ -255,6 +350,10 @@ class _MyJobsScreenState extends State<MyJobsScreen> {
         return [
           chat,
           SmallButton(
+            text: 'Update Status',
+            onPressed: _busy ? null : () => _showTrackingUpdateSheet(job),
+          ),
+          SmallButton(
             text: 'Start Work',
             filled: true,
             onPressed: _busy ? null : () => startWork(job),
@@ -264,6 +363,10 @@ class _MyJobsScreenState extends State<MyJobsScreen> {
       case 'In Progress':
         return [
           chat,
+          SmallButton(
+            text: 'Update Status',
+            onPressed: _busy ? null : () => _showTrackingUpdateSheet(job),
+          ),
           SmallButton(
             text: 'Request Completion',
             filled: true,

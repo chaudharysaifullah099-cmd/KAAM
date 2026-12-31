@@ -125,7 +125,9 @@ class MessagesScreen extends StatelessWidget {
                                 children: [
                                   Expanded(
                                     child: Text(
-                                      last.isEmpty ? 'No messages yet' : last,
+                                      last.isEmpty
+                                          ? 'No messages yet'
+                                          : (last == 'Photo' ? '📷 Photo' : last),
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: TextStyle(fontSize: 12, color: unread > 0 ? kDark : kGrey),

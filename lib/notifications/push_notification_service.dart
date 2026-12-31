@@ -6,23 +6,20 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 
-import '../auth/session.dart';
-import '../state/app_state.dart';
-
 @pragma('vm:entry-point')
 Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
-  // Background handler must be a top-level function. Firebase may already be
-  // initialized by the host app; guard to avoid duplicate initialization.
   try {
     if (Firebase.apps.isEmpty) {
       await Firebase.initializeApp();
     }
   } catch (_) {
-    // Ignore: background isolate may not need manual init on some platforms.
+    // Background isolate may not need manual init on some platforms.
   }
 }
 
-/// Minimal FCM integration. Preserves existing in-app notifications.
+/// FCM integration: registers device tokens, listens for foreground pushes,
+/// and surfaces them without writing duplicate notification docs to Firestore
+/// (backend Cloud Functions are the single source of truth for notification docs).
 class PushNotificationService {
   PushNotificationService._();
   static final PushNotificationService instance = PushNotificationService._();
@@ -30,19 +27,30 @@ class PushNotificationService {
   bool _initialized = false;
   StreamSubscription<String>? _tokenSub;
   StreamSubscription<RemoteMessage>? _foregroundSub;
+  StreamSubscription<RemoteMessage>? _openedSub;
+
+  /// Optional callback invoked when a push arrives while the app is open.
+  void Function(String title, String body, Map<String, dynamic> data)?
+      onForegroundMessage;
+
+  /// Optional callback invoked when the user taps a push notification.
+  void Function(Map<String, dynamic> data)? onNotificationTap;
 
   Future<void> initialize() async {
     if (_initialized) return;
     _initialized = true;
 
-    // FCM is primarily for mobile platforms.
     if (kIsWeb) return;
 
     try {
       final messaging = FirebaseMessaging.instance;
       await messaging.requestPermission(alert: true, badge: true, sound: true);
+      await messaging.setForegroundNotificationPresentationOptions(
+        alert: true,
+        badge: true,
+        sound: true,
+      );
 
-      // Foreground messages: show as in-app notification (existing system).
       _foregroundSub = FirebaseMessaging.onMessage.listen((message) {
         final title = message.notification?.title ??
             message.data['title']?.toString() ??
@@ -50,32 +58,32 @@ class PushNotificationService {
         final body = message.notification?.body ??
             message.data['body']?.toString() ??
             '';
-        final text = body.isEmpty ? title : '$title: $body';
-        appState.addNotification(
-          client: !UserSession.isWorker,
-          type: message.data['type']?.toString() ?? 'message',
-          title: text,
-          extra: {
-            'target': message.data['target']?.toString() ?? '',
-          },
-        );
+        final data = Map<String, dynamic>.from(message.data);
+        onForegroundMessage?.call(title, body, data);
       });
 
-      // Save token when available and on refresh.
       // ignore: deprecated_member_use
       await _saveToken(await messaging.getToken());
       // ignore: deprecated_member_use
       _tokenSub = messaging.onTokenRefresh.listen(_saveToken);
 
-      // If app was opened from a notification, record it in-app.
       final initial = await messaging.getInitialMessage();
       if (initial != null) {
         _handleOpenedMessage(initial);
       }
-      FirebaseMessaging.onMessageOpenedApp.listen(_handleOpenedMessage);
+      _openedSub = FirebaseMessaging.onMessageOpenedApp.listen(_handleOpenedMessage);
     } catch (e) {
       debugPrint('[KAAM FCM] Initialization failed: $e');
     }
+  }
+
+  /// Call after sign-in so newly authenticated users immediately persist their token.
+  Future<void> syncCurrentToken() async {
+    if (kIsWeb) return;
+    try {
+      // ignore: deprecated_member_use
+      await _saveToken(await FirebaseMessaging.instance.getToken());
+    } catch (_) {}
   }
 
   Future<void> _saveToken(String? token) async {
@@ -93,19 +101,13 @@ class PushNotificationService {
   }
 
   void _handleOpenedMessage(RemoteMessage message) {
-    final title = message.notification?.title ??
-        message.data['title']?.toString() ??
-        'Notification opened';
-    appState.addNotification(
-      client: !UserSession.isWorker,
-      type: message.data['type']?.toString() ?? 'message',
-      title: title,
-      extra: {'target': message.data['target']?.toString() ?? ''},
-    );
+    final data = Map<String, dynamic>.from(message.data);
+    onNotificationTap?.call(data);
   }
 
   Future<void> dispose() async {
     await _tokenSub?.cancel();
     await _foregroundSub?.cancel();
+    await _openedSub?.cancel();
   }
 }

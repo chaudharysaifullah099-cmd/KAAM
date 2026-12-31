@@ -6,6 +6,7 @@
  */
 
 const { onCall, HttpsError } = require('firebase-functions/v2/https');
+const { onDocumentCreated } = require('firebase-functions/v2/firestore');
 const admin = require('firebase-admin');
 
 admin.initializeApp();
@@ -40,6 +41,10 @@ const RATE_LIMITS = Object.freeze({
   startJob: { max: envInt('KAAM_RL_START_JOB_MAX', 30), windowMs: envInt('KAAM_RL_START_JOB_WINDOW_MS', 60_000) },
   requestJobCompletion: { max: envInt('KAAM_RL_REQUEST_JOB_COMPLETION_MAX', 30), windowMs: envInt('KAAM_RL_REQUEST_JOB_COMPLETION_WINDOW_MS', 60_000) },
   confirmJobCompletion: { max: envInt('KAAM_RL_CONFIRM_JOB_COMPLETION_MAX', 30), windowMs: envInt('KAAM_RL_CONFIRM_JOB_COMPLETION_WINDOW_MS', 60_000) },
+  updateJobTracking: { max: envInt('KAAM_RL_UPDATE_JOB_TRACKING_MAX', 60), windowMs: envInt('KAAM_RL_UPDATE_JOB_TRACKING_WINDOW_MS', 60_000) },
+  initiatePayment: { max: envInt('KAAM_RL_INITIATE_PAYMENT_MAX', 20), windowMs: envInt('KAAM_RL_INITIATE_PAYMENT_WINDOW_MS', 10 * 60_000) },
+  requestRefund: { max: envInt('KAAM_RL_REQUEST_REFUND_MAX', 10), windowMs: envInt('KAAM_RL_REQUEST_REFUND_WINDOW_MS', 10 * 60_000) },
+  adminResolveRefund: { max: envInt('KAAM_RL_ADMIN_RESOLVE_REFUND_MAX', 60), windowMs: envInt('KAAM_RL_ADMIN_RESOLVE_REFUND_WINDOW_MS', 60_000) },
   updateReportStatus: { max: envInt('KAAM_RL_UPDATE_REPORT_STATUS_MAX', 60), windowMs: envInt('KAAM_RL_UPDATE_REPORT_STATUS_WINDOW_MS', 60_000) },
   adminSetAccountStatus: { max: envInt('KAAM_RL_ADMIN_ACCOUNT_STATUS_MAX', 60), windowMs: envInt('KAAM_RL_ADMIN_ACCOUNT_STATUS_WINDOW_MS', 60_000) },
   adminDeleteContent: { max: envInt('KAAM_RL_ADMIN_DELETE_MAX', 60), windowMs: envInt('KAAM_RL_ADMIN_DELETE_WINDOW_MS', 60_000) },
@@ -2080,3 +2085,537 @@ exports.confirmJobCompletion = onCall(async (request) => {
   });
   return { ok: true, jobId, status: 'Completed' };
 });
+
+exports.updateJobTracking = onCall(async (request) => {
+  const uid = requireAuth(request);
+  await enforceRateLimit(uid, 'updateJobTracking');
+  const data = request.data || {};
+  const jobId = asTrimmedString(data.jobId, 128);
+  const stage = asTrimmedString(data.stage, 40);
+  const note = asTrimmedString(data.note, 300);
+  const rawEta = data.etaMinutes;
+  let etaMinutes = null;
+  if (rawEta !== undefined && rawEta !== null && String(rawEta).trim() !== '') {
+    const parsed = Number(rawEta);
+    if (!Number.isInteger(parsed) || parsed < 1 || parsed > 300) {
+      throw new HttpsError('invalid-argument', 'etaMinutes must be a whole number between 1 and 300.');
+    }
+    etaMinutes = parsed;
+  }
+
+  const allowedStages = ['On the Way', 'Arrived', 'Working'];
+  if (!jobId) throw new HttpsError('invalid-argument', 'jobId is required.');
+  if (!allowedStages.includes(stage)) {
+    throw new HttpsError('invalid-argument', 'stage must be On the Way, Arrived, or Working.');
+  }
+
+  const jobRef = db.collection('jobs').doc(jobId);
+  const now = Date.now();
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(jobRef);
+    if (!snap.exists) throw new HttpsError('not-found', 'Job not found.');
+    const job = snap.data() || {};
+    const workerId = String(job.workerId || '');
+    const clientId = String(job.clientId || job.ownerId || '');
+    const status = String(job.status || '');
+    if (workerId !== uid) {
+      throw new HttpsError('permission-denied', 'Only the assigned worker can update job tracking.');
+    }
+    if (['Completed', 'Cancelled'].includes(status)) {
+      throw new HttpsError('failed-precondition', `Tracking cannot be updated when job is ${status}.`);
+    }
+
+    const history = Array.isArray(job.trackingHistory) ? job.trackingHistory.slice(-29) : [];
+    history.push({
+      stage,
+      note: note || null,
+      etaMinutes,
+      at: now,
+      by: uid,
+    });
+
+    tx.update(jobRef, {
+      trackingStatus: stage,
+      trackingNote: note || null,
+      etaMinutes,
+      trackingUpdatedAt: now,
+      trackingHistory: history,
+      updatedAt: now,
+    });
+
+    if (clientId && clientId !== uid) {
+      const taskTitle = asTrimmedString(String(job.taskTitle || job.title || 'your job'), 120);
+      const workerName = asTrimmedString(String(job.workerName || 'Worker'), 60);
+      const notifId = `tracking_${jobId}_${stage.replace(/\s+/g, '_').toLowerCase()}_${now}`;
+      const etaSuffix = (stage === 'On the Way' && etaMinutes) ? ` (ETA ~${etaMinutes} min)` : '';
+      const body = note
+        ? `${workerName}: ${stage}${etaSuffix} — ${note}`
+        : `${workerName} is now "${stage}" for "${taskTitle}"${etaSuffix}.`;
+      tx.set(db.collection('notifications').doc(clientId).collection('items').doc(notifId), {
+        type: 'job_tracking',
+        title: `Worker Update: ${stage}`,
+        body,
+        data: {
+          type: 'job_tracking',
+          jobId,
+          taskId: String(job.taskId || ''),
+          taskTitle,
+          workerId: uid,
+          workerName,
+          stage,
+          etaMinutes: etaMinutes != null ? String(etaMinutes) : '',
+        },
+        read: false,
+        createdAt: now,
+        updatedAt: now,
+        recipientId: clientId,
+        senderId: uid,
+        eventType: 'job.tracking',
+        eventKey: notifId,
+      }, { merge: true });
+    }
+  });
+
+  return { ok: true, jobId, trackingStatus: stage, etaMinutes, message: `Status updated to "${stage}".` };
+});
+
+// =========================================================================
+// SECURE PAYMENTS & REFUND LEDGER (GATEWAY-READY, FAIL-CLOSED)
+// Clients can NEVER forge Paid/Verified payment records. Amount is always
+// derived server-side from jobs/{jobId}. Live gateway secrets (Stripe,
+// JazzCash, Easypaisa, PayFast) belong in Firebase Secret Manager.
+// =========================================================================
+function buildReceiptNumber(nowMs, suffix) {
+  const dt = new Date(nowMs);
+  const y = dt.getUTCFullYear();
+  const m = String(dt.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(dt.getUTCDate()).padStart(2, '0');
+  const code = String(suffix || '').replace(/[^a-zA-Z0-9]/g, '').slice(-4).toUpperCase().padStart(4, '0');
+  return `KAAM-${y}${m}${d}-${code}`;
+}
+
+exports.initiatePayment = onCall(async (request) => {
+  const uid = requireAuth(request);
+  await enforceRateLimit(uid, 'initiatePayment');
+  const data = request.data || {};
+  const jobId = asTrimmedString(data.jobId, 128);
+  const method = asTrimmedString(data.method, 40).toLowerCase();
+  const allowedMethods = ['stripe', 'jazzcash', 'easypaisa', 'bank_transfer', 'cash_on_completion'];
+  if (!jobId) throw new HttpsError('invalid-argument', 'jobId is required.');
+  if (!allowedMethods.includes(method)) {
+    throw new HttpsError('invalid-argument', 'Invalid payment method.');
+  }
+
+  const jobRef = db.collection('jobs').doc(jobId);
+  const now = Date.now();
+  const result = await db.runTransaction(async (tx) => {
+    const jobSnap = await tx.get(jobRef);
+    if (!jobSnap.exists) throw new HttpsError('not-found', 'Job not found.');
+    const job = jobSnap.data() || {};
+    const clientId = String(job.clientId || job.ownerId || '');
+    const workerId = String(job.workerId || '');
+    const status = String(job.status || '');
+    if (clientId !== uid) {
+      throw new HttpsError('permission-denied', 'Only the job client can initiate payment.');
+    }
+    if (status === 'Cancelled') {
+      throw new HttpsError('failed-precondition', 'Cannot pay for a cancelled job.');
+    }
+    const rawAmount = String(job.price || job.amount || '').replace(/rs\.?/i, '').trim();
+    const parsedAmount = parseAmount(rawAmount);
+    if (!parsedAmount) {
+      throw new HttpsError('failed-precondition', 'Job amount is missing or invalid.');
+    }
+
+    const paymentId = `pay_${jobId}`;
+    const paymentRef = db.collection('payments').doc(paymentId);
+    const existing = await tx.get(paymentRef);
+    if (existing.exists) {
+      const ex = existing.data() || {};
+      const exStatus = String(ex.status || '');
+      if (exStatus === 'Paid' || exStatus === 'Refunded') {
+        throw new HttpsError('already-exists', `Payment already exists with status: ${exStatus}.`);
+      }
+      return {
+        ok: true,
+        paymentId,
+        receiptNumber: String(ex.receiptNumber || buildReceiptNumber(now, paymentId)),
+        status: exStatus || 'Pending Verification',
+        amount: String(ex.amount || parsedAmount.normalized),
+        method: String(ex.method || method),
+        idempotent: true,
+        message: 'Existing payment record returned.',
+      };
+    }
+
+    const gatewayConfigured = method === 'stripe' ? Boolean(process.env.STRIPE_SECRET_KEY) : false;
+    // Live gateway intent creation goes here when STRIPE_SECRET_KEY / JazzCash /
+    // PayFast credentials are configured in Firebase Secret Manager. Until then,
+    // payments stay strictly unverified so no fake Paid state is ever recorded.
+    const paymentStatus = method === 'cash_on_completion'
+      ? 'Pending Cash Settlement'
+      : (gatewayConfigured ? 'Awaiting Gateway Confirmation' : 'Pending Verification');
+    const receiptNumber = buildReceiptNumber(now, `${jobId}${now}`);
+    const taskTitle = asTrimmedString(String(job.taskTitle || job.title || 'Task'), 160);
+    const workerName = asTrimmedString(String(job.workerName || 'Worker'), 80);
+
+    tx.set(paymentRef, {
+      paymentId,
+      receiptNumber,
+      jobId,
+      taskId: String(job.taskId || ''),
+      taskTitle,
+      clientId: uid,
+      workerId,
+      workerName,
+      amount: parsedAmount.normalized,
+      amountValue: parsedAmount.num,
+      currency: 'PKR',
+      method,
+      status: paymentStatus,
+      refundStatus: 'none',
+      gatewayConfigured,
+      gatewayRef: null,
+      verified: false,
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    tx.set(db.collection('admin_logs').doc(), {
+      action: 'payment_initiated',
+      targetType: 'payment',
+      targetId: paymentId,
+      actorUid: uid,
+      actorRole: 'client',
+      createdAt: now,
+      createdAtMs: now,
+      meta: { jobId, method, amount: parsedAmount.normalized, status: paymentStatus },
+    });
+
+    return {
+      ok: true,
+      paymentId,
+      receiptNumber,
+      status: paymentStatus,
+      amount: parsedAmount.normalized,
+      method,
+      gatewayConfigured,
+      message: gatewayConfigured
+        ? 'Payment initiated. Complete checkout to verify.'
+        : 'Payment record created (awaiting verified gateway/admin confirmation).',
+    };
+  });
+
+  return result;
+});
+
+exports.requestRefund = onCall(async (request) => {
+  const uid = requireAuth(request);
+  await enforceRateLimit(uid, 'requestRefund');
+  const data = request.data || {};
+  const paymentId = asTrimmedString(data.paymentId, 128);
+  const reason = asTrimmedString(data.reason, 200);
+  const details = asTrimmedString(data.details, 1500);
+  if (!paymentId) throw new HttpsError('invalid-argument', 'paymentId is required.');
+  if (!reason) throw new HttpsError('invalid-argument', 'reason is required.');
+
+  const paymentRef = db.collection('payments').doc(paymentId);
+  const now = Date.now();
+  const result = await db.runTransaction(async (tx) => {
+    const pSnap = await tx.get(paymentRef);
+    if (!pSnap.exists) throw new HttpsError('not-found', 'Payment record not found.');
+    const payment = pSnap.data() || {};
+    if (String(payment.clientId || '') !== uid) {
+      throw new HttpsError('permission-denied', 'Only the paying client can request a refund.');
+    }
+    if (String(payment.status || '') === 'Refunded') {
+      throw new HttpsError('failed-precondition', 'This payment has already been refunded.');
+    }
+    const existingRefunds = await tx.get(
+      db.collection('refundRequests')
+        .where('paymentId', '==', paymentId)
+        .where('status', 'in', ['open', 'reviewing'])
+        .limit(1),
+    );
+    if (!existingRefunds.empty) {
+      throw new HttpsError('already-exists', 'An active refund request already exists for this payment.');
+    }
+
+    const refundRef = db.collection('refundRequests').doc();
+    tx.set(refundRef, {
+      refundId: refundRef.id,
+      paymentId,
+      receiptNumber: String(payment.receiptNumber || ''),
+      jobId: String(payment.jobId || ''),
+      taskId: String(payment.taskId || ''),
+      taskTitle: String(payment.taskTitle || ''),
+      clientId: uid,
+      workerId: String(payment.workerId || ''),
+      amount: String(payment.amount || '0'),
+      currency: String(payment.currency || 'PKR'),
+      reason,
+      details,
+      status: 'open',
+      resolution: '',
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    tx.update(paymentRef, {
+      refundStatus: 'requested',
+      updatedAt: now,
+    });
+
+    tx.set(db.collection('admin_logs').doc(), {
+      action: 'refund_requested',
+      targetType: 'payment',
+      targetId: paymentId,
+      actorUid: uid,
+      actorRole: 'client',
+      createdAt: now,
+      createdAtMs: now,
+      meta: { refundId: refundRef.id, reason },
+    });
+
+    return {
+      ok: true,
+      refundId: refundRef.id,
+      status: 'open',
+      message: 'Refund request submitted for review.',
+    };
+  });
+
+  return result;
+});
+
+exports.adminResolveRefund = onCall(async (request) => {
+  const adminUid = requireAuth(request);
+  await enforceRateLimit(adminUid, 'adminResolveRefund');
+  const token = request.auth && request.auth.token ? request.auth.token : {};
+  if (!isAdminToken(token)) throw new HttpsError('permission-denied', 'Admin access required.');
+
+  const data = request.data || {};
+  const refundId = asTrimmedString(data.refundId, 128);
+  const status = asTrimmedString(data.status, 30).toLowerCase();
+  const resolution = asTrimmedString(data.resolution, 1000);
+  const allowed = ['reviewing', 'approved', 'refunded', 'rejected'];
+  if (!refundId) throw new HttpsError('invalid-argument', 'refundId is required.');
+  if (!allowed.includes(status)) throw new HttpsError('invalid-argument', 'Invalid status.');
+
+  const refundRef = db.collection('refundRequests').doc(refundId);
+  const now = Date.now();
+  await db.runTransaction(async (tx) => {
+    const rSnap = await tx.get(refundRef);
+    if (!rSnap.exists) throw new HttpsError('not-found', 'Refund request not found.');
+    const refund = rSnap.data() || {};
+    const before = String(refund.status || 'open').toLowerCase();
+    if (['refunded', 'rejected'].includes(before) && status !== before) {
+      throw new HttpsError('failed-precondition', 'Closed refund requests cannot be reopened.');
+    }
+    const paymentId = String(refund.paymentId || '');
+    const clientId = String(refund.clientId || '');
+
+    tx.update(refundRef, {
+      status,
+      resolution,
+      reviewedBy: adminUid,
+      updatedAt: now,
+    });
+
+    if (paymentId) {
+      const pRef = db.collection('payments').doc(paymentId);
+      const pSnap = await tx.get(pRef);
+      if (pSnap.exists) {
+        const pPatch = { refundStatus: status, updatedAt: now };
+        if (status === 'refunded') pPatch.status = 'Refunded';
+        tx.update(pRef, pPatch);
+      }
+    }
+
+    if (clientId) {
+      const notifId = `refund_${refundId}_${status}`;
+      tx.set(db.collection('notifications').doc(clientId).collection('items').doc(notifId), {
+        type: 'payment_refund',
+        title: `Refund request ${status}`,
+        body: resolution || `Your refund request for "${refund.taskTitle || 'payment'}" is now ${status}.`,
+        data: { type: 'payment_refund', refundId, paymentId, status },
+        read: false,
+        createdAt: now,
+        updatedAt: now,
+        recipientId: clientId,
+        senderId: adminUid,
+        eventType: 'refund.updated',
+        eventKey: notifId,
+      }, { merge: true });
+    }
+  });
+
+  return { ok: true, refundId, status };
+});
+
+// =========================================================================
+// FCM PUSH NOTIFICATIONS DISPATCH
+// Automatically delivers push notifications when backend notifications or
+// chat messages are created in Firestore. Cleans up invalid tokens.
+// =========================================================================
+function stringifyDataMap(input) {
+  const out = {};
+  if (!input || typeof input !== 'object') return out;
+  for (const [k, v] of Object.entries(input)) {
+    if (v === undefined || v === null) continue;
+    out[String(k)] = typeof v === 'string' ? v : String(v);
+  }
+  return out;
+}
+
+async function sendPushToUser(recipientId, { title, body, data }) {
+  const uid = asTrimmedString(String(recipientId || ''), 128);
+  if (!uid) return { sent: 0, skipped: 'missing_uid' };
+  const userRef = db.collection('users').doc(uid);
+  const userSnap = await userRef.get();
+  if (!userSnap.exists) return { sent: 0, skipped: 'user_not_found' };
+  const user = userSnap.data() || {};
+  if (user.toggles && user.toggles.pushNotifications === false) {
+    return { sent: 0, skipped: 'opted_out' };
+  }
+  const tokenSet = new Set();
+  if (Array.isArray(user.fcmTokens)) {
+    for (const t of user.fcmTokens) {
+      if (typeof t === 'string' && t.trim()) tokenSet.add(t.trim());
+    }
+  }
+  if (typeof user.lastFcmToken === 'string' && user.lastFcmToken.trim()) {
+    tokenSet.add(user.lastFcmToken.trim());
+  }
+  const tokens = Array.from(tokenSet);
+  if (tokens.length === 0) return { sent: 0, skipped: 'no_tokens' };
+
+  const message = {
+    tokens,
+    notification: {
+      title: asTrimmedString(String(title || 'KAAM'), 120) || 'KAAM',
+      body: asTrimmedString(String(body || ''), 240),
+    },
+    data: stringifyDataMap({
+      ...data,
+      title: title || 'KAAM',
+      body: body || '',
+    }),
+    android: {
+      priority: 'high',
+      notification: { channelId: 'kaam_notifications', sound: 'default' },
+    },
+    apns: {
+      payload: { aps: { sound: 'default' } },
+    },
+  };
+
+  const resp = await admin.messaging().sendEachForMulticast(message);
+  const staleTokens = [];
+  resp.responses.forEach((r, idx) => {
+    if (!r.success && r.error) {
+      const code = r.error.code || '';
+      if (
+        code === 'messaging/registration-token-not-registered' ||
+        code === 'messaging/invalid-registration-token'
+      ) {
+        staleTokens.push(tokens[idx]);
+      }
+    }
+  });
+  if (staleTokens.length > 0) {
+    const patch = {
+      fcmTokens: admin.firestore.FieldValue.arrayRemove(...staleTokens),
+      updatedAt: Date.now(),
+    };
+    if (staleTokens.includes(user.lastFcmToken)) {
+      patch.lastFcmToken = null;
+    }
+    await userRef.set(patch, { merge: true }).catch(() => {});
+  }
+  return { sent: resp.successCount, failed: resp.failureCount, cleaned: staleTokens.length };
+}
+
+exports.onNotificationCreated = onDocumentCreated(
+  'notifications/{userId}/items/{itemId}',
+  async (event) => {
+    const snap = event.data;
+    if (!snap) return;
+    const recipientId = event.params.userId;
+    const item = snap.data() || {};
+    const nested = (item.data && typeof item.data === 'object') ? item.data : {};
+    const title = item.title || nested.title || 'New notification';
+    const body = item.body || nested.body || '';
+    const type = item.type || nested.type || 'general';
+    try {
+      await sendPushToUser(recipientId, {
+        title,
+        body,
+        data: {
+          type,
+          notificationId: event.params.itemId,
+          taskId: nested.taskId || '',
+          taskTitle: nested.taskTitle || '',
+          jobId: nested.jobId || '',
+          offerId: nested.offerId || '',
+          senderId: item.senderId || nested.senderId || '',
+          target: nested.target || nested.taskTitle || '',
+        },
+      });
+    } catch (e) {
+      console.error('onNotificationCreated push failed:', {
+        recipientId,
+        itemId: event.params.itemId,
+        message: e && e.message ? e.message : String(e),
+      });
+    }
+  },
+);
+
+exports.onChatMessageCreated = onDocumentCreated(
+  'chats/{chatId}/messages/{messageId}',
+  async (event) => {
+    const snap = event.data;
+    if (!snap) return;
+    const chatId = event.params.chatId;
+    const msg = snap.data() || {};
+    const senderId = String(msg.senderId || '').trim();
+    if (!senderId) return;
+    try {
+      const chatSnap = await db.collection('chats').doc(chatId).get();
+      if (!chatSnap.exists) return;
+      const chat = chatSnap.data() || {};
+      const participants = Array.isArray(chat.participants) ? chat.participants : [];
+      const recipientId = participants.find((p) => String(p) !== senderId);
+      if (!recipientId) return;
+
+      const senderSnap = await db.collection('users').doc(senderId).get();
+      const senderName = senderSnap.exists
+        ? asTrimmedString(String((senderSnap.data() || {}).name || ''), 60) || 'New message'
+        : 'New message';
+
+      const msgType = String(msg.type || 'text');
+      const body = msgType === 'image'
+        ? (asTrimmedString(String(msg.text || ''), 120) || '📷 Sent a photo')
+        : (asTrimmedString(String(msg.text || (msg.data && msg.data.text) || ''), 160) || 'Sent a message');
+
+      await sendPushToUser(recipientId, {
+        title: senderName,
+        body,
+        data: {
+          type: 'message',
+          chatId,
+          senderId,
+          senderName,
+          target: senderName,
+        },
+      });
+    } catch (e) {
+      console.error('onChatMessageCreated push failed:', {
+        chatId,
+        messageId: event.params.messageId,
+        message: e && e.message ? e.message : String(e),
+      });
+    }
+  },
+);

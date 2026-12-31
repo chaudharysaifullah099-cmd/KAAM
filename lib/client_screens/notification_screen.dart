@@ -5,6 +5,7 @@ import '../widgets/widgets.dart';
 import 'chat_screen.dart';
 import 'leave_review_screen.dart';
 import 'task_offers_screen.dart';
+import 'worker_tracking_screen.dart';
 
 class NotificationsScreen extends StatefulWidget {
   const NotificationsScreen({super.key});
@@ -33,7 +34,8 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       case 'offer_received':
         return Icons.local_offer_outlined;
       case 'job_started':
-        return Icons.play_circle_outline;
+      case 'job_tracking':
+        return Icons.location_on_outlined;
       case 'completion_requested':
         return Icons.assignment_turned_in_outlined;
       case 'task_review':
@@ -86,6 +88,18 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
           workerName: (data['worker'] ?? data['workerName'] ?? 'Worker').toString(),
         )));
         return;
+      case 'job_tracking':
+      case 'job_started':
+        if (taskId.isNotEmpty) {
+          Navigator.push(context, MaterialPageRoute(builder: (_) => WorkerTrackingScreen(
+            taskId: taskId,
+            taskTitle: target.isEmpty ? 'Job' : target,
+            workerName: (data['workerName'] ?? 'Worker').toString(),
+            workerId: (data['workerId'] ?? '').toString(),
+          )));
+          return;
+        }
+        break;
       case 'offer_received':
         if (taskId.isNotEmpty) {
           Navigator.push(context, MaterialPageRoute(builder: (_) => TaskOffersScreen(

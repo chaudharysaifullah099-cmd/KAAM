@@ -2,6 +2,9 @@
     <!-- Required for Firebase Auth, Google Sign-In and Cloud Firestore. -->
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+    <!-- Optional: used by task location picker and nearby worker distance. -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
     <application
         android:label="kaam"
         android:name="${applicationName}"

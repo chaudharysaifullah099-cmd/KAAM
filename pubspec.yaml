@@ -23,6 +23,9 @@ dependencies:
   http: ^1.2.0
   firebase_storage: ^14.2.0
   image_picker: ^1.2.4
+  flutter_map: ^8.4.0
+  latlong2: ^0.10.1
+  geolocator: ^14.2.0
 
 dev_dependencies:
   flutter_test:
@@ -34,6 +37,7 @@ dependency_overrides:
   # 2.6.x pulls objectives_c native assets which fail to build on Windows
   # when the Flutter SDK path contains spaces.
   shared_preferences_foundation: 2.5.7
+  path_provider_foundation: 2.5.1
 
 flutter:
   uses-material-design: true
