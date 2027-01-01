@@ -1,5 +1,6 @@
 ﻿import 'package:flutter/material.dart';
 
+import '../auth/session.dart';
 import '../database/database_service.dart';
 import '../widgets/widgets.dart';
 import 'task_detail_screen.dart';
@@ -72,6 +73,22 @@ class _SavedJobsScreenState extends State<SavedJobsScreen> {
   @override
   Widget build(BuildContext context) {
     KaamThemeScope.watch(context);
+    if (UserSession.isWorker && !UserSession.canAccessWorkerPortal) {
+      return Scaffold(
+        backgroundColor: kSurface,
+        appBar: kaamAppBar('Saved Jobs'),
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Text(
+              'Worker admin approval is required before accessing saved jobs.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: kGrey),
+            ),
+          ),
+        ),
+      );
+    }
     return Scaffold(
       backgroundColor: kSurface,
       appBar: kaamAppBar('Saved Jobs'),

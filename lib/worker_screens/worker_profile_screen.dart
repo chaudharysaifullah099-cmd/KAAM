@@ -3,12 +3,14 @@ import 'package:flutter/material.dart';
 
 import '../auth/session.dart';
 import '../client_screens/logout.dart';
+import '../client_screens/sample_data.dart' show formatAmount;
 import '../database/database_service.dart';
 import '../widgets/widgets.dart';
 import 'earning_screen.dart';
 import 'my_job_screen.dart';
 import 'verification_screen.dart';
 import 'worker_edit_profile_screen.dart';
+import 'worker_portfolio_screen.dart';
 import 'worker_setting_screen.dart';
 
 class WorkerMyProfileScreen extends StatefulWidget {
@@ -34,7 +36,9 @@ class _WorkerMyProfileScreenState extends State<WorkerMyProfileScreen> {
     setState(() => _loading = true);
     try {
       await DatabaseService.instance.syncCurrentUser();
-      final jobs = await DatabaseService.instance.getMyJobs();
+      final jobs = UserSession.canAccessWorkerPortal
+          ? await DatabaseService.instance.getMyJobs()
+          : const <Map<String, String>>[];
       String uid = '';
       try {
         uid = FirebaseAuth.instance.currentUser?.uid ?? '';
@@ -77,6 +81,8 @@ class _WorkerMyProfileScreenState extends State<WorkerMyProfileScreen> {
   }
 
   List<String> get _skills => UserSession.skills.toList();
+  List<String> get _categories => UserSession.serviceCategories.toList();
+  List<Map<String, String>> get _portfolio => UserSession.portfolioItems;
 
   double? get _averageRating {
     final ratings = _reviews
@@ -87,6 +93,15 @@ class _WorkerMyProfileScreenState extends State<WorkerMyProfileScreen> {
     if (ratings.isEmpty) return null;
     final total = ratings.fold<int>(0, (sum, v) => sum + v);
     return total / ratings.length;
+  }
+
+  Map<int, int> get _ratingDistribution {
+    final map = {5: 0, 4: 0, 3: 0, 2: 0, 1: 0};
+    for (final r in _reviews) {
+      final v = int.tryParse((r['rating'] ?? '').trim());
+      if (v != null && v >= 1 && v <= 5) map[v] = (map[v] ?? 0) + 1;
+    }
+    return map;
   }
 
   String get _verificationLabel {
@@ -118,7 +133,7 @@ class _WorkerMyProfileScreenState extends State<WorkerMyProfileScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(value, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: kDark)),
+            Text(value, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: kDark)),
             const SizedBox(height: 2),
             Text(label, style: TextStyle(fontSize: 11, color: kGrey)),
           ],
@@ -136,7 +151,13 @@ class _WorkerMyProfileScreenState extends State<WorkerMyProfileScreen> {
     KaamThemeScope.watch(context);
     final city = UserSession.city.trim();
     final bio = UserSession.bio.trim();
+    final exp = UserSession.experience.trim();
+    final rateNum = int.tryParse(UserSession.hourlyRate.replaceAll(RegExp(r'[^0-9]'), ''));
+    final rateText = (rateNum != null && rateNum > 0) ? 'Rs. ${formatAmount(rateNum)}/hr' : '—';
     final avgRating = _averageRating;
+    final dist = _ratingDistribution;
+    final isApproved = UserSession.isWorkerApproved && !UserSession.isAccountSuspended;
+    final canPortal = UserSession.canAccessWorkerPortal;
 
     return Scaffold(
       backgroundColor: kSurface,
@@ -151,23 +172,33 @@ class _WorkerMyProfileScreenState extends State<WorkerMyProfileScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Center(
-                    child: CircleAvatar(
-                      radius: 40,
-                      backgroundColor: kGreen,
-                      child: Text(
-                        _initials,
-                        style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700, color: Colors.white),
-                      ),
+                    child: UserAvatar(
+                      imageUrl: UserSession.profileImageUrl,
+                      initials: _initials,
+                      radius: 42,
+                      showOnlineDot: true,
+                      isOnline: UserSession.isOnline,
                     ),
                   ),
                   const SizedBox(height: 12),
                   Center(
-                    child: Text(
-                      _name,
-                      textAlign: TextAlign.center,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: kDark),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Flexible(
+                          child: Text(
+                            _name,
+                            textAlign: TextAlign.center,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: kDark),
+                          ),
+                        ),
+                        if (isApproved) ...[
+                          const SizedBox(width: 6),
+                          const VerifiedBadge(compact: true),
+                        ],
+                      ],
                     ),
                   ),
                   const SizedBox(height: 2),
@@ -176,6 +207,7 @@ class _WorkerMyProfileScreenState extends State<WorkerMyProfileScreen> {
                       [
                         'Worker',
                         if (city.isNotEmpty) city,
+                        if (exp.isNotEmpty) exp,
                         if (UserSession.workPreference.trim().isNotEmpty) UserSession.workPreference.trim(),
                       ].join(' • '),
                       textAlign: TextAlign.center,
@@ -184,35 +216,82 @@ class _WorkerMyProfileScreenState extends State<WorkerMyProfileScreen> {
                   ),
                   const SizedBox(height: 8),
                   Center(
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: _verificationColor.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: Text(
-                        _verificationLabel,
-                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: _verificationColor),
-                      ),
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      alignment: WrapAlignment.center,
+                      children: [
+                        if (isApproved)
+                          const VerifiedBadge(label: 'Verified Worker')
+                        else
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: _verificationColor.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: Text(
+                              _verificationLabel,
+                              style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: _verificationColor),
+                            ),
+                          ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: (UserSession.isOnline ? const Color(0xFF22C55E) : kGrey).withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: Text(
+                            UserSession.isOnline ? 'Online' : 'Offline',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: UserSession.isOnline ? const Color(0xFF15803D) : kGrey,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                   const SizedBox(height: 16),
                   Row(
                     children: [
-                      statBox(_loading ? '...' : '$_completed', 'Completed Tasks'),
-                      const SizedBox(width: 10),
-                      statBox(_loading ? '...' : '$_active', 'Active Tasks'),
+                      statBox(_loading ? '...' : '$_completed', 'Completed'),
+                      const SizedBox(width: 8),
+                      statBox(_loading ? '...' : '$_active', 'Active'),
+                      const SizedBox(width: 8),
+                      statBox(rateText, 'Rate'),
                     ],
                   ),
                   const SizedBox(height: 8),
-                  Text('Counts are based on real jobs assigned to you.', style: TextStyle(fontSize: 11, color: kGrey)),
+                  Text('Task counts are based on genuine verified jobs assigned to you.', style: TextStyle(fontSize: 11, color: kGrey)),
                   if (bio.isNotEmpty) ...[
                     const SizedBox(height: 20),
                     heading('About'),
                     const SizedBox(height: 6),
                     Text(bio, style: TextStyle(fontSize: 13, color: kGrey, height: 1.45)),
                   ],
-                  const SizedBox(height: 20),
+                  if (_categories.isNotEmpty) ...[
+                    const SizedBox(height: 18),
+                    heading('Service Categories'),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: _categories.map((c) {
+                        return Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                          decoration: BoxDecoration(
+                            color: kCard,
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(color: kBorder),
+                          ),
+                          child: Text(c, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: kDark)),
+                        );
+                      }).toList(),
+                    ),
+                  ],
+                  const SizedBox(height: 18),
                   heading('Skills'),
                   const SizedBox(height: 8),
                   if (_skills.isEmpty)
@@ -229,10 +308,74 @@ class _WorkerMyProfileScreenState extends State<WorkerMyProfileScreen> {
                         );
                       }).toList(),
                     ),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 18),
                   Row(
                     children: [
-                      Expanded(child: heading('Reviews')),
+                      Expanded(child: heading('Portfolio (${_portfolio.length})')),
+                      TextButton(
+                        onPressed: () => open(context, const WorkerPortfolioScreen()),
+                        child: const Text('Manage'),
+                      ),
+                    ],
+                  ),
+                  if (_portfolio.isEmpty)
+                    Text('No portfolio samples yet. Add previous work photos to attract clients.', style: TextStyle(fontSize: 12, color: kGrey))
+                  else
+                    SizedBox(
+                      height: 108,
+                      child: ListView.separated(
+                        scrollDirection: Axis.horizontal,
+                        itemCount: _portfolio.length,
+                        separatorBuilder: (_, _) => const SizedBox(width: 10),
+                        itemBuilder: (context, i) {
+                          final item = _portfolio[i];
+                          final url = (item['imageUrl'] ?? '').trim();
+                          return GestureDetector(
+                            onTap: () => open(context, const WorkerPortfolioScreen()),
+                            child: SizedBox(
+                              width: 130,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Expanded(
+                                    child: ClipRRect(
+                                      borderRadius: BorderRadius.circular(10),
+                                      child: url.isNotEmpty
+                                          ? Image.network(
+                                              url,
+                                              width: 130,
+                                              fit: BoxFit.cover,
+                                              errorBuilder: (_, _, _) => Container(
+                                                color: kLightGreen,
+                                                alignment: Alignment.center,
+                                                child: const Icon(Icons.image_outlined, color: kGreen),
+                                              ),
+                                            )
+                                          : Container(
+                                              color: kLightGreen,
+                                              alignment: Alignment.center,
+                                              child: const Icon(Icons.image_outlined, color: kGreen),
+                                            ),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    item['title'] ?? 'Sample',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: kDark),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  const SizedBox(height: 18),
+                  Row(
+                    children: [
+                      Expanded(child: heading('Ratings & Reviews')),
                       if (avgRating != null)
                         Row(
                           mainAxisSize: MainAxisSize.min,
@@ -241,13 +384,51 @@ class _WorkerMyProfileScreenState extends State<WorkerMyProfileScreen> {
                             const SizedBox(width: 4),
                             Text(
                               '${avgRating.toStringAsFixed(1)} (${_reviews.length})',
-                              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: kDark),
+                              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: kDark),
                             ),
                           ],
                         ),
                     ],
                   ),
                   const SizedBox(height: 8),
+                  if (_reviews.isNotEmpty)
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 12),
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: kCard,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: kBorder),
+                      ),
+                      child: Column(
+                        children: [5, 4, 3, 2, 1].map((star) {
+                          final count = dist[star] ?? 0;
+                          final ratio = _reviews.isEmpty ? 0.0 : count / _reviews.length;
+                          return Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 2),
+                            child: Row(
+                              children: [
+                                SizedBox(width: 24, child: Text('$star★', style: TextStyle(fontSize: 11, color: kDark, fontWeight: FontWeight.w600))),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: ClipRRect(
+                                    borderRadius: BorderRadius.circular(6),
+                                    child: LinearProgressIndicator(
+                                      value: ratio,
+                                      minHeight: 7,
+                                      backgroundColor: kBorder.withValues(alpha: 0.4),
+                                      color: const Color(0xFFF5A623),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                SizedBox(width: 20, child: Text('$count', textAlign: TextAlign.end, style: TextStyle(fontSize: 11, color: kGrey))),
+                              ],
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                    ),
                   if (_reviews.isEmpty)
                     Text('No reviews yet.', style: TextStyle(fontSize: 12, color: kGrey))
                   else
@@ -292,10 +473,13 @@ class _WorkerMyProfileScreenState extends State<WorkerMyProfileScreen> {
                     }),
                   const SizedBox(height: 12),
                   MenuTile(icon: Icons.edit_outlined, label: 'Edit Profile', onTap: () => open(context, const WorkerEditProfileScreen())),
-                  MenuTile(icon: Icons.work_outline, label: 'My Jobs', onTap: () => open(context, const MyJobsScreen())),
-                  MenuTile(icon: Icons.payments_outlined, label: 'Earnings', onTap: () => open(context, const EarningsScreen())),
+                  MenuTile(icon: Icons.collections_outlined, label: 'Portfolio', onTap: () => open(context, const WorkerPortfolioScreen())),
+                  if (canPortal) ...[
+                    MenuTile(icon: Icons.work_outline, label: 'My Jobs', onTap: () => open(context, const MyJobsScreen())),
+                    MenuTile(icon: Icons.payments_outlined, label: 'Earnings & Wallet', onTap: () => open(context, const EarningsScreen())),
+                  ],
                   MenuTile(icon: Icons.verified_user_outlined, label: 'Verification', onTap: () => open(context, const VerificationScreen())),
-                  MenuTile(icon: Icons.settings_outlined, label: 'Settings', onTap: () => open(context, const WorkerSettingsScreen())),
+                  MenuTile(icon: Icons.settings_outlined, label: 'Settings & Availability', onTap: () => open(context, const WorkerSettingsScreen())),
                   const SizedBox(height: 8),
                   MenuTile(icon: Icons.logout, label: 'Log out', danger: true, onTap: () => confirmLogout(context)),
                 ],

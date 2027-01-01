@@ -671,3 +671,113 @@ class MenuTile extends StatelessWidget {
     );
   }
 }
+
+/// Reusable verified worker badge shown only when server-authoritative approval is true.
+class VerifiedBadge extends StatelessWidget {
+  final bool compact;
+  final String label;
+
+  const VerifiedBadge({
+    super.key,
+    this.compact = false,
+    this.label = 'Verified',
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    KaamThemeScope.watch(context);
+    if (compact) {
+      return Tooltip(
+        message: label,
+        child: const Icon(Icons.verified, size: 16, color: kGreen),
+      );
+    }
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: kGreen.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: kGreen.withValues(alpha: 0.3)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.verified, size: 13, color: kGreen),
+          const SizedBox(width: 4),
+          Text(
+            label,
+            style: const TextStyle(
+              fontSize: 10,
+              fontWeight: FontWeight.w700,
+              color: kGreen,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Shows a network profile picture when available, otherwise falls back to initials.
+class UserAvatar extends StatelessWidget {
+  final String imageUrl;
+  final String initials;
+  final double radius;
+  final bool showOnlineDot;
+  final bool isOnline;
+
+  const UserAvatar({
+    super.key,
+    required this.imageUrl,
+    required this.initials,
+    this.radius = 20,
+    this.showOnlineDot = false,
+    this.isOnline = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final trimmed = imageUrl.trim();
+    final hasImage = trimmed.startsWith('https://') || trimmed.startsWith('http://');
+    final avatar = CircleAvatar(
+      radius: radius,
+      backgroundColor: kGreen,
+      backgroundImage: hasImage ? NetworkImage(trimmed) : null,
+      child: hasImage
+          ? null
+          : Text(
+              initials.isEmpty ? 'K' : initials,
+              style: TextStyle(
+                fontSize: radius * 0.58,
+                fontWeight: FontWeight.w700,
+                color: Colors.white,
+              ),
+            ),
+    );
+    if (!showOnlineDot) return avatar;
+    final dotSize = radius * 0.48;
+    return SizedBox(
+      width: radius * 2,
+      height: radius * 2,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          avatar,
+          Positioned(
+            right: 0,
+            bottom: 0,
+            child: Container(
+              width: dotSize,
+              height: dotSize,
+              decoration: BoxDecoration(
+                color: isOnline ? const Color(0xFF22C55E) : kGrey,
+                shape: BoxShape.circle,
+                border: Border.all(color: kSurface, width: 2),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

@@ -85,6 +85,9 @@ class _WorkerNotificationsScreenState extends State<WorkerNotificationsScreen> {
       case 'job_completed':
         Navigator.push(context, MaterialPageRoute(builder: (_) => const MyJobsScreen(initialFilter: 'Completed')));
         return;
+      case 'job_tracking':
+        Navigator.push(context, MaterialPageRoute(builder: (_) => const MyJobsScreen(initialFilter: 'Active')));
+        return;
       case 'verification':
         Navigator.push(context, MaterialPageRoute(builder: (_) => const VerificationScreen()));
         return;

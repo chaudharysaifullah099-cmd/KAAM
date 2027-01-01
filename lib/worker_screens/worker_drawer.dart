@@ -13,6 +13,7 @@ import 'saved_jobs_screen.dart';
 import 'verification_screen.dart';
 import 'worker_home_screen.dart';
 import 'worker_notification_screen.dart';
+import 'worker_portfolio_screen.dart';
 import 'worker_profile_screen.dart';
 import 'worker_setting_screen.dart';
 
@@ -85,31 +86,36 @@ class WorkerDrawer extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  CircleAvatar(
+                  UserAvatar(
+                    imageUrl: UserSession.profileImageUrl,
+                    initials: _initials,
                     radius: 28,
-                    backgroundColor: kGreen,
-                    child: Text(
-                      _initials,
-                      style: const TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w700,
-                        color: Colors.white,
-                      ),
-                    ),
+                    showOnlineDot: true,
+                    isOnline: UserSession.isOnline,
                   ),
                   const SizedBox(height: 12),
-                  Text(
-                    _displayName,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w700,
-                      color: kDark,
-                    ),
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          _displayName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                            color: kDark,
+                          ),
+                        ),
+                      ),
+                      if (UserSession.isWorkerApproved && !UserSession.isAccountSuspended) ...[
+                        const SizedBox(width: 6),
+                        const VerifiedBadge(compact: true),
+                      ],
+                    ],
                   ),
                   Text(
-                    'Worker',
+                    UserSession.isOnline ? 'Worker · Online' : 'Worker · Offline',
                     style: TextStyle(fontSize: 12, color: kGrey),
                   ),
                 ],
@@ -133,8 +139,10 @@ class WorkerDrawer extends StatelessWidget {
                       (nav) => go(nav, const MyJobsScreen())),
                   item(context, Icons.local_offer_outlined, 'My Offers',
                       (nav) => go(nav, const MyOffersScreen())),
-                  item(context, Icons.payments_outlined, 'Earnings',
+                  item(context, Icons.payments_outlined, 'Earnings & Wallet',
                       (nav) => go(nav, const EarningsScreen())),
+                  item(context, Icons.collections_outlined, 'Portfolio',
+                      (nav) => go(nav, const WorkerPortfolioScreen())),
                   item(context, Icons.verified_user_outlined, 'Verification',
                       (nav) => go(nav, const VerificationScreen())),
                   item(context, Icons.chat_bubble_outline, 'Messages',

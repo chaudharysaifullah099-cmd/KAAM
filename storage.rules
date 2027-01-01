@@ -48,6 +48,20 @@ service firebase.storage {
       allow delete: if isAdmin();
     }
 
+    // Worker portfolio images (readable by signed-in users; writable by owner).
+    match /portfolio_images/{userId}/{fileName} {
+      allow read: if isSignedIn();
+      allow write: if isOwner(userId) && isImage() && under10MB();
+      allow delete: if isOwner(userId) || isAdmin();
+    }
+
+    // Job completion proof photos (uploaded by assigned worker; readable by signed-in participants).
+    match /completion_proofs/{userId}/{jobId}/{fileName} {
+      allow read: if isSignedIn();
+      allow write: if isOwner(userId) && isImage() && under10MB();
+      allow delete: if isOwner(userId) || isAdmin();
+    }
+
     // Deny everything else by default.
     match /{allPaths=**} {
       allow read, write: if false;

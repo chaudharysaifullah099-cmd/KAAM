@@ -4,20 +4,32 @@ import 'package:kaam/auth/session.dart';
 import 'package:kaam/database/database_service.dart';
 import 'package:kaam/database/firestore_database_service.dart';
 import 'package:kaam/worker_screens/browse_task_screen.dart';
+import 'package:kaam/worker_screens/earning_screen.dart';
 import 'package:kaam/worker_screens/my_job_screen.dart';
 import 'package:kaam/worker_screens/my_offers_screen.dart';
 import 'package:kaam/worker_screens/saved_jobs_screen.dart';
 import 'package:kaam/worker_screens/send_offer_screen.dart';
 import 'package:kaam/worker_screens/task_detail_screen.dart';
 import 'package:kaam/worker_screens/worker_drawer.dart';
+import 'package:kaam/widgets/widgets.dart';
 
 class _FakeWorkerDb extends NoOpDatabaseService {
   List<Map<String, String>> openTasksData = [];
   List<Map<String, String>> jobsData = [];
   List<Map<String, String>> offersData = [];
   List<Map<String, String>> savedJobsData = [];
+  List<Map<String, String>> earningsData = [];
+  List<Map<String, dynamic>> withdrawalsData = [];
   final List<Map<String, String>> updatedOffers = [];
   final List<String> removedSavedKeys = [];
+
+  @override
+  Future<List<Map<String, String>>> getMyEarnings() async =>
+      List<Map<String, String>>.from(earningsData);
+
+  @override
+  Stream<List<Map<String, dynamic>>> watchMyWithdrawals({int limit = 100}) =>
+      Stream.value(List<Map<String, dynamic>>.from(withdrawalsData));
 
   @override
   Future<List<Map<String, String>>> getOpenTasksForWorker() async =>
@@ -383,5 +395,98 @@ void main() {
     expect(find.text('BT'), findsOneWidget);
     expect(find.text('Ali Ahmed'), findsNothing);
     expect(find.text('Verification'), findsOneWidget);
+  });
+
+  testWidgets('VerifiedBadge renders compact and full variants', (tester) async {
+    await tester.pumpWidget(const MaterialApp(
+      home: Scaffold(
+        body: Column(
+          children: [
+            VerifiedBadge(),
+            VerifiedBadge(compact: true),
+          ],
+        ),
+      ),
+    ));
+
+    expect(find.text('Verified'), findsOneWidget);
+    expect(find.byIcon(Icons.verified), findsNWidgets(2));
+  });
+
+  testWidgets('MyJobsScreen Cancelled filter shows only cancelled jobs', (tester) async {
+    fakeDb.jobsData = [
+      {'id': 'j1', 'title': 'Cancelled Job', 'status': 'Cancelled', 'price': '1500', 'client': 'Usman'},
+      {'id': 'j2', 'title': 'Done Job', 'status': 'Completed', 'price': '2000', 'client': 'Zara'},
+    ];
+
+    await tester.pumpWidget(const MaterialApp(
+      home: MyJobsScreen(initialFilter: 'Cancelled'),
+    ));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Cancelled Job'), findsOneWidget);
+    expect(find.text('Done Job'), findsNothing);
+  });
+
+  testWidgets('Unapproved worker is blocked from Offers, Jobs, Earnings, and Saved Jobs', (tester) async {
+    UserSession.workerApprovalStatus = 'pending';
+
+    await tester.pumpWidget(const MaterialApp(home: MyOffersScreen()));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('admin approval is required'), findsOneWidget);
+
+    await tester.pumpWidget(const MaterialApp(home: MyJobsScreen()));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('admin approval is required'), findsOneWidget);
+
+    await tester.pumpWidget(const MaterialApp(home: EarningsScreen()));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('admin approval is required'), findsOneWidget);
+
+    await tester.pumpWidget(const MaterialApp(home: SavedJobsScreen()));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('admin approval is required'), findsOneWidget);
+  });
+
+  testWidgets('EarningsScreen computes available balance from verified earnings minus withdrawals', (tester) async {
+    fakeDb.jobsData = [
+      {'id': 'j1', 'title': 'Logo Job', 'status': 'Completed', 'price': '5000'},
+      {'id': 'j2', 'title': 'App Fix', 'status': 'Completed', 'price': '2000'},
+    ];
+    fakeDb.earningsData = [
+      {'id': 'e1', 'title': 'Logo Job', 'amount': '5000', 'status': 'Verified', 'date': '2027-01-01'},
+      {'id': 'e2', 'title': 'App Fix', 'amount': '2000', 'status': 'Pending', 'date': '2027-01-01'},
+    ];
+    fakeDb.withdrawalsData = [
+      {
+        'withdrawalId': 'w1',
+        'amount': '1500',
+        'amountValue': 1500.0,
+        'method': 'jazzcash',
+        'accountTitle': 'Sara Worker',
+        'accountNumber': '03001234567',
+        'status': 'paid',
+        'payoutStatus': 'paid',
+        'createdAt': 1700000000000,
+      },
+    ];
+
+    await tester.pumpWidget(const MaterialApp(home: EarningsScreen()));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Rs. 5,000'), findsOneWidget);
+    expect(find.text('Available balance: Rs. 3,500'), findsOneWidget);
+    expect(find.text('2'), findsOneWidget);
+
+    await tester.tap(find.text('Wallet'));
+    await tester.pumpAndSettle();
+    expect(find.text('Rs. 3,500'), findsOneWidget);
+    expect(find.text('+ Rs. 5,000'), findsOneWidget);
+    expect(find.text('- Rs. 1,500'), findsOneWidget);
+
+    await tester.tap(find.text('Withdrawals'));
+    await tester.pumpAndSettle();
+    expect(find.text('Rs. 1500'), findsOneWidget);
+    expect(find.textContaining('JazzCash'), findsOneWidget);
   });
 }

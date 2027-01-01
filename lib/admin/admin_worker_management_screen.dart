@@ -223,6 +223,12 @@ class _AdminWorkerManagementScreenState extends State<AdminWorkerManagementScree
     final reconcileRequired = data['workerApprovalReconcileRequired'] == true;
     final skills = data['skills'];
     final skillsText = skills is List ? skills.map((e) => e.toString()).where((e) => e.trim().isNotEmpty).join(', ') : '';
+    final docsRaw = data['verificationDocs'];
+    final docs = docsRaw is List
+        ? docsRaw.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList()
+        : const <Map<String, dynamic>>[];
+    final experience = (data['experience'] ?? '').toString().trim();
+    final hourlyRate = (data['hourlyRate'] ?? '').toString().trim();
     showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -231,6 +237,8 @@ class _AdminWorkerManagementScreenState extends State<AdminWorkerManagementScree
           _kv('UID', userId),
           _kv('Email', email.isEmpty ? '-' : email),
           _kv('City', city.isEmpty ? '-' : city),
+          if (experience.isNotEmpty) _kv('Experience', experience),
+          if (hourlyRate.isNotEmpty) _kv('Hourly rate', 'Rs. $hourlyRate'),
           _kv('Account status', account),
           _kv('Worker approval', approval),
           if (reason.isNotEmpty) _kv('Approval/rejection reason', reason),
@@ -239,6 +247,53 @@ class _AdminWorkerManagementScreenState extends State<AdminWorkerManagementScree
           if (reviewedAtText.isNotEmpty) _kv('Reviewed at', reviewedAtText),
           _kv('Skills', skillsText.isEmpty ? '-' : skillsText),
           _kv('Reconcile required', reconcileRequired ? 'YES' : 'no'),
+          if (docs.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Text('Verification documents (${docs.length}):', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: kDark)),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: docs.map((doc) {
+                final label = (doc['label'] ?? doc['type'] ?? 'Document').toString();
+                final url = (doc['url'] ?? '').toString().trim();
+                if (url.isEmpty) return const SizedBox.shrink();
+                return GestureDetector(
+                  onTap: () => showDialog<void>(
+                    context: context,
+                    builder: (imgCtx) => Dialog(
+                      backgroundColor: Colors.black,
+                      child: InteractiveViewer(
+                        child: Image.network(url, fit: BoxFit.contain),
+                      ),
+                    ),
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(8),
+                        child: Image.network(
+                          url,
+                          width: 90,
+                          height: 70,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, _, _) => Container(
+                            width: 90,
+                            height: 70,
+                            color: Colors.black12,
+                            child: const Icon(Icons.description_outlined),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(label, style: TextStyle(fontSize: 10, color: kGrey)),
+                    ],
+                  ),
+                );
+              }).toList(),
+            ),
+          ],
           const SizedBox(height: 8),
           Text('Actions are enforced server-side. Suspension does not delete jobs or chat history.', style: TextStyle(fontSize: 12, color: kGrey)),
         ]))),

@@ -10,6 +10,21 @@ class UserSession {
   static String bio = '';
   static String workPreference = 'Both';
   static final Set<String> skills = {};
+  static String profileImageUrl = '';
+  static String experience = '';
+  static String hourlyRate = '';
+  static final Set<String> serviceCategories = {};
+  static final List<Map<String, String>> portfolioItems = [];
+  static final List<Map<String, String>> verificationDocs = [];
+  static bool isOnline = true;
+  static Map<String, dynamic> availability = {
+    'days': <String>['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
+    'startTime': '09:00',
+    'endTime': '18:00',
+    'note': '',
+  };
+  static double? lat;
+  static double? lng;
   /// True only when the signed-in Firebase user has the trusted `admin` custom
   /// claim (set via Admin SDK / Cloud Function). Never set from client input.
   static bool isAdmin = false;
@@ -99,6 +114,16 @@ class UserSession {
     Set<String>? skills,
     String? workPreference,
     String? role,
+    String? profileImageUrl,
+    String? experience,
+    String? hourlyRate,
+    Set<String>? serviceCategories,
+    List<Map<String, String>>? portfolioItems,
+    List<Map<String, String>>? verificationDocs,
+    bool? isOnline,
+    Map<String, dynamic>? availability,
+    double? lat,
+    double? lng,
   }) {
     if (name != null && name.trim().isNotEmpty) {
       UserSession.name = name.trim();
@@ -113,6 +138,30 @@ class UserSession {
     if (workPreference != null) UserSession.workPreference = workPreference;
     // Never allow a client-side flow to elevate to admin.
     if (role != null && role != 'admin') UserSession.role = role;
+    if (profileImageUrl != null) UserSession.profileImageUrl = profileImageUrl.trim();
+    if (experience != null) UserSession.experience = experience.trim();
+    if (hourlyRate != null) UserSession.hourlyRate = hourlyRate.trim();
+    if (serviceCategories != null) {
+      UserSession.serviceCategories
+        ..clear()
+        ..addAll(serviceCategories);
+    }
+    if (portfolioItems != null) {
+      UserSession.portfolioItems
+        ..clear()
+        ..addAll(portfolioItems.map((e) => Map<String, String>.from(e)));
+    }
+    if (verificationDocs != null) {
+      UserSession.verificationDocs
+        ..clear()
+        ..addAll(verificationDocs.map((e) => Map<String, String>.from(e)));
+    }
+    if (isOnline != null) UserSession.isOnline = isOnline;
+    if (availability != null) {
+      UserSession.availability = Map<String, dynamic>.from(availability);
+    }
+    if (lat != null) UserSession.lat = lat;
+    if (lng != null) UserSession.lng = lng;
   }
 
   /// Sets admin state from a trusted Firebase ID token claim check.
@@ -133,6 +182,21 @@ class UserSession {
     UserSession.bio = '';
     UserSession.workPreference = 'Both';
     UserSession.skills.clear();
+    UserSession.profileImageUrl = '';
+    UserSession.experience = '';
+    UserSession.hourlyRate = '';
+    UserSession.serviceCategories.clear();
+    UserSession.portfolioItems.clear();
+    UserSession.verificationDocs.clear();
+    UserSession.isOnline = true;
+    UserSession.availability = {
+      'days': <String>['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
+      'startTime': '09:00',
+      'endTime': '18:00',
+      'note': '',
+    };
+    UserSession.lat = null;
+    UserSession.lng = null;
     UserSession.isAdmin = false;
     UserSession.accountStatus = 'active';
     UserSession.accountStatusReason = '';

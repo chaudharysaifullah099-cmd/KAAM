@@ -8,6 +8,7 @@ import '../backend/worker_approval_backend_api.dart';
 import '../welcome_screens/get_started_screen.dart';
 import '../widgets/widgets.dart';
 import 'admin_service.dart';
+import 'admin_withdrawals_screen.dart';
 import 'admin_worker_management_screen.dart';
 
 class AdminDashboardScreen extends StatefulWidget {
@@ -175,6 +176,15 @@ class _OverviewTabState extends State<_OverviewTab> {
               stat('Disputes (open/reviewing)', countLabel('openDisputes'), Icons.gavel_outlined),
               const SizedBox(height: 10),
               stat('Notification items', countLabel('notifications'), Icons.notifications_outlined),
+              const SizedBox(height: 14),
+              MenuTile(
+                icon: Icons.account_balance_wallet_outlined,
+                label: 'Manage Worker Withdrawals',
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const AdminWithdrawalsScreen()),
+                ),
+              ),
               const SizedBox(height: 16),
               Container(
                 padding: const EdgeInsets.all(14),
