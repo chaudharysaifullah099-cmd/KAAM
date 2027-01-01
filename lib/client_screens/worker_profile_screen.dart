@@ -228,31 +228,37 @@ class _WorkerProfileScreenState extends State<WorkerProfileScreen> {
                         ),
                       ),
                     Center(
-                      child: CircleAvatar(
+                      child: UserAvatar(
+                        imageUrl: worker['profileImageUrl'] ?? '',
+                        initials: initials,
                         radius: 40,
-                        backgroundColor: kGreen,
-                        child: Text(
-                          initials,
-                          style: const TextStyle(
-                            fontSize: 24,
-                            fontWeight: FontWeight.w700,
-                            color: Colors.white,
-                          ),
-                        ),
+                        showOnlineDot: (worker['isOnline'] ?? '').isNotEmpty,
+                        isOnline: worker['isOnline'] == 'true',
                       ),
                     ),
                     const SizedBox(height: 12),
                     Center(
-                      child: Text(
-                        name,
-                        textAlign: TextAlign.center,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.w700,
-                          color: kDark,
-                        ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Flexible(
+                            child: Text(
+                              name,
+                              textAlign: TextAlign.center,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 20,
+                                fontWeight: FontWeight.w700,
+                                color: kDark,
+                              ),
+                            ),
+                          ),
+                          if (worker['verified'] == 'true') ...[
+                            const SizedBox(width: 6),
+                            const VerifiedBadge(compact: true),
+                          ],
+                        ],
                       ),
                     ),
                     const SizedBox(height: 2),
@@ -314,7 +320,26 @@ class _WorkerProfileScreenState extends State<WorkerProfileScreen> {
                           );
                         }).toList(),
                       ),
-                    if (portfolio.isNotEmpty) ...[
+                    if ((worker['portfolioUrls'] ?? '').trim().isNotEmpty) ...[
+                      const SizedBox(height: 16),
+                      heading('Portfolio Samples'),
+                      const SizedBox(height: 8),
+                      SizedBox(
+                        height: 100,
+                        child: ListView.separated(
+                          scrollDirection: Axis.horizontal,
+                          itemCount: (worker['portfolioUrls'] ?? '').split(',').where((u) => u.trim().isNotEmpty).length,
+                          separatorBuilder: (_, _) => const SizedBox(width: 8),
+                          itemBuilder: (context, i) {
+                            final url = (worker['portfolioUrls'] ?? '').split(',').where((u) => u.trim().isNotEmpty).toList()[i].trim();
+                            return ClipRRect(
+                              borderRadius: BorderRadius.circular(10),
+                              child: Image.network(url, width: 130, height: 100, fit: BoxFit.cover),
+                            );
+                          },
+                        ),
+                      ),
+                    ] else if (portfolio.isNotEmpty) ...[
                       const SizedBox(height: 16),
                       heading('Portfolio'),
                       const SizedBox(height: 8),

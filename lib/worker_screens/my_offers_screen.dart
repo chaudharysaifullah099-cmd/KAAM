@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 
+import '../auth/session.dart';
+import '../client_screens/chat_screen.dart';
 import '../database/database_service.dart';
 import '../state/app_state.dart';
 import '../widgets/widgets.dart';
+import 'my_job_screen.dart';
 import 'send_offer_screen.dart';
 
 class MyOffersScreen extends StatefulWidget {
@@ -27,6 +30,13 @@ class _MyOffersScreenState extends State<MyOffersScreen> {
   }
 
   Future<void> _load() async {
+    if (UserSession.isWorker && !UserSession.canAccessWorkerPortal) {
+      setState(() {
+        _offers = const [];
+        _loading = false;
+      });
+      return;
+    }
     setState(() {
       _loading = true;
       _error = null;
@@ -45,6 +55,11 @@ class _MyOffersScreenState extends State<MyOffersScreen> {
         _loading = false;
       });
     }
+  }
+
+  int _countFor(String status) {
+    if (status == 'All') return _offers.length;
+    return _offers.where((o) => (o['status'] ?? '') == status).length;
   }
 
   List<Map<String, String>> get visible {
@@ -132,9 +147,46 @@ class _MyOffersScreenState extends State<MyOffersScreen> {
     }
   }
 
+  Widget _summaryPill(String value, String label, Color color) {
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
+        decoration: BoxDecoration(
+          color: kCard,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: kBorder),
+        ),
+        child: Column(
+          children: [
+            Text(value, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: color)),
+            const SizedBox(height: 2),
+            Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 10, color: kGrey)),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     KaamThemeScope.watch(context);
+    if (UserSession.isWorker && !UserSession.canAccessWorkerPortal) {
+      return Scaffold(
+        backgroundColor: kSurface,
+        appBar: kaamAppBar('My Offers'),
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Text(
+              'Worker admin approval is required before managing offers.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: kGrey),
+            ),
+          ),
+        ),
+      );
+    }
+
     final items = visible;
     return Scaffold(
       backgroundColor: kSurface,
@@ -148,10 +200,29 @@ class _MyOffersScreenState extends State<MyOffersScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  Row(
+                    children: [
+                      _summaryPill('${_offers.length}', 'Sent', kDark),
+                      const SizedBox(width: 6),
+                      _summaryPill('${_countFor('Pending')}', 'Pending', const Color(0xFFC77700)),
+                      const SizedBox(width: 6),
+                      _summaryPill('${_countFor('Accepted')}', 'Accepted', kGreen),
+                      const SizedBox(width: 6),
+                      _summaryPill('${_countFor('Rejected')}', 'Rejected', const Color(0xFFD64545)),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
                   Wrap(
                     spacing: 8,
                     runSpacing: 8,
-                    children: filters.map((f) => SelectChip(label: f, selected: filter == f, onTap: () => setState(() => filter = f))).toList(),
+                    children: filters.map((f) {
+                      final count = _countFor(f);
+                      return SelectChip(
+                        label: count > 0 ? '$f ($count)' : f,
+                        selected: filter == f,
+                        onTap: () => setState(() => filter = f),
+                      );
+                    }).toList(),
                   ),
                   const SizedBox(height: 16),
                   if (_loading)
@@ -174,6 +245,7 @@ class _MyOffersScreenState extends State<MyOffersScreen> {
                     ...items.map((o) {
                       final status = (o['status'] ?? 'Pending').toString();
                       final title = (o['taskTitle'] ?? '').toString().trim();
+                      final ownerId = (o['taskOwnerId'] ?? '').trim();
                       final missingTask = title.isEmpty;
                       return Container(
                         margin: const EdgeInsets.only(bottom: 12),
@@ -186,7 +258,7 @@ class _MyOffersScreenState extends State<MyOffersScreen> {
                             StatusBadge(status: status),
                           ]),
                           const SizedBox(height: 6),
-                          Text('Your offer: Rs. ${(o['price'] ?? '').toString()}', style: TextStyle(fontSize: 12, color: kGrey)),
+                          Text('Your offer: Rs. ${(o['price'] ?? '').toString()}', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: kDark)),
                           if ((o['message'] ?? '').toString().trim().isNotEmpty)
                             Padding(
                               padding: const EdgeInsets.only(top: 4),
@@ -206,6 +278,39 @@ class _MyOffersScreenState extends State<MyOffersScreen> {
                                   SmallButton(text: 'Edit', onPressed: _busy ? null : () => _edit(o)),
                                   const SizedBox(width: 8),
                                   SmallButton(text: 'Withdraw', onPressed: _busy ? null : () => _withdraw(o)),
+                                ],
+                              ),
+                            )
+                          else if (status == 'Accepted')
+                            Padding(
+                              padding: const EdgeInsets.only(top: 10),
+                              child: Wrap(
+                                alignment: WrapAlignment.end,
+                                spacing: 8,
+                                runSpacing: 8,
+                                children: [
+                                  if (ownerId.isNotEmpty)
+                                    SmallButton(
+                                      text: 'Open Chat',
+                                      onPressed: () => Navigator.push(
+                                        context,
+                                        MaterialPageRoute(
+                                          builder: (_) => ChatScreen(
+                                            name: 'Client',
+                                            subtitle: title,
+                                            otherUserId: ownerId,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  SmallButton(
+                                    text: 'View Job',
+                                    filled: true,
+                                    onPressed: () => Navigator.push(
+                                      context,
+                                      MaterialPageRoute(builder: (_) => const MyJobsScreen(initialFilter: 'Active')),
+                                    ),
+                                  ),
                                 ],
                               ),
                             ),

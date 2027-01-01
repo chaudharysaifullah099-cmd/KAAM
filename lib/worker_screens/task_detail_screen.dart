@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../auth/session.dart';
 import '../client_screens/chat_screen.dart';
+import '../client_screens/worker_actions.dart' show showReportUserDialog;
 import '../database/database_service.dart';
 import '../state/app_state.dart';
 import '../widgets/widgets.dart';
@@ -263,6 +264,24 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
             onPressed: _checkedSaved ? _toggleSaved : null,
             icon: Icon(_saved ? Icons.bookmark : Icons.bookmark_border, color: kGreen),
           ),
+          if (!_isOwnTask && (task['ownerId'] ?? task['clientId'] ?? '').trim().isNotEmpty)
+            PopupMenuButton<String>(
+              onSelected: (v) async {
+                if (v == 'report_client') {
+                  await showReportUserDialog(
+                    context,
+                    targetId: (task['ownerId'] ?? task['clientId'] ?? '').trim(),
+                    targetName: clientName,
+                  );
+                }
+              },
+              itemBuilder: (_) => const [
+                PopupMenuItem(
+                  value: 'report_client',
+                  child: Text('Report client', style: TextStyle(color: Color(0xFFD64545))),
+                ),
+              ],
+            ),
         ],
       ),
       body: SafeArea(

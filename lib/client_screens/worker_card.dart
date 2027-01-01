@@ -70,16 +70,12 @@ class WorkerCard extends StatelessWidget {
                   ),
                   const SizedBox(width: 10),
                 ],
-                CircleAvatar(
+                UserAvatar(
+                  imageUrl: worker['profileImageUrl'] ?? '',
+                  initials: worker['initials'] ?? initialsOf(worker['name'] ?? 'W'),
                   radius: 24,
-                  backgroundColor: kGreen,
-                  child: Text(
-                    worker['initials'] ?? initialsOf(worker['name'] ?? 'W'),
-                    style: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                        color: Colors.white),
-                  ),
+                  showOnlineDot: (worker['isOnline'] ?? '').isNotEmpty,
+                  isOnline: worker['isOnline'] == 'true',
                 ),
                 const SizedBox(width: 12),
                 Expanded(
@@ -89,12 +85,22 @@ class WorkerCard extends StatelessWidget {
                       Row(
                         children: [
                           Expanded(
-                            child: Text(
-                              worker['name'] ?? 'Worker',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                  fontSize: 14, fontWeight: FontWeight.w600, color: kDark),
+                            child: Row(
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    worker['name'] ?? 'Worker',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                        fontSize: 14, fontWeight: FontWeight.w600, color: kDark),
+                                  ),
+                                ),
+                                if (worker['verified'] == 'true') ...[
+                                  const SizedBox(width: 4),
+                                  const VerifiedBadge(compact: true),
+                                ],
+                              ],
                             ),
                           ),
                           if (rating.isNotEmpty)

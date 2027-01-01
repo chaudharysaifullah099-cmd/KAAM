@@ -197,6 +197,9 @@ service cloud.firestore {
         'name', 'email', 'role', 'city', 'bio', 'skills', 'workPreference',
         'language', 'toggles', 'updatedAt', 'createdAt',
         'lastFcmToken', 'fcmTokens',
+        // Worker professional profile, portfolio, verification doc refs & availability.
+        'profileImageUrl', 'experience', 'serviceCategories', 'hourlyRate',
+        'portfolioItems', 'verificationDocs', 'isOnline', 'availability', 'lat', 'lng',
         // Safe worker-registration bootstrap only (values constrained separately).
         'workerApprovalStatus', 'workerApproved', 'verificationStatus',
         'workerApprovalReason', 'workerApprovalRequestedAt'
@@ -221,6 +224,8 @@ service cloud.firestore {
             'name','email','role','city','bio','skills','workPreference',
             'language','toggles','updatedAt','createdAt',
             'lastFcmToken','fcmTokens',
+            'profileImageUrl','experience','serviceCategories','hourlyRate',
+            'portfolioItems','verificationDocs','isOnline','availability','lat','lng',
             'workerApprovalStatus','workerApproved','verificationStatus',
             'workerApprovalReason','workerApprovalRequestedAt'
           ]))
@@ -458,11 +463,35 @@ service cloud.firestore {
 
     // =====================================================================
     // WORKERS  (workers/{workerId})
+    // Trusted verification badge & server stats cannot be forged by owners.
     // =====================================================================
+    function workerOwnerProtectedUnchanged() {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+        'verified', 'workerApproved', 'workerApprovalStatus', 'verificationStatus',
+        'verifiedAt', 'reviewedBy'
+      ]);
+    }
+    function workerOwnerCreateSafe() {
+      return !request.resource.data.keys().hasAny([
+        'verified', 'workerApproved', 'workerApprovalStatus', 'verificationStatus',
+        'verifiedAt', 'reviewedBy'
+      ]);
+    }
     match /workers/{workerId} {
       allow read: if isSignedIn();
-      allow create, update: if isOwner(workerId) || isAdmin();
+      allow create: if isAdmin() || (isOwner(workerId) && workerOwnerCreateSafe());
+      allow update: if isAdmin() || (isOwner(workerId) && workerOwnerProtectedUnchanged());
       allow delete: if isOwner(workerId) || isAdmin();
+    }
+
+    // =====================================================================
+    // WITHDRAWALS  (withdrawals/{withdrawalId})
+    // Worker reads own withdrawal requests; admin reads all.
+    // All writes are server-controlled (requestWithdrawal / adminResolveWithdrawal).
+    // =====================================================================
+    match /withdrawals/{withdrawalId} {
+      allow read: if isAdmin() || (isSignedIn() && resource.data.workerId == request.auth.uid);
+      allow create, update, delete: if false;
     }
 
     // =====================================================================

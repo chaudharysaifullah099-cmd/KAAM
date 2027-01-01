@@ -242,4 +242,25 @@ class AdminService {
     final callable = FirebaseFunctions.instance.httpsCallable('adminReviewTask');
     await callable.call(<String, dynamic>{'taskId': taskId, 'action': action, 'reason': reason});
   }
+
+  Stream<QuerySnapshot<Map<String, dynamic>>> withdrawalsStream({int limit = 100}) {
+    _guard();
+    return _db.collection('withdrawals').limit(limit).snapshots();
+  }
+
+  Future<void> resolveWithdrawal({
+    required String withdrawalId,
+    required String status,
+    String payoutRef = '',
+    String resolution = '',
+  }) async {
+    _guard();
+    final callable = FirebaseFunctions.instance.httpsCallable('adminResolveWithdrawal');
+    await callable.call(<String, dynamic>{
+      'withdrawalId': withdrawalId,
+      'status': status,
+      if (payoutRef.trim().isNotEmpty) 'payoutRef': payoutRef.trim(),
+      if (resolution.trim().isNotEmpty) 'resolution': resolution.trim(),
+    });
+  }
 }

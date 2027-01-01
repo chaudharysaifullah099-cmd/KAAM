@@ -75,7 +75,52 @@ abstract class DatabaseService {
   Future<Map<String, dynamic>> createDispute({required String taskId, required String reason, String details = ''});
   Stream<List<Map<String, dynamic>>> watchMyDisputes({int limit = 50});
 
-  Future<Map<String, dynamic>> requestJobCompletion(String jobId);
+  Future<Map<String, dynamic>> requestJobCompletion(
+    String jobId, {
+    String completionNote = '',
+    List<String> proofUrls = const [],
+  });
+
+  Future<String?> uploadCompletionProof({
+    required String jobId,
+    required Uint8List bytes,
+    String fileExtension = 'jpg',
+    String contentType = 'image/jpeg',
+  });
+
+  // Worker profile, portfolio, verification docs & availability
+  Future<String?> uploadProfileImage({
+    required Uint8List bytes,
+    String fileExtension = 'jpg',
+    String contentType = 'image/jpeg',
+  });
+
+  Future<String?> uploadPortfolioImage({
+    required Uint8List bytes,
+    String fileExtension = 'jpg',
+    String contentType = 'image/jpeg',
+  });
+
+  Future<String?> uploadVerificationDoc({
+    required String docType,
+    required Uint8List bytes,
+    String fileExtension = 'jpg',
+    String contentType = 'image/jpeg',
+  });
+
+  Future<void> saveAvailability({
+    required bool isOnline,
+    Map<String, dynamic>? availability,
+  });
+
+  // Worker wallet & withdrawals
+  Stream<List<Map<String, dynamic>>> watchMyWithdrawals({int limit = 100});
+  Future<Map<String, dynamic>> requestWithdrawal({
+    required String amount,
+    required String method,
+    required String accountTitle,
+    required String accountNumber,
+  });
 
   Future<Map<String, dynamic>> startJob(String jobId);
 
@@ -284,7 +329,65 @@ class NoOpDatabaseService implements DatabaseService {
   Stream<List<Map<String, dynamic>>> watchMyDisputes({int limit = 50}) => const Stream.empty();
 
   @override
-  Future<Map<String, dynamic>> requestJobCompletion(String jobId) async => const {'ok': false, 'message': 'Not implemented'};
+  Future<Map<String, dynamic>> requestJobCompletion(
+    String jobId, {
+    String completionNote = '',
+    List<String> proofUrls = const [],
+  }) async =>
+      const {'ok': false, 'message': 'Not implemented'};
+
+  @override
+  Future<String?> uploadCompletionProof({
+    required String jobId,
+    required Uint8List bytes,
+    String fileExtension = 'jpg',
+    String contentType = 'image/jpeg',
+  }) async =>
+      null;
+
+  @override
+  Future<String?> uploadProfileImage({
+    required Uint8List bytes,
+    String fileExtension = 'jpg',
+    String contentType = 'image/jpeg',
+  }) async =>
+      null;
+
+  @override
+  Future<String?> uploadPortfolioImage({
+    required Uint8List bytes,
+    String fileExtension = 'jpg',
+    String contentType = 'image/jpeg',
+  }) async =>
+      null;
+
+  @override
+  Future<String?> uploadVerificationDoc({
+    required String docType,
+    required Uint8List bytes,
+    String fileExtension = 'jpg',
+    String contentType = 'image/jpeg',
+  }) async =>
+      null;
+
+  @override
+  Future<void> saveAvailability({
+    required bool isOnline,
+    Map<String, dynamic>? availability,
+  }) async {}
+
+  @override
+  Stream<List<Map<String, dynamic>>> watchMyWithdrawals({int limit = 100}) =>
+      const Stream.empty();
+
+  @override
+  Future<Map<String, dynamic>> requestWithdrawal({
+    required String amount,
+    required String method,
+    required String accountTitle,
+    required String accountNumber,
+  }) async =>
+      const {'ok': false, 'message': 'Not implemented'};
 
   @override
   Future<Map<String, dynamic>> startJob(String jobId) async => const {'ok': false, 'message': 'Not implemented'};

@@ -89,6 +89,11 @@ class WorkerTrackingScreen extends StatelessWidget {
             final byStage = _latestByStage(history);
             final currentIdx = _currentStepIndex(jobStatus, trackingStatus);
             final displayStage = trackingStatus.isNotEmpty ? trackingStatus : jobStatus;
+            final completionNote = (job?['completionNote'] ?? '').toString().trim();
+            final proofRaw = job?['completionProofUrls'];
+            final proofUrls = proofRaw is List
+                ? proofRaw.map((e) => e.toString().trim()).where((u) => u.startsWith('https://')).toList()
+                : const <String>[];
 
             return SingleChildScrollView(
               child: ResponsiveWrapper(
@@ -289,6 +294,85 @@ class WorkerTrackingScreen extends StatelessWidget {
                         ),
                       );
                     }),
+                    if (proofUrls.isNotEmpty || completionNote.isNotEmpty) ...[
+                      const SizedBox(height: 16),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: kCard,
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: kBorder),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                const Icon(Icons.verified_outlined, size: 18, color: kGreen),
+                                const SizedBox(width: 6),
+                                Text(
+                                  'Completion Proof',
+                                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: kDark),
+                                ),
+                              ],
+                            ),
+                            if (completionNote.isNotEmpty) ...[
+                              const SizedBox(height: 8),
+                              Text(completionNote, style: TextStyle(fontSize: 12, color: kDark, height: 1.4)),
+                            ],
+                            if (proofUrls.isNotEmpty) ...[
+                              const SizedBox(height: 10),
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
+                                children: proofUrls.map((url) {
+                                  return GestureDetector(
+                                    onTap: () => showDialog<void>(
+                                      context: context,
+                                      builder: (ctx) => Dialog(
+                                        backgroundColor: Colors.black,
+                                        insetPadding: const EdgeInsets.all(12),
+                                        child: Stack(
+                                          children: [
+                                            InteractiveViewer(
+                                              child: Center(child: Image.network(url, fit: BoxFit.contain)),
+                                            ),
+                                            Positioned(
+                                              right: 4,
+                                              top: 4,
+                                              child: IconButton(
+                                                icon: const Icon(Icons.close, color: Colors.white),
+                                                onPressed: () => Navigator.pop(ctx),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                    child: ClipRRect(
+                                      borderRadius: BorderRadius.circular(10),
+                                      child: Image.network(
+                                        url,
+                                        width: 88,
+                                        height: 88,
+                                        fit: BoxFit.cover,
+                                        errorBuilder: (_, _, _) => Container(
+                                          width: 88,
+                                          height: 88,
+                                          color: kLightGreen,
+                                          child: Icon(Icons.broken_image_outlined, color: kGrey),
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                }).toList(),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),

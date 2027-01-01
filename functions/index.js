@@ -45,6 +45,8 @@ const RATE_LIMITS = Object.freeze({
   initiatePayment: { max: envInt('KAAM_RL_INITIATE_PAYMENT_MAX', 20), windowMs: envInt('KAAM_RL_INITIATE_PAYMENT_WINDOW_MS', 10 * 60_000) },
   requestRefund: { max: envInt('KAAM_RL_REQUEST_REFUND_MAX', 10), windowMs: envInt('KAAM_RL_REQUEST_REFUND_WINDOW_MS', 10 * 60_000) },
   adminResolveRefund: { max: envInt('KAAM_RL_ADMIN_RESOLVE_REFUND_MAX', 60), windowMs: envInt('KAAM_RL_ADMIN_RESOLVE_REFUND_WINDOW_MS', 60_000) },
+  requestWithdrawal: { max: envInt('KAAM_RL_REQUEST_WITHDRAWAL_MAX', 10), windowMs: envInt('KAAM_RL_REQUEST_WITHDRAWAL_WINDOW_MS', 10 * 60_000) },
+  adminResolveWithdrawal: { max: envInt('KAAM_RL_ADMIN_RESOLVE_WITHDRAWAL_MAX', 60), windowMs: envInt('KAAM_RL_ADMIN_RESOLVE_WITHDRAWAL_WINDOW_MS', 60_000) },
   updateReportStatus: { max: envInt('KAAM_RL_UPDATE_REPORT_STATUS_MAX', 60), windowMs: envInt('KAAM_RL_UPDATE_REPORT_STATUS_WINDOW_MS', 60_000) },
   adminSetAccountStatus: { max: envInt('KAAM_RL_ADMIN_ACCOUNT_STATUS_MAX', 60), windowMs: envInt('KAAM_RL_ADMIN_ACCOUNT_STATUS_WINDOW_MS', 60_000) },
   adminDeleteContent: { max: envInt('KAAM_RL_ADMIN_DELETE_MAX', 60), windowMs: envInt('KAAM_RL_ADMIN_DELETE_WINDOW_MS', 60_000) },
@@ -819,6 +821,14 @@ exports.setWorkerApproval = onCall(async (request) => {
         workerApprovalUpdatedAt: Date.now(),
         updatedAt: Date.now(),
       }, { merge: true });
+      // Sync trusted verified badge flag to public workers/{uid} profile.
+      tx.set(db.collection('workers').doc(targetUserId), {
+        verified: shouldHaveWorkerClaim,
+        workerApproved: shouldHaveWorkerClaim,
+        workerApprovalStatus: newStatus,
+        verificationStatus: newStatus,
+        updatedAt: Date.now(),
+      }, { merge: true });
     });
   } catch (e) {
     if (firestoreCommitted) {
@@ -992,6 +1002,13 @@ exports.reconcileWorkerApproval = onCall(async (request) => {
         workerApprovalReconcileRequired: false,
         workerApprovalUpdatedAt: now,
         workerApprovalReviewedBy: adminUid,
+        updatedAt: now,
+      }, { merge: true });
+      tx.set(db.collection('workers').doc(targetUserId), {
+        verified: shouldHaveWorkerClaim,
+        workerApproved: shouldHaveWorkerClaim,
+        workerApprovalStatus: status,
+        verificationStatus: status,
         updatedAt: now,
       }, { merge: true });
       tx.set(db.collection('admin_logs').doc(`worker_approval_reconcile_${targetUserId}_${now}`), {
@@ -1928,7 +1945,15 @@ exports.startJob = onCall(async (request) => {
 exports.requestJobCompletion = onCall(async (request) => {
   const uid = requireAuth(request);
   await enforceRateLimit(uid, 'requestJobCompletion');
-  const jobId = asTrimmedString((request.data || {}).jobId, 128);
+  const reqData = request.data || {};
+  const jobId = asTrimmedString(reqData.jobId, 128);
+  const completionNote = asTrimmedString(reqData.completionNote, 1000);
+  const rawProofUrls = Array.isArray(reqData.proofUrls) ? reqData.proofUrls : [];
+  const proofUrls = [];
+  for (const u of rawProofUrls.slice(0, 5)) {
+    const s = asTrimmedString(typeof u === 'string' ? u : '', 2000);
+    if (s && /^https:\/\//i.test(s)) proofUrls.push(s);
+  }
   if (!jobId) throw new HttpsError('invalid-argument', 'jobId is required.');
   const jobRef = db.collection('jobs').doc(jobId);
   const now = Date.now();
@@ -1941,7 +1966,14 @@ exports.requestJobCompletion = onCall(async (request) => {
     if (status === 'Completed') throw new HttpsError('failed-precondition', 'Job is already completed.');
     if (status === 'Cancelled') throw new HttpsError('failed-precondition', 'Cancelled jobs cannot be completed.');
     if (status === 'CompletionRequested') {
-      return; // Idempotent: completion already requested.
+      // Allow adding proof/note idempotently if provided, without re-triggering transition.
+      if (proofUrls.length > 0 || completionNote) {
+        const extra = { updatedAt: now };
+        if (proofUrls.length > 0) extra.completionProofUrls = proofUrls;
+        if (completionNote) extra.completionNote = completionNote;
+        tx.update(jobRef, extra);
+      }
+      return;
     }
     if (status === 'Assigned') {
       throw new HttpsError('failed-precondition', 'Job must be started before requesting completion.');
@@ -1972,12 +2004,24 @@ exports.requestJobCompletion = onCall(async (request) => {
     }
 
     maybeThrowTestFailPoint('after_request_completion_reads_before_writes');
-    tx.update(jobRef, { status: 'CompletionRequested', completionRequestedAt: now, completionRequestedBy: uid, updatedAt: now, 'data.status': 'CompletionRequested' });
+    const jobUpdate = {
+      status: 'CompletionRequested',
+      completionRequestedAt: now,
+      completionRequestedBy: uid,
+      updatedAt: now,
+      'data.status': 'CompletionRequested',
+    };
+    if (proofUrls.length > 0) jobUpdate.completionProofUrls = proofUrls;
+    if (completionNote) jobUpdate.completionNote = completionNote;
+    if (proofUrls.length > 0 || completionNote) jobUpdate.completionEvidenceSubmittedAt = now;
+    tx.update(jobRef, jobUpdate);
     if (taskRef && taskSnap && taskSnap.exists) {
       const task = taskSnap.data() || {};
       if (String(task.ownerId || '') === clientId || String(task.clientId || '') === clientId) {
         const patch = { status: 'CompletionRequested', completionRequestedAt: now, completionRequestedBy: uid, updatedAt: now };
         if (task.data && typeof task.data === 'object') patch['data.status'] = 'CompletionRequested';
+        if (proofUrls.length > 0) patch.completionProofUrls = proofUrls;
+        if (completionNote) patch.completionNote = completionNote;
         tx.update(taskRef, patch);
       }
     }
@@ -1993,20 +2037,21 @@ exports.requestJobCompletion = onCall(async (request) => {
     const auditId = `request_completion_${jobId}`;
     tx.set(db.collection('admin_logs').doc(auditId), {
       action: 'request_job_completion', targetType: 'job', targetId: jobId,
-      meta: { taskId: taskId || null, clientId: clientId || null, workerId: uid, from: status, to: 'CompletionRequested' },
+      meta: { taskId: taskId || null, clientId: clientId || null, workerId: uid, from: status, to: 'CompletionRequested', proofCount: proofUrls.length },
       actorUid: uid, actorRole: 'worker', createdAt: now, createdAtMs: now,
     }, { merge: true });
     if (clientId) {
       const notifId = `completion_requested_${jobId}_${uid}`;
+      const proofText = proofUrls.length > 0 ? ` (${proofUrls.length} proof photo${proofUrls.length === 1 ? '' : 's'} attached)` : '';
       tx.set(db.collection('notifications').doc(clientId).collection('items').doc(notifId), {
-        type: 'completion_requested', title: 'Completion requested', body: 'Worker requested completion confirmation for your task.',
-        data: { jobId, taskId: taskId || null, workerId: uid, status: 'CompletionRequested' },
+        type: 'completion_requested', title: 'Completion requested', body: `Worker requested completion confirmation for your task${proofText}.`,
+        data: { jobId, taskId: taskId || null, workerId: uid, status: 'CompletionRequested', proofCount: String(proofUrls.length) },
         read: false, createdAt: now, updatedAt: now,
         recipientId: clientId, senderId: uid, eventType: 'job.completion_requested', eventKey: notifId,
       }, { merge: true });
     }
   });
-  return { ok: true, jobId, status: 'CompletionRequested' };
+  return { ok: true, jobId, status: 'CompletionRequested', proofCount: proofUrls.length };
 });
 
 exports.confirmJobCompletion = onCall(async (request) => {
@@ -2452,6 +2497,280 @@ exports.adminResolveRefund = onCall(async (request) => {
 
   return { ok: true, refundId, status };
 });
+
+// =========================================================================
+// WORKER WALLET & WITHDRAWALS (SERVER-AUTHORITATIVE, GENUINE VERIFIED ONLY)
+// Available balance is strictly computed from verified earnings minus
+// active/approved/paid withdrawal requests inside a Firestore transaction.
+// =========================================================================
+function parseNumericAmount(raw) {
+  const cleaned = String(raw ?? '').replace(/rs\.?/gi, '').replace(/,/g, '').trim();
+  const n = Number(cleaned);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
+function isVerifiedEarningStatus(status) {
+  const s = String(status || '').trim().toLowerCase();
+  return s === 'paid' || s === 'verified' || s === 'released';
+}
+
+exports.requestWithdrawal = onCall(async (request) => {
+  const uid = requireAuth(request);
+  await enforceRateLimit(uid, 'requestWithdrawal');
+  const roleInfo = await getTrustedUserRole(uid);
+  assertApprovedWorkerForOffer(roleInfo, request.auth && request.auth.token, roleInfo.data);
+
+  const data = request.data || {};
+  const amount = parseAmount(data.amount);
+  const method = asTrimmedString(data.method, 40).toLowerCase();
+  const accountTitle = asTrimmedString(data.accountTitle, 120);
+  const accountNumber = asTrimmedString(data.accountNumber, 80);
+  const allowedMethods = ['jazzcash', 'easypaisa', 'bank_transfer'];
+
+  if (!amount) throw new HttpsError('invalid-argument', 'A valid withdrawal amount is required.');
+  if (!allowedMethods.includes(method)) {
+    throw new HttpsError('invalid-argument', 'Withdrawal method must be JazzCash, Easypaisa, or Bank Transfer.');
+  }
+  if (!accountTitle) throw new HttpsError('invalid-argument', 'Account title is required.');
+  if (!accountNumber || accountNumber.length < 6) {
+    throw new HttpsError('invalid-argument', 'Valid account number or IBAN is required.');
+  }
+
+  const now = Date.now();
+  const result = await db.runTransaction(async (tx) => {
+    const earningsSnap = await tx.get(db.collection('earnings').where('ownerId', '==', uid));
+    const withdrawalsSnap = await tx.get(db.collection('withdrawals').where('workerId', '==', uid));
+
+    let verifiedTotal = 0;
+    for (const doc of earningsSnap.docs) {
+      const e = doc.data() || {};
+      const nested = (e.data && typeof e.data === 'object') ? e.data : {};
+      const status = String(e.status || e.verificationStatus || nested.status || '');
+      if (!isVerifiedEarningStatus(status)) continue;
+      verifiedTotal += parseNumericAmount(e.amount ?? nested.amount);
+    }
+
+    let reservedOrPaid = 0;
+    for (const doc of withdrawalsSnap.docs) {
+      const w = doc.data() || {};
+      const status = String(w.status || 'pending').trim().toLowerCase();
+      if (['pending', 'reviewing', 'approved', 'paid'].includes(status)) {
+        reservedOrPaid += parseNumericAmount(w.amountValue ?? w.amount);
+      }
+    }
+
+    const availableBalance = Math.max(0, Math.round((verifiedTotal - reservedOrPaid) * 100) / 100);
+    if (amount.num > availableBalance) {
+      throw new HttpsError(
+        'failed-precondition',
+        `Insufficient available verified balance. Available: Rs. ${availableBalance}.`,
+      );
+    }
+
+    const ref = db.collection('withdrawals').doc();
+    const workerName = asTrimmedString(String((roleInfo.data && roleInfo.data.name) || 'Worker'), 80);
+    tx.set(ref, {
+      withdrawalId: ref.id,
+      workerId: uid,
+      workerName,
+      amount: amount.normalized,
+      amountValue: amount.num,
+      currency: 'PKR',
+      method,
+      accountTitle,
+      accountNumber,
+      status: 'pending',
+      payoutStatus: 'pending',
+      payoutRef: null,
+      resolution: '',
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    tx.set(db.collection('admin_logs').doc(), {
+      action: 'withdrawal_requested',
+      targetType: 'withdrawal',
+      targetId: ref.id,
+      actorUid: uid,
+      actorRole: 'worker',
+      createdAt: now,
+      createdAtMs: now,
+      meta: { amount: amount.normalized, method, availableBefore: availableBalance },
+    });
+
+    return {
+      ok: true,
+      withdrawalId: ref.id,
+      status: 'pending',
+      amount: amount.normalized,
+      availableBalance: Math.max(0, Math.round((availableBalance - amount.num) * 100) / 100),
+      message: 'Withdrawal request submitted for admin review.',
+    };
+  });
+
+  return result;
+});
+
+exports.adminResolveWithdrawal = onCall(async (request) => {
+  const adminUid = requireAuth(request);
+  await enforceRateLimit(adminUid, 'adminResolveWithdrawal');
+  const token = request.auth && request.auth.token ? request.auth.token : {};
+  if (!isAdminToken(token)) throw new HttpsError('permission-denied', 'Admin access required.');
+
+  const data = request.data || {};
+  const withdrawalId = asTrimmedString(data.withdrawalId, 128);
+  const status = asTrimmedString(data.status, 30).toLowerCase();
+  const payoutRef = asTrimmedString(data.payoutRef, 120);
+  const resolution = asTrimmedString(data.resolution, 1000);
+  const allowed = ['reviewing', 'approved', 'paid', 'rejected'];
+  if (!withdrawalId) throw new HttpsError('invalid-argument', 'withdrawalId is required.');
+  if (!allowed.includes(status)) throw new HttpsError('invalid-argument', 'Invalid withdrawal status.');
+  if (status === 'rejected' && !resolution) {
+    throw new HttpsError('invalid-argument', 'A reason is required when rejecting a withdrawal.');
+  }
+
+  const ref = db.collection('withdrawals').doc(withdrawalId);
+  const now = Date.now();
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new HttpsError('not-found', 'Withdrawal request not found.');
+    const before = snap.data() || {};
+    const prevStatus = String(before.status || 'pending').toLowerCase();
+    if (['paid', 'rejected'].includes(prevStatus) && status !== prevStatus) {
+      throw new HttpsError('failed-precondition', 'Closed withdrawal requests cannot be reopened.');
+    }
+    const workerId = String(before.workerId || '');
+    tx.update(ref, {
+      status,
+      payoutStatus: status,
+      payoutRef: payoutRef || before.payoutRef || null,
+      resolution,
+      reviewedBy: adminUid,
+      reviewedAt: now,
+      ...(status === 'paid' ? { paidAt: now } : {}),
+      updatedAt: now,
+    });
+    tx.set(db.collection('admin_logs').doc(), {
+      action: 'withdrawal_resolved',
+      targetType: 'withdrawal',
+      targetId: withdrawalId,
+      actorUid: adminUid,
+      actorRole: 'admin',
+      createdAt: now,
+      createdAtMs: now,
+      meta: { from: prevStatus, to: status, payoutRef: payoutRef || null, resolution: resolution.slice(0, 500) },
+    });
+    if (workerId) {
+      const notifId = `withdrawal_${withdrawalId}_${status}`;
+      tx.set(db.collection('notifications').doc(workerId).collection('items').doc(notifId), {
+        type: 'payment',
+        title: `Withdrawal ${status}`,
+        body: status === 'paid'
+          ? `Your withdrawal of Rs. ${before.amount || '0'} has been paid${payoutRef ? ` (Ref: ${payoutRef})` : ''}.`
+          : (resolution || `Your withdrawal request is now ${status}.`),
+        data: {
+          type: 'payment',
+          withdrawalId,
+          status,
+          payoutRef: payoutRef || '',
+        },
+        read: false,
+        audience: 'worker',
+        createdAt: now,
+        updatedAt: now,
+        recipientId: workerId,
+        senderId: adminUid,
+        eventType: 'withdrawal.status',
+        eventKey: notifId,
+      }, { merge: true });
+    }
+  });
+
+  return { ok: true, withdrawalId, status };
+});
+
+// =========================================================================
+// NEW TASK PUSH NOTIFICATIONS FOR APPROVED WORKERS
+// When an open mirror task is created, notify matching approved workers who
+// have nearbyAlerts enabled. onNotificationCreated handles FCM dispatch.
+// =========================================================================
+exports.onOpenTaskCreated = onDocumentCreated(
+  'tasks/{taskId}',
+  async (event) => {
+    const snap = event.data;
+    if (!snap) return;
+    const task = snap.data() || {};
+    if (String(task.kind || '') !== 'open' || String(task.status || '') !== 'Open') return;
+    const taskId = String(task.taskId || event.params.taskId.replace(/_open$/, ''));
+    const ownerId = String(task.ownerId || '');
+    const nested = (task.data && typeof task.data === 'object') ? task.data : {};
+    const title = asTrimmedString(String(task.title || nested.title || 'New task'), 100);
+    const category = String(task.category || nested.category || '').trim().toLowerCase();
+    const location = String(task.location || nested.where || '').trim().toLowerCase();
+    const price = String(nested.price || task.budget || '').trim();
+
+    try {
+      const workersSnap = await db.collection('users')
+        .where('role', '==', 'worker')
+        .where('workerApprovalStatus', '==', 'approved')
+        .limit(100)
+        .get();
+      if (workersSnap.empty) return;
+      const now = Date.now();
+      const batch = db.batch();
+      let count = 0;
+      for (const doc of workersSnap.docs) {
+        if (doc.id === ownerId) continue;
+        if (count >= 40) break;
+        const w = doc.data() || {};
+        const acc = String(w.accountStatus || 'active').toLowerCase();
+        if (['suspended', 'deleted', 'blocked', 'inactive', 'disabled'].includes(acc)) continue;
+        if (w.workerApprovalReconcileRequired === true) continue;
+        if (w.toggles && w.toggles.nearbyAlerts === false) continue;
+
+        const wCity = String(w.city || '').trim().toLowerCase();
+        const skills = Array.isArray(w.skills) ? w.skills.map((s) => String(s).toLowerCase()) : [];
+        const cats = Array.isArray(w.serviceCategories) ? w.serviceCategories.map((s) => String(s).toLowerCase()) : [];
+        const matchesSkill = !category || skills.some((s) => category.includes(s) || s.includes(category)) || cats.some((c) => category.includes(c) || c.includes(category));
+        const matchesCity = !location || location === 'remote' || (wCity && (location.includes(wCity) || wCity.includes(location)));
+        if (!matchesSkill && !matchesCity) continue;
+
+        const notifId = `new_task_${taskId}`;
+        const notifRef = db.collection('notifications').doc(doc.id).collection('items').doc(notifId);
+        const bodyParts = [title];
+        if (price && price !== '0') bodyParts.push(`Rs. ${price}`);
+        if (location) bodyParts.push(String(nested.where || task.location || location));
+        batch.set(notifRef, {
+          type: 'task',
+          title: 'New matching task available',
+          body: bodyParts.join(' • '),
+          data: {
+            type: 'task',
+            taskId,
+            taskTitle: title,
+            category: String(nested.category || task.category || ''),
+            location: String(nested.where || task.location || ''),
+          },
+          read: false,
+          audience: 'worker',
+          createdAt: now,
+          updatedAt: now,
+          recipientId: doc.id,
+          senderId: ownerId || 'system',
+          eventType: 'task.created',
+          eventKey: notifId,
+        }, { merge: true });
+        count++;
+      }
+      if (count > 0) await batch.commit();
+    } catch (e) {
+      console.error('onOpenTaskCreated failed:', {
+        taskId,
+        message: e && e.message ? e.message : String(e),
+      });
+    }
+  },
+);
 
 // =========================================================================
 // FCM PUSH NOTIFICATIONS DISPATCH

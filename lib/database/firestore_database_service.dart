@@ -384,9 +384,35 @@ class FirestoreDatabaseService implements DatabaseService {
       if (item.isNotEmpty) {
         item.putIfAbsent('id', () => doc.id);
         item.putIfAbsent('workerId', () => doc.id);
-        for (final key in ['hourlyRate', 'rate', 'experience', 'rating', 'reviewCount', 'portfolio']) {
+        for (final key in [
+          'hourlyRate', 'rate', 'experience', 'rating', 'reviewCount',
+          'portfolio', 'profileImageUrl', 'serviceCategories', 'isOnline',
+          'verified', 'workerApproved', 'workerApprovalStatus', 'verificationStatus',
+        ]) {
           if (!item.containsKey(key) && raw[key] != null) {
             item[key] = raw[key].toString();
+          }
+        }
+        // Server-authoritative verified flag at top-level always wins over inner data.
+        if (raw['verified'] == true || raw['workerApproved'] == true) {
+          item['verified'] = 'true';
+        } else if (raw.containsKey('verified')) {
+          item['verified'] = 'false';
+        }
+        if (raw['portfolioItems'] is List) {
+          final urls = (raw['portfolioItems'] as List)
+              .whereType<Map>()
+              .map((m) => (m['imageUrl'] ?? '').toString().trim())
+              .where((u) => u.isNotEmpty)
+              .toList();
+          if (urls.isNotEmpty) item['portfolioUrls'] = urls.join(',');
+          final titles = (raw['portfolioItems'] as List)
+              .whereType<Map>()
+              .map((m) => (m['title'] ?? '').toString().trim())
+              .where((t) => t.isNotEmpty)
+              .toList();
+          if (titles.isNotEmpty && (item['portfolio'] ?? '').isEmpty) {
+            item['portfolio'] = titles.join(', ');
           }
         }
         workers.add(item);
@@ -485,6 +511,26 @@ class FirestoreDatabaseService implements DatabaseService {
             UserSession.role = role;
           }
           final skills = user['skills'];
+          final serviceCategories = user['serviceCategories'];
+          final portfolioRaw = user['portfolioItems'];
+          final portfolioList = <Map<String, String>>[];
+          if (portfolioRaw is List) {
+            for (final entry in portfolioRaw) {
+              if (entry is Map) {
+                portfolioList.add(entry.map((k, v) => MapEntry(k.toString(), v.toString())));
+              }
+            }
+          }
+          final docsRaw = user['verificationDocs'];
+          final docsList = <Map<String, String>>[];
+          if (docsRaw is List) {
+            for (final entry in docsRaw) {
+              if (entry is Map) {
+                docsList.add(entry.map((k, v) => MapEntry(k.toString(), v.toString())));
+              }
+            }
+          }
+          final availRaw = user['availability'];
           UserSession.saveProfile(
             city: user['city'] as String?,
             bio: user['bio'] as String?,
@@ -492,6 +538,18 @@ class FirestoreDatabaseService implements DatabaseService {
             skills: skills is List
                 ? skills.map((s) => s.toString()).toSet()
                 : null,
+            profileImageUrl: (user['profileImageUrl'] ?? '').toString(),
+            experience: (user['experience'] ?? '').toString(),
+            hourlyRate: (user['hourlyRate'] ?? '').toString(),
+            serviceCategories: serviceCategories is List
+                ? serviceCategories.map((c) => c.toString()).toSet()
+                : null,
+            portfolioItems: portfolioRaw is List ? portfolioList : null,
+            verificationDocs: docsRaw is List ? docsList : null,
+            isOnline: user['isOnline'] is bool ? user['isOnline'] as bool : null,
+            availability: availRaw is Map ? Map<String, dynamic>.from(availRaw) : null,
+            lat: user['lat'] is num ? (user['lat'] as num).toDouble() : null,
+            lng: user['lng'] is num ? (user['lng'] as num).toDouble() : null,
           );
           final status = user['verificationStatus'] as String?;
           if (status != null && status.isNotEmpty) {
@@ -578,6 +636,16 @@ class FirestoreDatabaseService implements DatabaseService {
           user['skills'] = UserSession.skills.toList();
         }
         user['workPreference'] = UserSession.workPreference;
+        user['profileImageUrl'] = UserSession.profileImageUrl;
+        user['experience'] = UserSession.experience;
+        user['hourlyRate'] = UserSession.hourlyRate;
+        user['serviceCategories'] = UserSession.serviceCategories.toList();
+        user['portfolioItems'] = UserSession.portfolioItems;
+        user['verificationDocs'] = UserSession.verificationDocs;
+        user['isOnline'] = UserSession.isOnline;
+        user['availability'] = UserSession.availability;
+        if (UserSession.lat != null) user['lat'] = UserSession.lat;
+        if (UserSession.lng != null) user['lng'] = UserSession.lng;
         final ref = _db.collection('users').doc(uid);
         final existing = await ref.get();
         final existingData = existing.data() ?? const <String, dynamic>{};
@@ -627,7 +695,25 @@ class FirestoreDatabaseService implements DatabaseService {
               'bio': UserSession.bio,
               'skills': UserSession.skills.join(', '),
               'workPreference': UserSession.workPreference,
+              'profileImageUrl': UserSession.profileImageUrl,
+              'experience': UserSession.experience,
+              'hourlyRate': UserSession.hourlyRate,
+              'rate': UserSession.hourlyRate,
+              'serviceCategories': UserSession.serviceCategories.join(', '),
+              'isOnline': UserSession.isOnline.toString(),
+              if (UserSession.lat != null) 'lat': UserSession.lat.toString(),
+              if (UserSession.lng != null) 'lng': UserSession.lng.toString(),
+              'portfolio': UserSession.portfolioItems
+                  .map((p) => (p['title'] ?? '').trim())
+                  .where((t) => t.isNotEmpty)
+                  .join(', '),
             },
+            'portfolioItems': UserSession.portfolioItems,
+            'isOnline': UserSession.isOnline,
+            'profileImageUrl': UserSession.profileImageUrl,
+            'experience': UserSession.experience,
+            'hourlyRate': UserSession.hourlyRate,
+            'serviceCategories': UserSession.serviceCategories.toList(),
             'updatedAt': DateTime.now().millisecondsSinceEpoch,
           }, SetOptions(merge: true));
           await _loadWorkers();
@@ -1398,11 +1484,19 @@ class FirestoreDatabaseService implements DatabaseService {
   }
 
   @override
-  Future<Map<String, dynamic>> requestJobCompletion(String jobId) async {
+  Future<Map<String, dynamic>> requestJobCompletion(
+    String jobId, {
+    String completionNote = '',
+    List<String> proofUrls = const [],
+  }) async {
     if (_uid == null) return {'ok': false, 'message': 'You must be signed in.'};
     try {
       final callable = FirebaseFunctions.instance.httpsCallable('requestJobCompletion');
-      final res = await callable.call(<String, dynamic>{'jobId': jobId});
+      final res = await callable.call(<String, dynamic>{
+        'jobId': jobId,
+        if (completionNote.trim().isNotEmpty) 'completionNote': completionNote.trim(),
+        if (proofUrls.isNotEmpty) 'proofUrls': proofUrls,
+      });
       final data = Map<String, dynamic>.from(res.data as Map);
       return {'ok': data['ok'] == true, 'message': (data['message'] ?? 'Completion requested.').toString(), 'status': (data['status'] ?? '').toString()};
     } on FirebaseFunctionsException catch (e) {
@@ -1412,6 +1506,121 @@ class FirestoreDatabaseService implements DatabaseService {
       return {'ok': false, 'message': firestoreMessage(e)};
     }
   }
+
+  @override
+  Future<String?> uploadCompletionProof({
+    required String jobId,
+    required Uint8List bytes,
+    String fileExtension = 'jpg',
+    String contentType = 'image/jpeg',
+  }) async {
+    final uid = _uid;
+    if (uid == null || jobId.trim().isEmpty) return null;
+    try {
+      final cleanExt = fileExtension.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '').toLowerCase();
+      final ext = cleanExt.isEmpty ? 'jpg' : cleanExt;
+      final fileName = 'proof_${DateTime.now().millisecondsSinceEpoch}.$ext';
+      final ref = FirebaseStorage.instance.ref().child('completion_proofs/$uid/${jobId.trim()}/$fileName');
+      final task = await ref.putData(bytes, SettableMetadata(contentType: contentType));
+      return await task.ref.getDownloadURL();
+    } catch (e, stack) {
+      _report(e, stack);
+      return null;
+    }
+  }
+
+  @override
+  Future<String?> uploadProfileImage({
+    required Uint8List bytes,
+    String fileExtension = 'jpg',
+    String contentType = 'image/jpeg',
+  }) async {
+    final uid = _uid;
+    if (uid == null) return null;
+    try {
+      final cleanExt = fileExtension.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '').toLowerCase();
+      final ext = cleanExt.isEmpty ? 'jpg' : cleanExt;
+      final fileName = 'avatar_${DateTime.now().millisecondsSinceEpoch}.$ext';
+      final ref = FirebaseStorage.instance.ref().child('profile_images/$uid/$fileName');
+      final task = await ref.putData(bytes, SettableMetadata(contentType: contentType));
+      return await task.ref.getDownloadURL();
+    } catch (e, stack) {
+      _report(e, stack);
+      return null;
+    }
+  }
+
+  @override
+  Future<String?> uploadPortfolioImage({
+    required Uint8List bytes,
+    String fileExtension = 'jpg',
+    String contentType = 'image/jpeg',
+  }) async {
+    final uid = _uid;
+    if (uid == null) return null;
+    try {
+      final cleanExt = fileExtension.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '').toLowerCase();
+      final ext = cleanExt.isEmpty ? 'jpg' : cleanExt;
+      final fileName = 'work_${DateTime.now().millisecondsSinceEpoch}.$ext';
+      final ref = FirebaseStorage.instance.ref().child('portfolio_images/$uid/$fileName');
+      final task = await ref.putData(bytes, SettableMetadata(contentType: contentType));
+      return await task.ref.getDownloadURL();
+    } catch (e, stack) {
+      _report(e, stack);
+      return null;
+    }
+  }
+
+  @override
+  Future<String?> uploadVerificationDoc({
+    required String docType,
+    required Uint8List bytes,
+    String fileExtension = 'jpg',
+    String contentType = 'image/jpeg',
+  }) async {
+    final uid = _uid;
+    if (uid == null) return null;
+    try {
+      final cleanType = docType.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_').toLowerCase();
+      final cleanExt = fileExtension.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '').toLowerCase();
+      final ext = cleanExt.isEmpty ? 'jpg' : cleanExt;
+      final fileName = '${cleanType}_${DateTime.now().millisecondsSinceEpoch}.$ext';
+      final ref = FirebaseStorage.instance.ref().child('verification_docs/$uid/$fileName');
+      final task = await ref.putData(bytes, SettableMetadata(contentType: contentType));
+      return await task.ref.getDownloadURL();
+    } catch (e, stack) {
+      _report(e, stack);
+      return null;
+    }
+  }
+
+  @override
+  Future<void> saveAvailability({
+    required bool isOnline,
+    Map<String, dynamic>? availability,
+  }) =>
+      _run(() async {
+        final uid = _uid;
+        if (uid == null) return;
+        UserSession.isOnline = isOnline;
+        if (availability != null) {
+          UserSession.availability = Map<String, dynamic>.from(availability);
+        }
+        final patch = <String, Object?>{
+          'isOnline': isOnline,
+          'updatedAt': DateTime.now().millisecondsSinceEpoch,
+        };
+        if (availability != null) patch['availability'] = availability;
+        await _db.collection('users').doc(uid).set(patch, SetOptions(merge: true));
+        if (UserSession.isWorker) {
+          await _db.collection('workers').doc(uid).set({
+            'isOnline': isOnline,
+            'data': {'isOnline': isOnline.toString()},
+            'updatedAt': DateTime.now().millisecondsSinceEpoch,
+          }, SetOptions(merge: true));
+        }
+        appState.markChanged();
+      });
 
   @override
   Future<Map<String, dynamic>> startJob(String jobId) async {
@@ -1536,6 +1745,9 @@ class FirestoreDatabaseService implements DatabaseService {
       'workType': workType,
       'mode': mode,
       'km': pick([data['km'], nested['km']]),
+      'lat': pick([data['lat'], nested['lat']]),
+      'lng': pick([data['lng'], nested['lng']]),
+      'createdAt': pick([data['createdAt'], nested['createdAt']]),
       'client': client,
       'posted': posted,
       'description': pick([data['description'], nested['description']]),
@@ -1576,6 +1788,13 @@ class FirestoreDatabaseService implements DatabaseService {
       'rating': (data['rating'] ?? nested['rating'] ?? '').toString(),
       'review': (data['review'] ?? nested['review'] ?? '').toString(),
       'imagePath': (data['imagePath'] ?? nested['imagePath'] ?? '').toString(),
+      'trackingStatus': (data['trackingStatus'] ?? '').toString(),
+      'trackingNote': (data['trackingNote'] ?? '').toString(),
+      'etaMinutes': data['etaMinutes'] != null ? data['etaMinutes'].toString() : '',
+      'completionNote': (data['completionNote'] ?? '').toString(),
+      'completionProofUrls': data['completionProofUrls'] is List
+          ? (data['completionProofUrls'] as List).map((e) => e.toString()).where((u) => u.trim().isNotEmpty).join(',')
+          : '',
     };
   }
 
@@ -1801,6 +2020,10 @@ class FirestoreDatabaseService implements DatabaseService {
         'trackingUpdatedAt': data['trackingUpdatedAt'],
         'createdAt': data['createdAt'],
         'trackingHistory': history,
+        'completionNote': (data['completionNote'] ?? '').toString(),
+        'completionProofUrls': data['completionProofUrls'] is List
+            ? (data['completionProofUrls'] as List).map((e) => e.toString()).toList()
+            : const <String>[],
       };
     });
   }
@@ -2628,6 +2851,77 @@ class FirestoreDatabaseService implements DatabaseService {
       };
     } on FirebaseFunctionsException catch (e) {
       return {'ok': false, 'message': e.message ?? 'Could not submit refund request.'};
+    } catch (e, stack) {
+      _report(e, stack);
+      return {'ok': false, 'message': firestoreMessage(e)};
+    }
+  }
+
+  @override
+  Stream<List<Map<String, dynamic>>> watchMyWithdrawals({int limit = 100}) {
+    final uid = _uid;
+    if (uid == null) return const Stream.empty();
+    return _db
+        .collection('withdrawals')
+        .where('workerId', isEqualTo: uid)
+        .limit(limit)
+        .snapshots()
+        .map((snap) {
+      final items = snap.docs.map((d) {
+        final data = d.data();
+        return <String, dynamic>{
+          'withdrawalId': (data['withdrawalId'] ?? d.id).toString(),
+          'workerId': (data['workerId'] ?? uid).toString(),
+          'amount': (data['amount'] ?? '0').toString(),
+          'amountValue': data['amountValue'] is num ? (data['amountValue'] as num).toDouble() : 0.0,
+          'currency': (data['currency'] ?? 'PKR').toString(),
+          'method': (data['method'] ?? '').toString(),
+          'accountTitle': (data['accountTitle'] ?? '').toString(),
+          'accountNumber': (data['accountNumber'] ?? '').toString(),
+          'status': (data['status'] ?? 'pending').toString(),
+          'payoutStatus': (data['payoutStatus'] ?? data['status'] ?? 'pending').toString(),
+          'payoutRef': (data['payoutRef'] ?? '').toString(),
+          'resolution': (data['resolution'] ?? '').toString(),
+          'createdAt': data['createdAt'],
+          'updatedAt': data['updatedAt'],
+        };
+      }).toList();
+      items.sort((a, b) {
+        final ai = a['createdAt'] is num ? (a['createdAt'] as num).toInt() : 0;
+        final bi = b['createdAt'] is num ? (b['createdAt'] as num).toInt() : 0;
+        return bi.compareTo(ai);
+      });
+      return items;
+    });
+  }
+
+  @override
+  Future<Map<String, dynamic>> requestWithdrawal({
+    required String amount,
+    required String method,
+    required String accountTitle,
+    required String accountNumber,
+  }) async {
+    if (_uid == null) return {'ok': false, 'message': 'You must be signed in.'};
+    try {
+      final callable = FirebaseFunctions.instance.httpsCallable('requestWithdrawal');
+      final res = await callable.call(<String, dynamic>{
+        'amount': amount.trim(),
+        'method': method.trim().toLowerCase(),
+        'accountTitle': accountTitle.trim(),
+        'accountNumber': accountNumber.trim(),
+      });
+      final data = Map<String, dynamic>.from(res.data as Map);
+      return {
+        'ok': data['ok'] == true,
+        'withdrawalId': (data['withdrawalId'] ?? '').toString(),
+        'status': (data['status'] ?? 'pending').toString(),
+        'amount': (data['amount'] ?? amount).toString(),
+        'availableBalance': data['availableBalance'],
+        'message': (data['message'] ?? 'Withdrawal request submitted.').toString(),
+      };
+    } on FirebaseFunctionsException catch (e) {
+      return {'ok': false, 'message': e.message ?? 'Could not submit withdrawal request.'};
     } catch (e, stack) {
       _report(e, stack);
       return {'ok': false, 'message': firestoreMessage(e)};

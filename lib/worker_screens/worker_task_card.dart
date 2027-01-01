@@ -37,8 +37,15 @@ class CategoryBadge extends StatelessWidget {
 
 class WorkerTaskCard extends StatelessWidget {
   final Map<String, String> task;
+  final double? distanceKm;
 
-  const WorkerTaskCard({super.key, required this.task});
+  const WorkerTaskCard({super.key, required this.task, this.distanceKm});
+
+  String _distLabel(double km) {
+    if (km < 1) return '< 1 km';
+    if (km < 10) return '${km.toStringAsFixed(1)} km';
+    return '~${km.round()} km';
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -54,11 +61,13 @@ class WorkerTaskCard extends StatelessWidget {
         : ((task['location'] ?? '').trim().isNotEmpty
             ? task['location']!.trim()
             : (task['mode'] ?? task['workType'] ?? '').trim());
+    final dist = distanceKm;
 
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
+        color: kCard,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: kBorder),
       ),
@@ -72,7 +81,22 @@ class WorkerTaskCard extends StatelessWidget {
                   flex: 0,
                   child: CategoryBadge(label: category),
                 ),
-              if (category.isNotEmpty) const SizedBox(width: 8),
+              if (dist != null) ...[
+                const SizedBox(width: 6),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: kSurface,
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: kBorder),
+                  ),
+                  child: Text(
+                    _distLabel(dist),
+                    style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: kDark),
+                  ),
+                ),
+              ],
+              if (category.isNotEmpty || dist != null) const SizedBox(width: 8),
               Expanded(
                 child: Text(
                   due,

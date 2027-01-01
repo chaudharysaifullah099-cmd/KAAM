@@ -250,13 +250,12 @@ class _WorkerHomeScreenState extends State<WorkerHomeScreen> {
         if (!gated) const SizedBox(width: 10),
         GestureDetector(
           onTap: () => open(const WorkerMyProfileScreen()),
-          child: CircleAvatar(
+          child: UserAvatar(
+            imageUrl: UserSession.profileImageUrl,
+            initials: _workerInitials,
             radius: 18,
-            backgroundColor: kGreen,
-            child: Text(
-              _workerInitials,
-              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Colors.white),
-            ),
+            showOnlineDot: !gated,
+            isOnline: UserSession.isOnline,
           ),
         ),
       ],
@@ -306,9 +305,19 @@ class _WorkerHomeScreenState extends State<WorkerHomeScreen> {
                 children: [
                   topBar(gated: gated),
                   const SizedBox(height: 20),
-                  Text(
-                    'Hi, $_workerFirstName 👋',
-                    style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: kDark),
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          'Hi, $_workerFirstName 👋',
+                          style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: kDark),
+                        ),
+                      ),
+                      if (!gated) ...[
+                        const SizedBox(width: 8),
+                        const VerifiedBadge(compact: true),
+                      ],
+                    ],
                   ),
                   const SizedBox(height: 2),
                   Text(
@@ -346,6 +355,39 @@ class _WorkerHomeScreenState extends State<WorkerHomeScreen> {
                         statCard('$_activeCount', 'Active Tasks', 'Active'),
                       ],
                     ),
+                    const SizedBox(height: 10),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: kCard,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: kBorder),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.circle,
+                            size: 10,
+                            color: UserSession.isOnline ? const Color(0xFF22C55E) : kGrey,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              UserSession.isOnline ? 'You are Online · Receiving job alerts' : 'You are Offline',
+                              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: kDark),
+                            ),
+                          ),
+                          Switch(
+                            value: UserSession.isOnline,
+                            activeThumbColor: kGreen,
+                            onChanged: (v) async {
+                              setState(() => UserSession.isOnline = v);
+                              await DatabaseService.instance.saveAvailability(isOnline: v);
+                            },
+                          ),
+                        ],
+                      ),
+                    ),
                     const SizedBox(height: 8),
                     Text(
                       'Active includes Assigned, In Progress, and Completion Requested jobs assigned to you.',
@@ -365,7 +407,7 @@ class _WorkerHomeScreenState extends State<WorkerHomeScreen> {
                           children: [
                             Expanded(
                               child: Text(
-                                'Earnings History',
+                                'Earnings & Wallet',
                                 style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: kDark),
                               ),
                             ),
